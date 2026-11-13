@@ -1165,6 +1165,15 @@ sub _validate_tree {
         log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which CwF no longer "
               . "reads (reported, not a violation); $r->{fix}");
     }
+    # Renamed config keys still read (Task 306): validate is the one place that
+    # says so; no helper warns.
+    for my $r ($validator_ok{Config} ? CWF::Validate::Config::deprecated_keys() : ()) {
+        log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which is renamed "
+              . "'$r->{by}' and is read until the next minor release (reported, not a "
+              . "violation); "
+              . ($r->{both} ? "it also sets '$r->{by}', whose values win; merge them into '$r->{by}'"
+                            : "rename it to '$r->{by}'"));
+    }
 
     # Restrictive drift: reported, never blocking. A file BELOW its recorded
     # ceiling satisfies the model — that is what a ceiling means — so this

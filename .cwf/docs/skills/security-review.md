@@ -27,10 +27,10 @@ trade-off that would buy was measured: see `.cwf/docs/fork-prompt-cache.md`.
 The exec-phase subagent reviews the changeset constructed by:
 
 ```
-.cwf/scripts/command-helpers/security-review-changeset --wf-step=<step>
+.cwf/scripts/command-helpers/security-review-changeset --phase-stem=<stem>
 ```
 
-where `<step>` is the calling workflow step (`implementation-exec` or `testing-exec`). The helper is **agent-invoked**: run it exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep` boilerplate. It writes the full changeset to a per-task `.out` file and prints the confirmation line `security-review-changeset: wrote <N> lines to <abs-path>` on stdout — the agent Reads that file rather than capturing a diff from stdout. There is exactly **one** confirmation line on every exit. An over-cap breach (exit 2) adds no second line and no second artefact — it stops the phase and runs no reviewer (see § "Over-cap: the phase stops, and no reviewer runs").
+where `<stem>` is the calling phase's stem (`implementation-exec` or `testing-exec`). The helper is **agent-invoked**: run it exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep` boilerplate. It writes the full changeset to a per-task `.out` file and prints the confirmation line `security-review-changeset: wrote <N> lines to <abs-path>` on stdout — the agent Reads that file rather than capturing a diff from stdout. There is exactly **one** confirmation line on every exit. An over-cap breach (exit 2) adds no second line and no second artefact — it stops the phase and runs no reviewer (see § "Over-cap: the phase stops, and no reviewer runs").
 
 This helper is the **single source of truth** for changeset construction (the diff anchor, the output file, and the review cap) in CWF. Both exec SKILLs invoke the helper rather than inlining a pathspec or anchor.
 
@@ -135,7 +135,7 @@ reason for any fall-through are recorded in the context block.
 markdown in a file nobody's tooling write-protects, so the helper cannot tell a
 chain-written anchor from a hand-written one — which is why the block records
 `recorded-field` and never `recorded-checkpoint`. Two things bound it: the floor
-makes the `--wf-step` file unexcludable, so the anchor line is always inside the
+makes the `--phase-stem` file unexcludable, so the anchor line is always inside the
 changeset it governs; and the block states the sha, the step and the breadth the
 window withheld. The value is therefore always *visible* to the reviewer whose
 coverage it decides — but nothing tells that reviewer what the sha *should* have
@@ -270,11 +270,11 @@ so configuring the key cannot switch the built-ins off.
   (repo-root-relative regardless of cwd); the alias keeps the cwd-relative
   construction it shipped with, so an upgrade cannot silently change what an
   existing config matches.
-- **The derived class**: untracked wf files lettered *later* than `--wf-step`.
+- **The derived class**: untracked wf files lettered *later* than `--phase-stem`.
   Git cannot tell "untracked and unchanged since task creation" from "untracked
   and new", so pristine stubs would otherwise land in every window regardless of
   the anchor. An *edited* later-lettered file is excluded too, and is reviewed in
-  full one phase later when it becomes the current step. **If `--wf-step` is
+  full one phase later when it becomes the current step. **If `--phase-stem` is
   absent or unrecognised the class is empty and everything is supplied.**
 - **Fail-safe directions are opposite, deliberately.** An unmatched or malformed
   value means *count it* for the cap and *review it* for membership.
@@ -283,7 +283,7 @@ so configuring the key cannot switch the built-ins off.
 
 #### The floor the review list cannot cross
 
-Two paths are never excludable — the `--wf-step` file being reviewed, and
+Two paths are never excludable — the `--phase-stem` file being reviewed, and
 `cwf-project.json` itself. The first is the difference between "adding a glob is
 a reviewable diff" and "adding a glob turns this phase's review off"; the second
 closes self-exclusion, since the whole first bound on this feature's evasion risk
@@ -717,10 +717,10 @@ The plan-review map (`.cwf/docs/skills/plan-review.md` § "1. MAP: Launch Subage
 
 Invoke the `cwf-security-reviewer-changeset` agent. The agent body
 holds the full review instructions and the verdict-block contract;
-the SKILL-side prompt only needs to pass `{wf_step}` and
+the SKILL-side prompt only needs to pass `{phase_stem}` and
 `{changeset_file}`.
 
-Substitute `{wf_step}` (= `"implementation-exec"` or `"testing-exec"`)
+Substitute `{phase_stem}` (= `"implementation-exec"` or `"testing-exec"`)
 and `{changeset_file}` (the absolute `.out` path from the helper's
 confirmation line, per § "Changeset coverage"). The agent Reads that
 file itself — the diff is not inlined into the prompt.
@@ -729,14 +729,14 @@ file itself — the diff is not inlined into the prompt.
 Agent call: subagent_type=cwf-security-reviewer-changeset
 
 Inputs:
-- wf_step: {wf_step}
+- phase_stem: {phase_stem}
 - changeset_file: {changeset_file}
 
 Follow the procedure in your agent definition.
 ```
 
 **v2.2 tasks (Task 302.6).** Every reviewed phase, plan phases included, opens its round
-with this producer (`--wf-step=<type>-plan` for a plan phase), so every reviewer gets the
+with this producer (`--phase-stem=<type>-plan` for a plan phase), so every reviewer gets the
 same window. After its confirmation line it prints one `prior_round_lens_review[<lens>]:`
 line per lens (`none: first round`, `not supplied: <why>`, or the previous round's report
 path): add it to each reviewer's inputs as `prior_round_lens_review: <its lens's value>`.
@@ -864,7 +864,7 @@ classifies every report in one discovery-mode invocation (no shell loop —
 matches the allowlist, raises no prompt):
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase> --expect <r1,r2,...>
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase-stem <stem> --expect <r1,r2,...>
 ```
 
 This prints one `<reviewer>: <token>` line per discovered file (lexical
@@ -966,7 +966,7 @@ new run boundary. Ordered first, the round is durable whatever happens next.
 One invocation:
 
 ```
-.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=<wf_step> --expect=<r1,r2,...>
+.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase-stem=<phase_stem> --expect=<r1,r2,...>
 ```
 
 `--expect` is the launched roster, the same value the classify was given. Run it

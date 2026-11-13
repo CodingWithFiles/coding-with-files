@@ -61,7 +61,8 @@ my $PHASE_SET_READ_MAX = 1_048_576;
 our @EXPORT_OK = qw(list get_template_version template_version load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
                     duplicate_phase_letters config_file_present is_supported_type
-                    task_reference_locate recorded_phase_set layout_version_of pool_version);
+                    task_reference_locate recorded_phase_set layout_version_of pool_version
+                    plan_type_of_letter round_table);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -124,6 +125,26 @@ sub is_supported_type {
     return defined $type && $SUPPORTED{$type} ? 1 : 0;
 }
 
+# The plan letters and their plan types, the one statement of that pairing, and
+# the letter of each round-keeping phase by review family. A table rather than a
+# derivation because the plan family's directory is named by the plan type
+# (`implementation`), not by the phase stem (`implementation-plan`). Private:
+# readers get copies, so no importer can change them (Task 306, D2).
+my %PLAN_SHAPED = (b => 'requirements', c => 'design', d => 'implementation');
+my %ROUND_LETTER = (
+    changeset => { 'implementation-exec' => 'f', 'testing-exec' => 'g' },
+    plan      => { reverse %PLAN_SHAPED },
+);
+
+# The plan type of a plan letter (`b` -> `requirements`), or undef.
+sub plan_type_of_letter {
+    my ($letter) = @_;
+    return defined $letter ? $PLAN_SHAPED{$letter} : undef;
+}
+
+# A deep copy of the round table: { family => { phase => letter } }.
+sub round_table { return { map { $_ => { %{ $ROUND_LETTER{$_} } } } keys %ROUND_LETTER } }
+
 # The definition of what a workflow phase entry is named.
 #
 # Both the producer (template_phase_entries, which filters with it) and the
@@ -172,9 +193,8 @@ sub phase_entry_name {
 #
 # The trailing '.md' is OPTIONAL because the callers are split on it and neither
 # form is wrong: the file-shaped callers hold 'a-task-plan.md', while
-# CWF::PlanningGuard matches against workflow-step tokens ('f-implementation-exec')
-# that never carried an extension. Requiring the extension would leave that
-# caller with the hand-rolled strip this sub exists to remove.
+# CWF::PlanningGuard matches names without it ('f-implementation-exec').
+# Requiring it would leave that caller the hand-rolled strip this sub removes.
 #
 # Returns undef — not empty — for a name that is not phase-shaped. Unlike
 # phase_entry_name this is not called through map, and undef is the answer

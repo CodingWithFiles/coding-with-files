@@ -287,8 +287,8 @@ sub preserved_run_dir {
     # The table alone: the version is already read, and the capture hook, which
     # comes through here, is no dispatch point for the deprecation notice.
     my $letter = CWF::TaskState::round_phase_letter($family, $phase);
-    my ($step) = defined $letter ? CWF::TaskState::round_step_of($letter) : ();
-    $run{artefact} = "$scratch/security-review-changeset-$step.out" if $every && defined $step;
+    my ($stem) = defined $letter ? CWF::TaskState::round_stem_of($letter) : ();
+    $run{artefact} = "$scratch/security-review-changeset-$stem.out" if $every && defined $stem;
     $run{over_cap} = defined $run{artefact}
         ? _over_cap_of($run{artefact}, substr($marker->{rev}, 0, 12))
         : 'n/a';

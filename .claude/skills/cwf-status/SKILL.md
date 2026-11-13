@@ -61,7 +61,7 @@ such, and never render it as 0%. Its cause is the task type's template
 directory, not the task.
 
 ### 4. Provide Context
-For tasks in progress: current workflow step, next recommended action, blockers
+For tasks in progress: current phase, next recommended action, blockers
 
 ### 5. Summary Statistics (optional)
 If showing all tasks: total by type, overall completion, tasks by status

@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete a-task-plan.md with goals, success criteria, milestones, risks, and decomposition check.
 **Not this step**: Requirements gathering, design, implementation, testing, or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=a-task-plan --task-num=<task-num>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-phase=a-task-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -26,7 +26,7 @@ allowed-tools:
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
-**Step 5**: Read `.cwf/docs/workflow/workflow-steps/planning.md` for detailed planning phase guidance.
+**Step 5**: Read `.cwf/docs/workflow/phases/planning.md` for detailed planning phase guidance.
 
 **Step 6 (Execute)**:
 - Open a-task-plan.md (v2.1) or a-plan.md (v2.0) or plan.md (v1.0)
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 8**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `a-task-plan.md`
 
 **Step 9 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Create subtasks if decomposition triggered → `/cwf-new-subtask`
 - **Alt**: Request clarification if planning reveals missing context
 - **Alt**: Recommend spike if risks too high

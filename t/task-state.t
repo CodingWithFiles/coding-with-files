@@ -2388,7 +2388,7 @@ subtest '302.2 security: only a resolver-decided lens may be recorded skipped' =
     done_testing;
 };
 
-subtest '302.2: review_wf_file finds the step file by its letter' => sub {
+subtest '302.2: review_wf_file finds the phase file by its letter' => sub {
     my $dir = tempdir(CLEANUP => 1) . '/274-feature-demo';
     make_path($dir);
     my $find = sub { [CWF::TaskState::review_wf_file($dir, @_)] };

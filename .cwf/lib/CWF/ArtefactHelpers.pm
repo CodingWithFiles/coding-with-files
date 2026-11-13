@@ -186,7 +186,7 @@ sub claude_targets_message {
 # begin_review_run(%args):
 #   family      => 'changeset' | 'plan'      (required)
 #   task        => the task number            (required)
-#   phase       => the workflow step / plan type (required)
+#   phase       => the phase stem / plan type (required)
 #   scratch     => the per-task scratch leaf  (required)
 #   rev         => 40-hex identity of the bytes under review (optional)
 #   end         => 40-hex end tree E the run reviews (optional)
@@ -271,7 +271,7 @@ sub begin_review_run {
     # --- 2. Write the marker ------------------------------------------------
     # A phase outside this family's admitted set is NOT an error: the run
     # boundary is only meaningful for the phases that launch a reviewer MAP, and
-    # every other workflow step legitimately runs this code with nothing to
+    # every other phase legitimately runs this code with nothing to
     # mark. It returns success with no run id, and the caller carries on.
     return (undef, undef) unless $spec->{phases}{ $args{phase} };
 

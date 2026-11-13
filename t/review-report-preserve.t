@@ -151,7 +151,7 @@ sub bp_resolve {
     local $ENV{HOME} = tempdir(CLEANUP => 1);
     my $orig = $HELPER;
     $HELPER = $BP_RESOLVE;
-    my ($o, $e, $rc) = run($repo, "--task-num=$num", "--phase=$rphase");
+    my ($o, $e, $rc) = run($repo, "--task-num=$num", "--phase-glob=$rphase");
     $HELPER = $orig;
     my ($path) = $o =~ /^best-practice-resolve: wrote \d+ matched entries to (.+)$/m;
     die "fixture: best-practice-resolve exited $rc: $e" unless $rc == 0 && defined $path;
@@ -190,7 +190,7 @@ sub write_record {
     write_raw("$parent/review-capture-record-changeset", $text);
 }
 
-# The step file each family's phase records its lens set in.
+# The phase file each family's phase records its lens set in.
 my %WF_OF = ('implementation-exec' => 'f-implementation-exec.md',
              'testing-exec'        => 'g-testing-exec.md',
              requirements          => 'b-requirements-plan.md',
@@ -357,8 +357,8 @@ subtest 'an EXPIRED marker is accepted — the exemption, and why' => sub {
     unlike($e, qr/marker-expired/, 'with no expiry complaint');
 };
 
-subtest 'a caller-supplied --phase is cross-checked against the marker' => sub {
-    plan tests => 3;
+subtest 'a caller-supplied --phase-stem (or the old --phase) is cross-checked against the marker' => sub {
+    plan tests => 11;
     # `f` and `g` share one changeset marker. If `g`'s changeset helper was
     # skipped or failed, `f`'s marker is still current — and because this helper
     # passes run_epoch into classify_dir it also bypasses run_attribution's own
@@ -368,13 +368,32 @@ subtest 'a caller-supplied --phase is cross-checked against the marker' => sub {
         reports => { security => report('findings') },
     );
     my (undef, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num",
-                              '--phase=testing-exec', '--expect=security');
+                              '--phase-stem=testing-exec', '--expect=security');
     is($rc, 1, 'a phase the marker does not name is refused');
     like($e, qr/marker-unusable/, 'with the named cause');
 
-    my (undef, undef, $rc2) = run($repo, '--family=changeset', "--task-num=$num",
-                                  '--phase=implementation-exec', '--expect=security');
+    # The old name (Task 306 alias, removed next minor): same outcome, and it warns.
+    my (undef, $e2, $rc2) = run($repo, '--family=changeset', "--task-num=$num",
+                                '--phase=implementation-exec', '--expect=security');
     is($rc2, 0, 'and the matching phase proceeds');
+    like($e2, qr/--phase is renamed --phase-stem/, 'the old name warns');
+
+    my (undef, $e3, $rc3) = run($repo, '--family=changeset', "--task-num=$num",
+                                '--phase-stem=../x', '--expect=security');
+    is($rc3, 1, 'a --phase-stem with no review token is refused');
+    unlike($e3, qr/\.\.\/x/, 'and not echoed');
+
+    # The old --phase takes a token, so a stem is as unknown to it as ../x; both
+    # are refused before the marker check, which would echo the value.
+    for my $bad ('../x', 'design-plan') {
+        my (undef, $e4, $rc4) = run($repo, '--family=changeset', "--task-num=$num",
+                                    "--phase=$bad", '--expect=security');
+        is($rc4, 1, "an old --phase=$bad is refused");
+        unlike($e4, qr/\Q$bad\E/, 'and not echoed');
+    }
+    my (undef, $e5) = run($repo, '--family=changeset', "--task-num=$num",
+                          '--phase=../x', '--expect=security');
+    like($e5, qr/invalid --phase \(a review token/, 'naming the old flag\'s domain');
 };
 
 subtest 'a marker with no rev cannot name a round' => sub {
@@ -1053,7 +1072,7 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
         push @CLEANUP_SCRATCH, $parent;
         my $orig = $HELPER;
         $HELPER = $producer;
-        my (undef, $pe, $prc) = run($repo, '--wf-step=implementation-exec', "--max-lines=$cap");
+        my (undef, $pe, $prc) = run($repo, '--phase-stem=implementation-exec', "--max-lines=$cap");
         $HELPER = $orig;
         ok($prc == 0 || $prc == 2, "producer ran at cap $cap") or diag $pe;
 
@@ -1626,7 +1645,7 @@ subtest '302.2 Pass 3: a no-applicable skip is verified against the resolver out
             like("$o$e", qr/launch its reviewer/, "$name: advises launching the reviewer");
             unlike("$o$e", qr/re-run best-practice-resolve/, "$name: and not a re-run");
         } else {
-            like("$o$e", qr/re-run best-practice-resolve --task-num=\Q$num\E --phase=implementation-exec,/,
+            like("$o$e", qr/re-run best-practice-resolve --task-num=\Q$num\E --phase-stem=implementation-exec,/,
                  "$name: advises the exact re-run");
         }
         ok(!(read_round($repo, "$REV12-$epoch"))[0], "$name: no round written");

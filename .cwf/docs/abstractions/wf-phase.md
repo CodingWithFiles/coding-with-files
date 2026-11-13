@@ -3,7 +3,7 @@
 ## Index Entry
 - **Summary**: A lettered unit of work (a-j) that owns one file, one skill and one question, and hands over by writing that file — not a stage in a pipeline that must run in order.
 - **Applies-to**: .claude/skills/cwf-*/**, .cwf/docs/workflow/**, .cwf/templates/**
-- **Applies-when**: a change adds or alters a workflow phase, the skill that drives one, or the step file one produces.
+- **Applies-when**: a change adds or alters a workflow phase, the skill that drives one, or the phase file one produces.
 
 ## What it is
 
@@ -25,7 +25,7 @@ simply absent rather than skipped.
 ## Where it is realised
 
 - `.claude/skills/cwf-<phase>/SKILL.md` — one skill per phase.
-- `.cwf/docs/workflow/workflow-steps/` — the per-phase guidance the skills point at.
+- `.cwf/docs/workflow/phases/` — the per-phase guidance the skills point at.
 - `.cwf/templates/pool/<letter>-<name>.md.template` — the file's shape.
 - `.claude/rules/cwf-workflow-files.md` — the rule that a wf file is written
   through its skill and not edited directly.

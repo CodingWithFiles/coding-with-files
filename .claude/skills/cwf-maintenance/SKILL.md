@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete i-maintenance.md with monitoring plan, support procedures, and ongoing maintenance results.
 **Not this step**: Implementation, testing, or initial deployment (complete). Final reflection in j-retrospective.md.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=i-maintenance --task-num=<task-num>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-phase=i-maintenance --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -28,7 +28,7 @@ allowed-tools:
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
-**Step 5**: Read `.cwf/docs/workflow/workflow-steps/maintenance.md` for detailed maintenance phase guidance.
+**Step 5**: Read `.cwf/docs/workflow/phases/maintenance.md` for detailed maintenance phase guidance.
 
 **Step 6 (Execute)**:
 - Open i-maintenance.md (v2.1) or g-maintenance.md (v2.0) or maintenance.md (v1.0)
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 7**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `i-maintenance.md`
 
 **Step 8 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Create follow-up tasks for identified improvements
 
 ## Success Criteria

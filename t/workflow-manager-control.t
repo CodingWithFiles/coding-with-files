@@ -51,7 +51,7 @@ sub control {
     my ($root, $step) = @_;
     # The fixture's own repository is found; nothing above it is.
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($root);
-    my ($rc, $out) = run_cmd({ chdir => $root }, $CONTROL, "--current-step=$step", '--task-num=1');
+    my ($rc, $out) = run_cmd({ chdir => $root }, $CONTROL, "--current-phase=$step", '--task-num=1');
     return ($rc, split /\n/, $out);
 }
 
@@ -69,7 +69,7 @@ subtest 'TC-4.1/4.3: every type, every phase names its own successor' => sub {
             is($out[0], 'ask-user', "$type $step: action");
             my $want = $i == $#$files
                 ? 'Task complete: no further workflow phase'
-                : 'Next workflow step: /cwf-' . stem($files->[$i + 1]);
+                : 'Next phase: /cwf-' . stem($files->[$i + 1]);
             is($out[1], $want, "$type $step: $want");
         }
     }
@@ -78,13 +78,13 @@ subtest 'TC-4.1/4.3: every type, every phase names its own successor' => sub {
 subtest 'TC-4.2: spot checks from AC4' => sub {
     my ($root, $dir) = make_task(type => 'bugfix');
     write_file("$dir/g-testing-exec.md", phase_file('Finished'));
-    is((control($root, 'g-testing-exec'))[2], 'Next workflow step: /cwf-retrospective',
+    is((control($root, 'g-testing-exec'))[2], 'Next phase: /cwf-retrospective',
        'bugfix after testing-exec goes to the retrospective');
 
     ($root, $dir) = make_task(type => 'chore');
     write_file("$dir/b-requirements-plan.md", phase_file('Finished'));
     is((control($root, 'b-requirements-plan'))[2],
-       'Next workflow step: /cwf-implementation-plan',
+       'Next phase: /cwf-implementation-plan',
        'chore after requirements skips design');
 };
 
@@ -92,7 +92,7 @@ subtest 'TC-4.4: a leftover phase the type lacks' => sub {
     my ($root, $dir) = make_task(type => 'chore');
     write_file("$dir/c-design-plan.md", phase_file('Finished'));
     is((control($root, 'c-design-plan'))[2],
-       "Current step is not a phase of this task's type; cannot name the next step");
+       "Current phase is not a phase of this task's type; cannot name the next phase");
 };
 
 subtest 'TC-4.5: a v2.0 layout names no skill' => sub {
@@ -100,7 +100,7 @@ subtest 'TC-4.5: a v2.0 layout names no skill' => sub {
                                  files => ['a-plan.md', 'b-requirements.md', 'c-design.md']);
     write_file("$dir/a-plan.md", phase_file('Finished', '2.0'));
     my (undef, @out) = control($root, 'a-plan');
-    is($out[1], 'Phase set could not be determined; cannot name the next step');
+    is($out[1], 'Phase set could not be determined; cannot name the next phase');
     unlike(join("\n", @out), qr{/cwf-}, 'no /cwf- name for a v2.0 stem');
 };
 
@@ -112,7 +112,7 @@ subtest 'TC-4.6: no caller text is echoed' => sub {
         my (undef, @out) = control($root, $step);
         my $all = join "\n", @out;
         unlike($all, qr/$SLUG/, "$step: slug absent");
-        unlike($all, qr/\Q$step\E/, "$step: --current-step value absent");
+        unlike($all, qr/\Q$step\E/, "$step: --current-phase value absent");
     }
 };
 
@@ -233,7 +233,7 @@ subtest 'TC-4.23: control answers from the records' => sub {
                                                 reason => 'accepted');
     @out = control($root, 'g-testing-exec');
     is($out[1], 'continue', 'the owner waived the round: no owner question, today\'s output');
-    like($out[2], qr/\AIf workflow step complete/, '...exactly');
+    like($out[2], qr/\AIf the phase is complete/, '...exactly');
 
     my ($k3, $r3) = g_round($dir, 300, [security => 'no findings'], [robustness => 'capture-absent']);
     @out = control($root, 'g-testing-exec');

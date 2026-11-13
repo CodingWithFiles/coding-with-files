@@ -105,7 +105,7 @@ Measured by: `cwf-active-hours <num>` on YYYY-MM-DD (advisory; see `.cwf/docs/gl
 **Completion Date**: YYYY-MM-DD
 **Sign-off**: Name/team who completed retrospective
 
-**See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
+**See `.cwf/docs/workflow/phases.md#status-values` for valid status values**
 
 ## Archived Materials
 - Links to planning documents and artefacts

@@ -1,6 +1,6 @@
 # Task Context Tracking
 
-Signal-based inference system that identifies current task and workflow step from multiple environmental signals without explicit state management.
+Signal-based inference system that identifies the current task and phase from multiple environmental signals without explicit state management.
 
 ## Quick Reference - Output Formats
 
@@ -11,6 +11,7 @@ current: conclusive
 confidence: correlated
 task_num: 37
 task_slug: fix-inconclusive-inference-output-format
+phase: g-testing-exec
 workflow_step: g-testing-exec
 ```
 
@@ -21,6 +22,7 @@ current: inconclusive
 confidence: uncorrelated
 task_nums: 14,32,37
 task_slugs: retro-suggest-updating,task-tracking-inference,fix-inconclusive-output
+phases: j-retrospective,j-retrospective,g-testing-exec
 workflow_steps: j-retrospective,j-retrospective,g-testing-exec
 candidates: 3
 reasons: branch_signal,recency_signal,progress_signal
@@ -33,6 +35,7 @@ current: inconclusive
 confidence: no_signals
 task_nums: unknown
 task_slugs: unknown
+phases: unknown
 workflow_steps: unknown
 candidates: 0
 reasons: none
@@ -120,7 +123,7 @@ start when CwF's hooks are not running.
 
 **Note**: Workflow Status signal removed (Task 32) - low quality, heavily correlated with Progress, caused false negatives.
 
-### Workflow Step Inference Signals
+### Phase Inference Signals
 
 | Signal | Purpose | Weight | Example |
 |--------|---------|--------|---------|
@@ -133,11 +136,11 @@ start when CwF's hooks are not running.
 
 **Correlated**: All non-null task signals agree on top task → conclusive
 - Example: branch=37, recency=37, progress=37 → Task 37 (Exit 0)
-- Output: Singular fields (task_num, task_slug, workflow_step)
+- Output: Singular fields (task_num, task_slug, phase)
 
 **Uncorrelated**: Task signals disagree → inconclusive
 - Example: branch=37, recency=32, progress=14 → Multiple candidates (Exit 1)
-- Output: Plural fields (task_nums, task_slugs, workflow_steps, reasons)
+- Output: Plural fields (task_nums, task_slugs, phases, reasons)
 
 **No Signals**: All task signals null/unavailable → inconclusive
 - Example: On main branch, no recent work, empty state → Unknown (Exit 3)
@@ -147,8 +150,8 @@ start when CwF's hooks are not running.
 
 | Code | Meaning | Confidence | Output Format |
 |------|---------|------------|---------------|
-| 0 | Conclusive | correlated | Singular fields (task_num, task_slug, workflow_step) |
-| 1 | Inconclusive | uncorrelated | Plural fields (task_nums, task_slugs, workflow_steps, reasons) |
+| 0 | Conclusive | correlated | Singular fields (task_num, task_slug, phase) |
+| 1 | Inconclusive | uncorrelated | Plural fields (task_nums, task_slugs, phases, reasons) |
 | 3 | Inconclusive | no_signals | "unknown" values |
 | 2 | Error | error | `error:` line naming what is wrong (a corrupt task stack) |
 
@@ -194,12 +197,14 @@ File modification times with exponential decay:
 ### Conclusive Fields (current=conclusive)
 - `task_num`: single integer - The determined task number
 - `task_slug`: single string - The task slug
-- `workflow_step`: single string - The inferred workflow step
+- `phase`: single string - The inferred phase (its file name without `.md`)
+- `workflow_step`: the old name of `phase`, printed with the same value until the next minor release
 
 ### Inconclusive Fields (current=inconclusive)
 - `task_nums`: comma-separated integers or "unknown" - Candidate task numbers
 - `task_slugs`: comma-separated strings or "unknown" - Candidate task slugs
-- `workflow_steps`: comma-separated strings or "unknown" - Candidate workflow steps
+- `phases`: comma-separated strings or "unknown" - Candidate phases
+- `workflow_steps`: the old name of `phases`, printed with the same value until the next minor release
 - `reasons`: comma-separated signal names - Which signals contributed candidates
 
 ## Parsing Output

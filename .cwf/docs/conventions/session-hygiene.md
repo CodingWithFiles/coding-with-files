@@ -2,7 +2,7 @@
 
 ## Index Entry
 - **Summary**: When to `/clear` versus `/compact`, what survives either, what a session loads and the settings it starts with, and re-deriving workflow state from on-disk task files.
-- **Applies-when**: a change alters session-lifecycle guidance, what a session loads or preserves across a context boundary, its start-up model/effort/env settings, or how a resume re-derives the workflow step.
+- **Applies-when**: a change alters session-lifecycle guidance, what a session loads or preserves across a context boundary, its start-up model/effort/env settings, or how a resume re-derives the current phase.
 
 No `Applies-to` glob: this convention binds an operating practice, so its violation
 surface is a session rather than a set of paths.
@@ -19,7 +19,7 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
   workflow state would be lost (addresses P1 — agent does not reload
   memories at session start, so a clean session forces a fresh read).
 - When session-specific drift (off-topic tangents, abandoned approaches)
-  outweighs the cost of reloading project memories and current wf step
+  outweighs the cost of reloading project memories and the current phase
   (addresses P4 — Stop-hook context cost is paid each turn until the
   next compaction).
 - When a long debugging arc has produced churn that does not inform the
@@ -37,7 +37,7 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
   - **Standing security rules** from CLAUDE.md `## Critical Rules` and
     MEMORY.md (addresses P2 — summarisation silently drops standing
     instructions).
-  - **In-flight workflow state**: current task path, wf step, any
+  - **In-flight workflow state**: current task path, current phase, any
     decisions not yet committed.
   - **Active correction context**: anything the user just said that
     should become a memory entry but is not yet written.
@@ -150,7 +150,7 @@ task record what that run must show and what follows from each outcome.
   check whether a memory entry already exists; if not, write it; if
   yes, update or note why the entry was not applied (addresses P3 —
   cross-session principle leaks).
-- On session-resume, re-derive the current wf step from on-disk task
+- On session-resume, re-derive the current phase from on-disk task
   files (`a-task-plan.md` through `j-retrospective.md` Status fields) —
   do not trust the resumed conversation's claim about "what step we're
   on" (P5 residue; the on-disk state is authoritative).

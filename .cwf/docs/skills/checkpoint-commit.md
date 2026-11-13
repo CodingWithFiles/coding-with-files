@@ -255,4 +255,4 @@ If the script is unavailable or you need finer control:
 
 Checkpoint commits preserve incremental progress and enable retrospective squashing workflow (Step 10 in retrospective).
 
-See `.cwf/docs/workflow/workflow-steps.md` for phase-specific commit guidance.
+See `.cwf/docs/workflow/phases.md` for phase-specific commit guidance.

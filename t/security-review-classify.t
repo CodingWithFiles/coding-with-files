@@ -682,7 +682,9 @@ sub run_argv {
         ['TC-24: another phase',       'phase-mismatch',
          { marker => "task=273\nphase=testing-exec\nrun=$RUN\n",
            ledger => "agent_id=a1 run=$RUN\n" }, 'implementation-exec'],
-        ['TC-25: an unmapped phase',   'unmapped-phase',
+        # Since Task 306 an unreviewed phase is refused at the flag allowlist,
+        # before the marker is read; still exit 1, nothing printed.
+        ['TC-25: an unmapped phase',   'invalid --phase',
          { marker => "task=273\nphase=implementation-exec\nrun=$RUN\n" }, 'rollout'],
         ['TC-26a: no marker',          'marker-absent',   {}, 'implementation-exec'],
         ['TC-26b: a legacy marker',    'marker-legacy',

@@ -85,7 +85,7 @@ subtest 'TC-2: a .cwf under a SECOND root in @roots is crown' => sub {
 };
 
 # ----- TC-3: decide matrix ---------------------------------------------------
-subtest 'TC-3: decide(tool, is_crown, confidence, workflow_step)' => sub {
+subtest 'TC-3: decide(tool, is_crown, confidence, phase)' => sub {
     plan tests => 9;
     my ($d, $tok);
 
@@ -122,13 +122,20 @@ subtest 'TC-4: uncorrelated + exec-looking step → deny (confidence first)' => 
     plan tests => 1;
     my ($d) = decide('Edit', 1, 'uncorrelated', 'f-implementation-exec');
     is($d, 'deny',
-       'uncorrelated must deny even with an exec-looking workflow_step (the '
+       'uncorrelated must deny even with an exec-looking phase (the '
      . 'correlated check must precede is_exec_phase — fails if the && is reordered)');
 };
 
 # ----- TC-5: deny token is a fixed enumeration, never the path/slug ----------
 subtest 'TC-5: deny reason is a fixed token (no path, no slug)' => sub {
-    plan tests => 5;
+    plan tests => 7;
+    require CWF::TaskLayout;
+    # Task 306: the hard-coded list is a deliberate copy of the derived stems;
+    # this pins the two together, so adding a phase fails here until both agree.
+    my ($stems, $why) = CWF::TaskLayout::known_phase_stems();
+    is($why, undef, 'the template set is readable');
+    is_deeply([sort keys %CWF::PlanningGuard::KNOWN_PHASES], $stems,
+              'the guard knows exactly the derived stems');
     my (undef, $tok) = decide('Edit', 1, 'correlated', 'c-design-plan');
     like($tok, qr/\Qcrown-jewel:.cwf|.claude\E/, 'carries the fixed crown marker');
     like($tok, qr/\bphase:design-plan\b/, 'recognised phase → phase:design-plan');

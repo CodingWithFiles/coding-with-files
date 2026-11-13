@@ -10,9 +10,9 @@
 #
 # `cwf-version-next --task-num=N` composes "{major_minor}.N".
 # `cwf-version-bump --task-num=N` writes last_released; honours
-#   wf_step_config.retrospective.bump_version.
+#   phase_config.retrospective.bump_version.
 # `cwf-version-tag  --task-num=N` creates an annotated tag; honours
-#   wf_step_config.retrospective.tag_version.
+#   phase_config.retrospective.tag_version.
 #
 # See .cwf/docs/workflow/versioning-standard.md for the full standard.
 

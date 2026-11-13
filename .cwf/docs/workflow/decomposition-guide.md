@@ -7,9 +7,9 @@ Task decomposition breaks large tasks into focused subtasks, enabling parallel w
 Decompose a task when **2 or more** of these signals trigger:
 
 ### 1. Time Signal
-- **Trigger**: Estimated >1 week for a workflow step OR >1 month for entire task
+- **Trigger**: Estimated >1 week for a phase OR >1 month for entire task
 - **Why**: Long durations increase risk, reduce feedback speed, and delay value delivery
-- **Action**: Break into subtasks that can complete in <1 week per workflow step
+- **Action**: Break into subtasks that can complete in <1 week per phase
 
 ### 2. People Signal
 - **Trigger**: Requires >2 people working on different parts simultaneously

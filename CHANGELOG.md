@@ -2,6 +2,55 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 306: settle phase vs workflow step terminology
+
+### Status: Complete (2026-11-13)
+### Impact: "Phase" is now the one term for a lettered a–j file across the glossary, docs, skills and code; the old public names keep working with a deprecation warning.
+
+### Changes
+- New names canonical: `--phase-stem`, `--current-phase`, `phase_config`, `phase`; old `--wf-step`, `--current-step`, `wf_step_config`, `workflow_step` accepted with a one-line warning.
+- `.cwf/docs/workflow/workflow-steps/` renamed to `phases/`; the old path is a link that validate checks.
+- Glossary gains `phase group` and `review token`; review tokens come from one accessor.
+- Duration: 3.0 active hours against 11 estimated.
+
+### Retired Backlog Items
+#### Settle "phase" vs "workflow step" terminology on the industry norm (glossary, docs, code)
+
+<!-- UID: dicXNNS3FFCte1EPER0dyA -->
+
+CwF names one concept — a lettered a–j unit of a task (letter, file, skill; `.cwf/docs/abstractions/wf-phase.md`) — with two vocabularies, "phase" and "workflow step" / "wf step", and the glossary picks neither. Settle on the industry norm and make the glossary, docs and code agree.
+
+**Industry norm (owner-researched, 2026-09-26):** SDLC literature (ISO/IEC 12207, IEEE, ISTQB, the classic models) calls the structural divisions of the lifecycle **phases**. "Workflow" names a process or sequence of actions/states at any granularity — within a phase, or the whole a–j sequence taken collectively — not a synonym for a phase. So: **phase** for the unit; **workflow** for the sequence of phases (and for intra-phase procedures); "workflow step" retired as a name for the unit.
+
+**Spread at Task 285 (census, tracked files, word-bounded):**
+- "phase(s)" leads in every bucket by ~3–8×: code 1404, installed docs 397, skills/agents 78, top-level docs 1245 — against "wf/workflow step" 161 / 142 (83 are the `workflow-steps/` path) / 36 / 127.
+- Library API is already "phase": `phase_set`, `next_phase`, `phases_before`, `phase_stem_of`, `%PHASE_LENS_OVERRIDE`, `--phase` (506 mentions).
+- "wf step" survives mainly in outward surfaces: flags `--wf-step` (security-review-changeset) and `--current-step` (workflow-manager control); the user-edited config key `wf_step_config` (`cwf-project.json`, `CWF::Versioning`); the `workflow_step` output field (TaskContextInference); the `.cwf/docs/workflow/workflow-steps/` path; the glossary's `wf` entry ("wf step files").
+- Glossary: line 13 "Workflow steps / phases → workflow-overview.md" (one concept, no canonical term); no entry for "phase" or "wf step" alone; "phase set" is defined as "the ordered set of lettered wf step files". `workflow-overview.md` says "Ten Workflow Steps" and "Canonical Step Sets" for what the glossary calls a phase set.
+- Mixed in one place: `security-review-changeset:522` `phase => $opt{wf_step}`; workflow-manager `control` ("workflow step name") vs `gate` ("workflow phase letter"); `PlanningGuard.pm:107` `is_exec_phase($workflow_step)`.
+
+**Also resolve while there (same ambiguity class):**
+- "phase" used for a phase *family* (`alignment-resolve`'s `plan` / `implementation-exec` / `testing-exec`, `plan` covering b–d) and for a plan type ("$phase is the workflow step or plan type", `Common.pm:778`). Name the family distinctly.
+- `--phase` takes a letter in `workflow-manager gate` but a stem elsewhere; pick one value domain or document both.
+- Numbered procedure "Step N" in skills next to "workflow step" (e.g. `cwf-task-plan/SKILL.md:29`); retiring "workflow step" for the unit removes most of this.
+- Rollout "Phase 1: Limited Release" in `h-rollout.md.template` is a different sense; leave, or rename to "stage".
+
+**Done in Task 300 (2026-10-05, owner-chosen slice):**
+- The glossary root: `## phase` (canonical, with "wf step" / "workflow step" as deprecated synonyms) and `## workflow` entries; `phase set` and `wf` now say "phase files"; line 13 is gone.
+- Every "step set" in shipped docs: the rubric heading is now `## Default Phase Sets` (anchor `#default-phase-sets`, with its links and `t/task-type-inference-rubric.t` updated), and the "Canonical Step Sets" bullet above is resolved.
+- `.claude/rules/cwf-workflow-files.md` and `.cwf/rules-inject.txt` say "phase file(s)".
+
+Priority raised to Very High by the owner: finish before the next release.
+
+**Scope (remaining):**
+1. Glossary: the phase-*family* term (see "Also resolve" below).
+2. Installed docs, skills, agents, templates, top-level docs: prose to "phase" / "workflow". Includes the rubric's own `## Step Semantics` and `## Always-Required Steps` headings (both pinned by `t/task-type-inference-rubric.t`), and `workflow-overview.md`'s "Ten Workflow Steps".
+3. Code comments, messages and internal identifiers.
+4. Public surfaces — breaking, so a major-version decision: `--wf-step`, `--current-step`, `wf_step_config`, `workflow_step`, the `workflow-steps/` path. Keep old names as accepted aliases with a deprecation warning for a release, or rename outright; the owner decides.
+5. `implementation-guide/` task history is **not** rewritten (~5.7k historical mentions): it records what was said at the time.
+
+**Done when:** the glossary names "phase" canonical; a re-run of the census shows "workflow step" / "wf step" only in deprecated-alias handling and task history; `prove -r t/` and `cwf-manage validate` green; hash entries refreshed for every edited recorded file.
+
 ## Task 305: apply the fr8 review round stopping rule
 
 ### Status: Complete (2026-11-12)

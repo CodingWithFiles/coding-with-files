@@ -44,15 +44,15 @@
 #
 # Usage:
 #   security-review-classify < subagent-output.txt          # stdin mode
-#   security-review-classify --dir <DIR> --phase <PHASE> --expect <A,B,...>
+#   security-review-classify --dir <DIR> --phase-stem <STEM> --expect <A,B,...>
 #                                                           # discovery mode
 #
 # stdin mode (default): slurp stdin, print one canonical token.
-# discovery mode: classify every `*-review-output-<PHASE>.out` entry in
+# discovery mode: classify every `*-review-output-<TOKEN>.out` entry in
 #   <DIR> (a symlink or other unreadable entry classifies `error`, never
 #   `missing:` and never `no findings`), printing one `<reviewer>: <token>`
 #   line per file in lexical filename order. The `-review-output-` infix
-#   excludes the larger `*-review-changeset-<PHASE>.out` diff inputs sharing the
+#   excludes the larger `*-review-changeset-<TOKEN>.out` diff inputs sharing the
 #   dir. A single literal argv (no shell loop, no `$var` redirect) so it matches
 #   the `security-review-classify:*` allowlist and raises no permission prompt —
 #   the reason this mode exists. <DIR> is a trusted per-task scratch path.
@@ -100,7 +100,7 @@
 #   0 on any successful run. The token (including `error`) and the `missing:`
 #   lines are the signal, not the exit code — a REVIEWER shortfall is a
 #   reportable state, not a helper failure.
-#   1 on a usage error (unknown argument, --dir/--phase not paired, --expect
+#   1 on a usage error (unknown argument, --dir/--phase-stem not paired, --expect
 #   absent or malformed in discovery mode), OR — discovery mode only, and only
 #   when this helper resolved attribution itself — when there is no run epoch to
 #   date the reports against (Task 277). Both mean NO classification was
@@ -118,19 +118,25 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::SecurityReview qw(classify_text classify_dir);
 use CWF::IO qw(decode_text init_script read_context_block read_stdin_bytes);
+use CWF::Common ();
+use CWF::TaskLayout ();
+use CWF::WorkflowFiles ();
 init_script();
 
 my $PROG = 'security-review-classify';
 
 sub usage {
     return "Usage: $PROG < subagent-output            (stdin mode)\n"
-         . "       $PROG --dir <DIR> --phase <PHASE>   (discovery mode)\n"
+         . "       $PROG --dir <DIR> --phase-stem <STEM> --expect <R,...>   (discovery mode)\n"
          . "  stdin mode: reads the subagent response on stdin and prints one\n"
          . "    canonical verdict token (no findings|findings|error) on stdout.\n"
          . "    Exactly one valid cwf-review block -> its state; zero or many -> error.\n"
-         . "  discovery mode: classifies every *-review-output-<PHASE>.out regular\n"
+         . "  discovery mode: classifies every *-review-output-<TOKEN>.out regular\n"
          . "    file in <DIR>, printing one '<reviewer>: <token>' line each (lexical\n"
-         . "    order). --dir and --phase must be given together. <DIR> is trusted.\n"
+         . "    order). --dir and --phase-stem must be given together. <DIR> is trusted.\n"
+         . "    <STEM> is a reviewed phase stem (requirements-plan, ..., testing-exec).\n"
+         . "    --phase <TOKEN> is its old name, taking the review token (requirements,\n"
+         . "    ..., testing-exec); it warns and is removed next minor.\n"
          . "    --expect is REQUIRED: a comma-separated list of the reviewer names\n"
          . "    that were launched (e.g. --expect security,improvements). Each\n"
          . "    expected reviewer with no report gets a 'missing: <reviewer>' line,\n"
@@ -139,17 +145,20 @@ sub usage {
 
 # ---- Argument parsing --------------------------------------------------------
 # No flags                -> stdin mode (default).
-# --dir <D> --phase <P>   -> discovery mode (both required together).
+# --dir <D> --phase-stem <S>  -> discovery mode (both required together).
 # Exactly one of the two  -> usage error. `=`-forms (--dir=<D>) also accepted.
-my ($dir, $phase, $expect);
+# --phase <TOKEN> is the old name (removed next minor).
+my ($dir, $phase, $phase_stem, $old_phase, $expect);
 while (@ARGV) {
     my $arg = shift @ARGV;
     if    ($arg eq '--help' || $arg eq '-h') { print usage(); exit 0 }
     elsif ($arg eq '--dir')                  { $dir   = shift @ARGV }
-    elsif ($arg eq '--phase')                { $phase = shift @ARGV }
+    elsif ($arg eq '--phase-stem')           { $phase_stem = shift @ARGV }
+    elsif ($arg eq '--phase')                { $old_phase = shift @ARGV }
     elsif ($arg eq '--expect')               { $expect = shift @ARGV }
     elsif ($arg =~ /^--dir=(.*)$/s)          { $dir   = $1 }
-    elsif ($arg =~ /^--phase=(.*)$/s)        { $phase = $1 }
+    elsif ($arg =~ /\A--phase-stem=(.*)\z/s) { $phase_stem = $1 }
+    elsif ($arg =~ /\A--phase=(.*)\z/s)      { $old_phase = $1 }
     elsif ($arg =~ /^--expect=(.*)$/s)       { $expect = $1 }
     else {
         warn "[CWF] ERROR: $PROG: unknown argument: $arg\n", usage();
@@ -157,23 +166,35 @@ while (@ARGV) {
     }
 }
 
+# The two names take different kinds of value: the new a phase stem, the old a
+# review token. Either is checked against the derived set and mapped to the
+# token before anything below sees it; a refused value is not echoed.
+{
+    my ($value, $name) = CWF::Common::resolve_renamed_flag(
+        prog => $PROG, new => '--phase-stem', old => '--phase',
+        new_value => $phase_stem, old_value => $old_phase);
+    if (defined $value) {
+        # Allowlisted, not just charset-checked: the token becomes a path
+        # segment under the scratch and review directories.
+        $phase = CWF::TaskLayout::review_token_of_flag($name, $value);
+        unless (defined $phase) {
+            my @shown = CWF::TaskLayout::review_tokens();
+            @shown = sort map { CWF::TaskLayout::stem_of_review_token($_) } @shown
+                if $name eq '--phase-stem';
+            warn "[CWF] ERROR: $PROG: invalid $name (expected one of: "
+               . join(', ', @shown) . ")\n";
+            exit 1;
+        }
+    }
+}
+
 if (defined($dir) xor defined($phase)) {
-    warn "[CWF] ERROR: $PROG: --dir and --phase must be given together\n", usage();
+    warn "[CWF] ERROR: $PROG: --dir and --phase-stem must be given together\n", usage();
     exit 1;
 }
 
 if (defined($expect) && !defined($dir)) {
     warn "[CWF] ERROR: $PROG: --expect is only meaningful in discovery mode\n", usage();
-    exit 1;
-}
-
-# --phase reaches a filesystem path (the changeset artefact names in
-# context_state), not only a \Q…\E regex. It is supplied by the exec SKILLs
-# from a fixed pair today, so this is not a live traversal — it is the site that
-# WOULD turn an argument-derived phase into a file probe, and it is charset-
-# validated here for the same reason and in the same shape as --expect below.
-if (defined $phase && $phase !~ /\A[a-z-]+\z/a) {
-    warn "[CWF] ERROR: $PROG: invalid --phase (expected /^[a-z-]+\$/)\n", usage();
     exit 1;
 }
 

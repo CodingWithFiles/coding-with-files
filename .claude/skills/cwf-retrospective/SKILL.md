@@ -21,7 +21,7 @@ allowed-tools:
 
 **This step**: Complete j-retrospective.md with learnings, metrics analysis, and process improvements.
 **Not this step**: Implementation, testing, or deployment (those are complete). This is reflection only.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=j-retrospective --task-num=<task-num>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-phase=j-retrospective --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -38,7 +38,7 @@ allowed-tools:
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4. Also read all task workflow files for retrospective context.
 
-**Step 5**: Read `.cwf/docs/workflow/workflow-steps/retrospective.md` for detailed retrospective guidance.
+**Step 5**: Read `.cwf/docs/workflow/phases/retrospective.md` for detailed retrospective guidance.
 
 **Step 6**: Verify task status. Read `.cwf/docs/skills/retrospective-extras.md#verify-task-status-step-6`. All phases must be "Finished" (100%) before retrospective.
 
@@ -53,11 +53,11 @@ allowed-tools:
 
 **Step 8**: Update CHANGELOG.md and BACKLOG.md. Read `.cwf/docs/skills/retrospective-extras.md#changelogmd-and-backlogmd-update-step-8` for the full workflow.
 
-**Step 9**: Bump version. Run `.cwf/scripts/command-helpers/cwf-version-bump --task-num={current_task_num}`. Honours `wf_step_config.retrospective.bump_version` in `cwf-project.json` (default: true). On `bumped: v{X}`, the resulting `cwf-project.json` change is staged together with `j-retrospective.md` for the j-phase checkpoint. On `skipped` or `already at v{X}`, nothing further to stage. For a subtask (decimal `current_task_num`) the helper is a deterministic no-op reporting `skipped: ...` — version actions apply to top-level tasks only. See `.cwf/docs/workflow/versioning-standard.md`.
+**Step 9**: Bump version. Run `.cwf/scripts/command-helpers/cwf-version-bump --task-num={current_task_num}`. Honours `phase_config.retrospective.bump_version` in `cwf-project.json` (default: true). On `bumped: v{X}`, the resulting `cwf-project.json` change is staged together with `j-retrospective.md` for the j-phase checkpoint. On `skipped` or `already at v{X}`, nothing further to stage. For a subtask (decimal `current_task_num`) the helper is a deterministic no-op reporting `skipped: ...` — version actions apply to top-level tasks only. See `.cwf/docs/workflow/versioning-standard.md`.
 
 **Step 10**: Create checkpoints branch and squash. Read `.cwf/docs/skills/retrospective-extras.md#checkpoints-branch-and-squash-step-10` for the full workflow.
 
-**Step 11**: Tag version. Run `.cwf/scripts/command-helpers/cwf-version-tag --task-num={current_task_num} --message="Task {current_task_num}"` after the squash so any tag points at the final commit. Honours `wf_step_config.retrospective.tag_version` (default: false — CwF itself never tags from the script; tagging is human-only per `CLAUDE.md`). External adopters with `tag_version: true` get the annotated tag. For a subtask (decimal `current_task_num`) this is a deterministic no-op (`skipped: ...`) — only top-level tasks are tagged.
+**Step 11**: Tag version. Run `.cwf/scripts/command-helpers/cwf-version-tag --task-num={current_task_num} --message="Task {current_task_num}"` after the squash so any tag points at the final commit. Honours `phase_config.retrospective.tag_version` (default: false — CwF itself never tags from the script; tagging is human-only per `CLAUDE.md`). External adopters with `tag_version: true` get the annotated tag. For a subtask (decimal `current_task_num`) this is a deterministic no-op (`skipped: ...`) — only top-level tasks are tagged.
 
 **Step 12 (Next Steps)**:
 - **Primary**: Suggest merge to user (do not execute). Read `.cwf/docs/skills/retrospective-extras.md#suggest-merge-step-12` for the derivation rule (covers top-level and subtask cases).

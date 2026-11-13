@@ -1,15 +1,15 @@
 #!/usr/bin/env perl
 #
-# workflow-manager control - Determine workflow continuation based on current step status
+# workflow-manager control - Determine workflow continuation based on the current phase's status
 #
-# Usage: workflow-manager control --current-step=<step-name> --task-num=<task-id>
+# Usage: workflow-manager control --current-phase=<phase-file> --task-num=<task-id>
 #
 # --task-num and --task-path are synonyms; either takes any task-id (task-num,
 # slug, branch, or task-path; see .cwf/docs/glossary.md).
 #
 # Examples:
-#   workflow-manager control --current-step=c-design-plan --task-num=28
-#   workflow-manager control --current-step=b-requirements-plan --task-path=1-feature-x/1.2-bugfix-y
+#   workflow-manager control --current-phase=c-design-plan --task-num=28
+#   workflow-manager control --current-phase=b-requirements-plan --task-path=1-feature-x/1.2-bugfix-y
 #
 # Exit codes:
 #   0 - Success
@@ -42,9 +42,10 @@ init_script();
 
 # Parse arguments
 my $spec = {
-    description => "Determine workflow continuation based on current step status",
+    description => "Determine workflow continuation based on the current phase's status",
     options => [
-        { long => 'current-step', type => 'value', desc => 'Current workflow step name (e.g., c-design-plan)' },
+        { long => 'current-phase', type => 'value', desc => 'Current phase file name without .md (e.g., c-design-plan)' },
+        { long => 'current-step', type => 'value', desc => 'Old name of --current-phase; warns; removed next minor' },
         { long => 'task-path', type => 'value', desc => 'Task-id: task-num, slug, branch, or task-path (e.g., 28, 1.2, 28-feature-foo)' },
         { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (takes any task-id); if both given they must agree' },
     ],
@@ -52,14 +53,35 @@ my $spec = {
 
 my $opts = parse($spec, @ARGV);
 
-# current-step is always required; the task identifier may come from either flag.
-unless ($opts->{'current-step'}) {
-    print STDERR "Error: Missing required argument --current-step\n";
-    print STDERR "Usage: workflow-manager control --current-step=<step-name> --task-num=<task-id>\n";
+# --current-phase is always required; the task identifier may come from either flag.
+my ($current_phase) = CWF::Common::resolve_renamed_flag(
+    prog => 'workflow-manager control', new => '--current-phase', old => '--current-step',
+    new_value => $opts->{'current-phase'}, old_value => $opts->{'current-step'});
+unless ($current_phase) {
+    print STDERR "Error: Missing required argument --current-phase\n";
+    print STDERR "Usage: workflow-manager control --current-phase=<phase-file> --task-num=<task-id>\n";
     exit 1;
 }
 
-my $current_step = $opts->{'current-step'};
+# The value becomes a path component: it must be a phase file name of some
+# supported type and format version (the .md dropped), checked before any path is
+# built and never echoed. A valid name with no file in this task is still exit 3.
+{
+    # The union skips an undetermined set and the v2.0 names never are, so an
+    # unreadable v2.1 set would otherwise read as an invalid name.
+    my (undef, $why) = CWF::TaskLayout::known_phase_stems();
+    if (defined $why) {
+        print STDERR "Error: cannot list the phases ($why)\n";
+        exit 1;
+    }
+    my %allowed = map { (my $n = $_) =~ s/\.md\z//; ($n => 1) }
+                  @{ CWF::TaskLayout::phase_names_union() };
+    unless ($allowed{$current_phase}) {
+        print STDERR "Error: invalid --current-phase (expected a phase file name without .md,"
+                   . " e.g. c-design-plan)\n";
+        exit 1;
+    }
+}
 
 # Resolve the task from any accepted identifier form. The reason string is
 # input-free (never echoes the raw argument); an unresolvable/missing identifier
@@ -73,7 +95,7 @@ unless ($task_info) {
 my $task_dir = $task_info->{full_path};
 
 # Construct workflow file path
-my $workflow_file = "$task_dir/$current_step.md";
+my $workflow_file = "$task_dir/$current_phase.md";
 
 # Check if workflow file exists
 unless (-f $workflow_file) {
@@ -97,7 +119,7 @@ if ($status eq 'Unknown') {
 # open finding. Every other closure class is left to cwf-set-status and
 # cwf-checkpoint-commit, which refuse with the full explanation. Anything that
 # cannot be read asks the owner; it never continues. Two lines, always.
-my $letter = phase_letter_of("$current_step.md") // '';
+my $letter = phase_letter_of("$current_phase.md") // '';
 # A format version that cannot be read asks the owner (Task 302.6): it never
 # reads as a phase that keeps no rounds.
 my $family = eval { round_family($letter, $workflow_file) };
@@ -126,13 +148,13 @@ if ($status eq 'Finished') {
     # phase its type lacks. Only the stem is interpolated, and only for a v2.1
     # layout: v2.0 stems (plan, design, ...) are not skill names.
     my $layout = CWF::TaskLayout::resolve($task_dir, $task_info->{type});
-    my $next   = CWF::TaskLayout::next_phase($layout, $current_step);
+    my $next   = CWF::TaskLayout::next_phase($layout, $current_phase);
     print "ask-user\n";
     print $next->{last}    ? "Task complete: no further workflow phase\n"
-        : $next->{unknown} ? "Current step is not a phase of this task's type; cannot name the next step\n"
+        : $next->{unknown} ? "Current phase is not a phase of this task's type; cannot name the next phase\n"
         : $next->{stem} && ($layout->{version} // '') eq '2.1'
-                           ? "Next workflow step: /cwf-$next->{stem}\n"
-        :                    "Phase set could not be determined; cannot name the next step\n";
+                           ? "Next phase: /cwf-$next->{stem}\n"
+        :                    "Phase set could not be determined; cannot name the next phase\n";
     exit 0;
 } elsif ($status eq 'Blocked') {
     print "ask-user\n";
@@ -141,6 +163,6 @@ if ($status eq 'Finished') {
 } else {
     # Other statuses: Backlog, To-Do, In Progress, Implemented, Testing
     print "continue\n";
-    print "If workflow step complete: update status to 'Finished' and re-run workflow-control. Otherwise: continue this workflow step.\n";
+    print "If the phase is complete: update its status to 'Finished' and re-run workflow-manager control. Otherwise: continue this phase.\n";
     exit 0;
 }

@@ -153,14 +153,14 @@ sub run_helper_binary {
     return ($stdout, $stderr, $rc);
 }
 
-# Run the helper inside $cwd, injecting a default --wf-step=implementation-exec
-# unless the caller supplied its own --wf-step. Existing subtests assert on
+# Run the helper inside $cwd, injecting a default --phase-stem=implementation-exec
+# unless the caller supplied its own --phase-stem. Existing subtests assert on
 # changeset *content* and do not care which step labels the file, so the default
-# keeps them green now that --wf-step is mandatory.
+# keeps them green now that --phase-stem is mandatory.
 sub run_helper {
     my ($cwd, @args) = @_;
-    unshift @args, '--wf-step=implementation-exec'
-        unless grep { /^--wf-step=/ } @args;
+    unshift @args, '--phase-stem=implementation-exec'
+        unless grep { /^--phase-stem=/ } @args;
     return run_helper_raw($cwd, @args);
 }
 
@@ -1055,12 +1055,12 @@ JSON
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
-# TC-WFSTEP-REJECT (AC1/AC2): the removed --phase, an unknown --wf-step, a
-# traversal-shaped --wf-step, and a missing --wf-step are all rejected with
+# TC-PHASESTEM-REJECT (AC1/AC2): the removed --phase, an unknown --phase-stem, a
+# traversal-shaped --phase-stem, and a missing --phase-stem are all rejected with
 # exit 1 and no confirmation line on stdout (no partial output). Uses the RAW
 # runner so the default-injection wrapper does not mask the missing-flag case.
 # ---------------------------------------------------------------------------
-subtest 'TC-WFSTEP-REJECT: bad/missing --wf-step (and removed --phase) exit 1' => sub {
+subtest 'TC-PHASESTEM-REJECT: bad/missing --phase-stem (and removed --phase) exit 1' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
     CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
@@ -1069,12 +1069,12 @@ subtest 'TC-WFSTEP-REJECT: bad/missing --wf-step (and removed --phase) exit 1' =
 
     my @cases = (
         ['--phase=implementation'],   # removed flag → unknown argument
-        ['--wf-step=bogus'],          # not in the allowlist
-        ['--wf-step=../escape'],      # traversal-shaped
+        ['--phase-stem=bogus'],          # not in the allowlist
+        ['--phase-stem=../escape'],      # traversal-shaped
         [],                           # missing entirely
     );
     for my $args (@cases) {
-        my $label = @$args ? $args->[0] : '(no --wf-step)';
+        my $label = @$args ? $args->[0] : '(no --phase-stem)';
         my ($out, $err, $rc) = run_helper_raw($repo, @$args);
         is($rc, 1, "$label exits 1");
         unlike($out, qr{^security-review-changeset: wrote}m,
@@ -1083,21 +1083,20 @@ subtest 'TC-WFSTEP-REJECT: bad/missing --wf-step (and removed --phase) exit 1' =
 };
 
 # ---------------------------------------------------------------------------
-# TC-WFSTEP-ACCEPT (AC2): a non-exec allowlisted step is accepted and labels
-# the output filename, proving the allowlist breadth is real (not just the two
-# exec steps).
+# TC-STEM-ACCEPT (AC2): a non-exec phase stem is accepted and labels the output
+# filename, proving the allowlist breadth is real (not just the two exec phases).
 # ---------------------------------------------------------------------------
-subtest 'TC-WFSTEP-ACCEPT: --wf-step=design-plan accepted; filename carries the step' => sub {
+subtest 'TC-STEM-ACCEPT: --phase-stem=design-plan accepted; filename carries the stem' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
     CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'design-plan accepted (exit 0)');
     like(out_path($out), qr{/security-review-changeset-design-plan\.out$},
-         'output filename carries the wf-step');
+         'output filename carries the phase stem');
 };
 
 # ---------------------------------------------------------------------------
@@ -1381,15 +1380,15 @@ subtest 'TC-DOCS: four consumer sites migrated, no stale --phase/--max-lines=500
         # invocation. Scoped to that helper's line so an unrelated helper that
         # legitimately takes a --phase (e.g. best-practice-resolve) does not
         # false-positive here.
-        unlike($txt{$name}, qr{security-review-changeset[^\n]*--phase\b},
+        unlike($txt{$name}, qr{security-review-changeset[^\n]*--phase(?!-stem)\b},
                "$name: no --phase flag on the changeset invocation");
         unlike($txt{$name}, qr{--max-lines=500},  "$name: no --max-lines=500");
         unlike($txt{$name}, qr{\{changeset\}},    "$name: no inline {changeset} placeholder");
     }
-    like($txt{'impl-exec'}, qr{--wf-step=implementation-exec}, 'impl-exec names the exact invocation');
-    like($txt{'test-exec'}, qr{--wf-step=testing-exec},        'test-exec names the exact invocation');
+    like($txt{'impl-exec'}, qr{--phase-stem=implementation-exec}, 'impl-exec names the exact invocation');
+    like($txt{'test-exec'}, qr{--phase-stem=testing-exec},        'test-exec names the exact invocation');
     like($txt{'agent'},     qr{\{changeset_file\}},            'agent consumes {changeset_file} (path it Reads)');
-    like($txt{'doc'},       qr{--wf-step},                     'doc describes the --wf-step flag');
+    like($txt{'doc'},       qr{--phase-stem},                             'doc describes the --phase-stem flag');
     like($txt{'doc'},       qr{\.out\b},                       'doc describes the .out file-output model');
 };
 
@@ -1673,7 +1672,7 @@ chdir $ENV{R} or exit 70;
 system('mount', '--bind', '/dev/null', 'masked') == 0 or exit 71;
 open my $m, '>', $ENV{MARK} or exit 72;
 close $m;
-exec { $ENV{H} } $ENV{H}, '--wf-step=implementation-exec' or exit 73;
+exec { $ENV{H} } $ENV{H}, '--phase-stem=implementation-exec' or exit 73;
 STUB
         local $ENV{R}    = $repo;
         local $ENV{H}    = $HELPER;
@@ -2113,7 +2112,7 @@ subtest 'TC-223-5: an over-cap breach writes no second artefact at all' => sub {
     # which has no c- phase, so this step resolves no phase letter. (Before Task
     # 285 the default step did not resolve either — a directory without f- read
     # as v2.0 — but a-task-plan.md now keeps it v2.1, where f- is a real phase.)
-    my ($out, $err, $rc) = run_helper($repo, '--max-lines=10', '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--max-lines=10', '--phase-stem=design-plan');
     is($rc, 2, 'exit 2 — code over cap (docs still discounted)');
     like($err, qr{cap exceeded: \d+ production lines > 10}, 'stderr carries the breach');
     like($out, qr{^security-review-changeset: wrote \d+ lines to }m,
@@ -2227,7 +2226,7 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
     # A second run for another phase REPLACES it (last-run-wins). The writer uses
     # atomic_write_text, so replacement is a same-dir temp + rename — the marker
     # is never observable half-written, which matters because the hook parses it.
-    my ($out2, $err2, $rc2) = run_helper($repo, '--wf-step=testing-exec');
+    my ($out2, $err2, $rc2) = run_helper($repo, '--phase-stem=testing-exec');
     is($rc2, 0, 'second run exits 0');
     my $body2 = CWFTest::Fixtures::must_read_text($marker);
     like($body2, qr/^phase=testing-exec$/m, 'marker replaced, not appended');
@@ -2454,14 +2453,14 @@ subtest 'TC25: untracked later-lettered stubs are excluded and disclosed' => sub
     # is about.
     put("$task_dir/$_", "# template $_\n") for grep { $_ ne 'a-task-plan.md' } @WF_V21;
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'helper exits 0');
 
     my $cs = changeset_of($out);
     ok(!touches($cs, 'g-testing-exec.md'), 'a later-lettered stub is absent from the diff');
     ok(!touches($cs, 'j-retrospective.md'), 'and so is the last one');
     ok(touches($cs, 'c-design-plan.md'),
-       'the --wf-step file itself is supplied — it is the floor, never excludable');
+       'the --phase-stem file itself is supplied — it is the floor, never excludable');
     ok(touches($cs, 'b-requirements-plan.md'),
        'and so is an EARLIER-lettered file, which the window governs, not this rule');
 
@@ -2469,7 +2468,7 @@ subtest 'TC25: untracked later-lettered stubs are excluded and disclosed' => sub
          'every derived exclusion is disclosed with its breadth');
 };
 
-subtest 'TC26: an unrecognised --wf-step yields an EMPTY derived class' => sub {
+subtest 'TC26: an unrecognised --phase-stem yields an EMPTY derived class' => sub {
     my ($repo, $main_sha, $branch, $task_dir) =
         make_synthetic_repo(baseline => '__MAIN__', type => 'hotfix');
     put("$task_dir/$_", "# template $_\n") for grep { $_ ne 'a-task-plan.md' } @WF_V21;
@@ -2477,7 +2476,7 @@ subtest 'TC26: an unrecognised --wf-step yields an EMPTY derived class' => sub {
     # `design-plan` is not a phase a hotfix has, so "later than it" is undefined.
     # The opposite reading — treat unknown as late, exclude everything earlier —
     # is the under-supplying one.
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'helper exits 0');
     my $cs = changeset_of($out);
     ok(touches($cs, 'j-retrospective.md'),
@@ -2664,7 +2663,7 @@ subtest 'TC20: hostile rule text fails safe and is not disclosed' => sub {
 #
 # TC21 alone is satisfiable by a hardcoded config-path comparison. TC22 is what
 # proves the floor is set membership over git's own per-rule output: its rule
-# matches the resolved --wf-step file and NOT cwf-project.json.
+# matches the resolved --phase-stem file and NOT cwf-project.json.
 # ---------------------------------------------------------------------------
 subtest 'TC21: a `**` rule is dropped and disclosed, not honoured' => sub {
     my ($repo, $main_sha, $branch, $task_dir) = make_synthetic_repo(
@@ -2677,7 +2676,7 @@ subtest 'TC21: a `**` rule is dropped and disclosed, not honoured' => sub {
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'everything');
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'exit 0');
     my $cs = changeset_of($out);
     like($cs, qr{\.cwf/scripts/work},
@@ -2686,12 +2685,12 @@ subtest 'TC21: a `**` rule is dropped and disclosed, not honoured' => sub {
          'and the drop is disclosed as such');
 };
 
-subtest 'TC22: a rule matching the wf-step file but not the config is still dropped' => sub {
+subtest 'TC22: a rule matching the phase file but not the config is still dropped' => sub {
     my ($repo, $main_sha, $branch, $task_dir) = make_synthetic_repo(
         baseline => '__MAIN__', type => 'feature');
     seed_templates($repo, $task_dir);
     # This rule matches the task directory's markdown — which includes the
-    # resolved --wf-step file — and matches cwf-project.json not at all. A
+    # resolved --phase-stem file — and matches cwf-project.json not at all. A
     # hardcoded config-path comparison would let it through.
     put("$repo/implementation-guide/cwf-project.json",
         cfg_exclude(review => ['implementation-guide/*/*.md']));
@@ -2701,10 +2700,10 @@ subtest 'TC22: a rule matching the wf-step file but not the config is still drop
     git_in($repo, 'commit', '-q', '-m', 'everything');
     put("$task_dir/c-design-plan.md", "# c\n\nedited\n");
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'exit 0');
     ok(touches(changeset_of($out), 'c-design-plan.md'),
-       'the --wf-step file survives: the floor is set membership over git\'s output');
+       'the --phase-stem file survives: the floor is set membership over git\'s output');
     like(block_of($out), qr/^# dropped-rule \S+ declared-review floor$/m,
          'and the rule is disclosed as dropped');
 };
@@ -2770,7 +2769,7 @@ subtest 'TC11/TC12: a malformed or foreign anchor falls back rather than dying' 
         git_in($repo, 'add', '.');
         git_in($repo, 'commit', '-q', '-m', 'work');
 
-        my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+        my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
         is($rc, 0, "exit 0 for '$bad' — a rejection is a fallback trigger, not an error");
         like($err, qr/\(step [23]\)/, 'and the summary names the wider step actually used');
         like(block_of($out), qr/^# anchor \S+ step [23] \S/m,
@@ -2800,7 +2799,7 @@ subtest 'TC13: a too-new anchor that IS an ancestor is still rejected' => sub {
 
     set_anchor($task_dir, 'c-design-plan.md', $too_new);
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'exit 0');
     like(block_of($out), qr/^# anchor \S+ step [23] .*anchor-too-new/m,
          'the too-new anchor is named and rejected');
@@ -2837,7 +2836,7 @@ subtest 'TC-24a: the too-new guard ignores a narrowed record' => sub {
 
     set_anchor($task_dir, 'e-testing-plan.md', $too_new);
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-plan');
     is($rc, 0, 'exit 0');
     like(block_of($out), qr/^# anchor \S+ step [23] .*anchor-too-new/m,
          'the anchor touching an off-record later phase is refused as too new');
@@ -2859,7 +2858,7 @@ subtest 'AC5: a cut-short Task Reference is an error, never the baseline fallbac
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'work');
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 1, 'exit 1, the "any other non-zero" branch');
     like($err, qr/\Q<cut-short Task Reference>\E/, 'naming the class');
     like($err, qr/c-design-plan\.md/, 'and the file');
@@ -2945,11 +2944,11 @@ subtest 'TC-WINDOW: the window record is emitted only when the anchor narrowed' 
 
     # No recorded anchor: step 2 or 3, nothing narrowed, so no record. A count
     # of "withheld" against a window that did not move would be meaningless.
-    my ($o_no) = run_helper($repo, '--wf-step=design-plan');
+    my ($o_no) = run_helper($repo, '--phase-stem=design-plan');
     unlike(block_of($o_no), qr/^# window /m, 'no window record when the anchor did not narrow');
 
     set_anchor($task_dir, 'c-design-plan.md', $anchor);
-    my ($o_yes) = run_helper($repo, '--wf-step=design-plan');
+    my ($o_yes) = run_helper($repo, '--phase-stem=design-plan');
     like(block_of($o_yes), qr/^# window \S+\.\.worktree \d+ files in scope, \d+ withheld by anchor$/m,
          'and it is emitted, with both counts, when it did');
 };
@@ -2983,7 +2982,7 @@ subtest 'TC13c: an ancestor touching no wf file is not a checkpoint, and is reje
 
     set_anchor($task_dir, 'c-design-plan.md', $not_a_checkpoint);
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'exit 0 — still a fallback, not an error');
     like(block_of($out), qr/^# anchor \S+ step [23] .*anchor-not-a-checkpoint/m,
          'the value is named and rejected');
@@ -3025,7 +3024,7 @@ subtest 'TC13b: an anchor inherited across a skipped phase is still accepted' =>
     # recorded anchor therefore touches b-'s file — two phases back.
     set_anchor($task_dir, 'd-implementation-plan.md', $b_checkpoint);
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=implementation-plan');
     is($rc, 0, 'exit 0');
     like($err, qr/\(step 1\)/, 'the inherited anchor is USED, not rejected');
     like(changeset_of($out), qr{\.cwf/scripts/late}, 'and the window starts from it');
@@ -3051,7 +3050,7 @@ subtest 'TC-ANCHOR-OK: a valid recorded anchor is used, and narrows' => sub {
 
     set_anchor($task_dir, 'c-design-plan.md', $anchor);
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'exit 0');
     like($err, qr/\(step 1\)/, 'the recorded anchor is the step used');
     my $cs = changeset_of($out);
@@ -3082,11 +3081,11 @@ subtest 'TC14: the fallback chain widens monotonically' => sub {
 
     # Step 1 (recorded), then step 2 (baseline) with the record removed.
     set_anchor($task_dir, 'c-design-plan.md', $anchor);
-    my ($o1) = run_helper($repo, '--wf-step=design-plan');
+    my ($o1) = run_helper($repo, '--phase-stem=design-plan');
     my $w1 = $files_at->($o1);
 
     put("$task_dir/c-design-plan.md", "# c-design-plan.md\n\n## Task Reference\n");
-    my ($o2) = run_helper($repo, '--wf-step=design-plan');
+    my ($o2) = run_helper($repo, '--phase-stem=design-plan');
     my $w2 = $files_at->($o2);
 
     # Asserted as SET CONTAINMENT, not as three independent expectations: the
@@ -3143,7 +3142,7 @@ MD
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'work');
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
     is($rc, 0, 'exit 0');
 
     my $cs = changeset_of($out);
@@ -3195,7 +3194,7 @@ MD
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'work');
 
-    my ($out) = run_helper($repo, '--wf-step=design-plan');
+    my ($out) = run_helper($repo, '--phase-stem=design-plan');
     my $block = block_of($out);
 
     # The report path is on EVERY record, not only on failure: the reviewers
@@ -3247,7 +3246,7 @@ subtest 'TC-A: prior-round summaries are decoded strictly and checked' => sub {
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'work');
 
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-plan');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-plan');
     is($rc, 0, 'exit 0') or diag $err;
     my $block = block_of($out);
     like($block, qr{^# verdict requirements-plan security no-findings \S+ fine \xe2\x80\x94 ok$}m,
@@ -3304,7 +3303,7 @@ MD
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'work');
 
-    my ($out) = run_helper($repo, '--wf-step=design-plan');
+    my ($out) = run_helper($repo, '--phase-stem=design-plan');
     my $block = block_of($out);
     like($block, qr/^# verdict requirements-plan security unreviewed\b/m,
          'a State behind `##### x` is not credited');
@@ -3820,7 +3819,7 @@ STUB
             chdir $repo or POSIX::_exit(127);
             $ENV{PATH} = "$bin:$ENV{PATH}";
             open(STDOUT, '>', '/dev/null'); open(STDERR, '>', '/dev/null');
-            exec { $HELPER } $HELPER, '--wf-step=implementation-exec' or POSIX::_exit(127);
+            exec { $HELPER } $HELPER, '--phase-stem=implementation-exec' or POSIX::_exit(127);
         }
         my $deadline = time + 60;
         sleep 1 until -s $sentinel || time > $deadline;
@@ -3962,7 +3961,7 @@ subtest 'TC-3.9: content excluded in f re-enters in g' => sub {
     is(blob_at($repo, $e1, 'implementation-guide/1-chore-cap-test/g-testing-exec.md'), '',
        'the later stub was excluded from E1');
     put("$task_dir/g-testing-exec.md", "# Testing\n\nresults\n");
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-exec');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
     is($rc, 0, 'exit 0') or diag $err;
     is(window_start_of($out), $e1, 'g starts at f\'s tip');
     ok(touches(changeset_of($out), 'g-testing-exec.md'), 'the excluded file is reviewed in g');
@@ -3971,7 +3970,7 @@ subtest 'TC-3.9: content excluded in f re-enters in g' => sub {
 subtest 'TC-3.6: re-entering f never takes g\'s end' => sub {
     my ($repo, $task_dir, $e1) = reviewed_once();
     put("$repo/b.txt", "b1\n");
-    my ($g) = run_helper($repo, '--wf-step=testing-exec');
+    my ($g) = run_helper($repo, '--phase-stem=testing-exec');
     put_round($task_dir, step => 'testing-exec', start => $e1, end => end_of($g));
     put("$repo/c.txt", "c1\n");
     my ($out, $err) = run_helper($repo);
@@ -4128,7 +4127,7 @@ subtest 'a declined step 0 keeps step 1\'s recorded-field' => sub {
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'Task 1: Complete requirements plan phase');
     set_anchor($task_dir, 'c-design-plan.md', git_out($repo, 'rev-parse', 'HEAD'));
-    my ($out) = run_helper($repo, '--wf-step=design-plan');
+    my ($out) = run_helper($repo, '--phase-stem=design-plan');
     like(anchor_line_of($out) // '', qr/ step 1 record-absent recorded-field\z/,
          'reason first, then what step 1 used');
 };
@@ -4152,7 +4151,7 @@ sub probed_once {
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'wf');
     put("$repo/a.txt", "a1\n");
-    my ($out, $err, $rc) = run_helper($repo, "--wf-step=$step");
+    my ($out, $err, $rc) = run_helper($repo, "--phase-stem=$step");
     die "first run: $err" unless $rc == 0;
     my $start = git_out($repo, 'rev-parse', window_start_of($out) . '^{tree}');
     my $lenses = $o{lenses} // [[security => 'no findings']];
@@ -4171,7 +4170,7 @@ sub probed_once {
 
 sub probe { my ($repo, $step) = @_;
             return run_helper($repo, '--probe', '--task-num=1',
-                              '--wf-step=' . ($step // 'implementation-exec')) }
+                              '--phase-stem=' . ($step // 'implementation-exec')) }
 
 subtest 'TC-L4: the probe measures post-round content on two sides' => sub {
     my ($repo, $task_dir, $wf) = probed_once();
@@ -4488,13 +4487,13 @@ subtest 'LC-39: a superseded or over-cap waiver never accepts the partial latest
 
 subtest 'g- third-round stop: exit 3 at two rounds, cleared by a Re-review; 4 on a failed count' => sub {
     my ($repo, $task_dir, $wf, $key, $dir) = probed_once(step => 'testing-exec');
-    my ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-exec');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
     is($rc, 0, 'one round: another opens') or diag $err;
     my $start = git_out($repo, 'rev-parse', window_start_of($out) . '^{tree}');
     my $dir2 = put_round($task_dir, step => 'testing-exec', start => $start, end => end_of($out),
                          epoch => 200);
     my ($key2) = $dir2 =~ m{/([^/]+)\z};
-    ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-exec');
+    ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
     is($rc, 3, 'two rounds: exit 3');
     like($err, qr/third-round-needs-owner/, 'naming the class');
     is(out_path($out), undef, 'and no changeset is written');
@@ -4503,11 +4502,11 @@ subtest 'g- third-round stop: exit 3 at two rounds, cleared by a Re-review; 4 on
                                                   key => $key2);
     CWF::TaskState::code_review_disposition_set($wf, kind => 're-review', round => $key2,
                                                 round_digest => $rec->{digest});
-    ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-exec');
+    ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
     is($rc, 0, 'a Re-review naming the latest round lets one more open') or diag $err;
 
     chmod 0000, "$task_dir/changeset-reviews/testing-exec" or die;
-    ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-exec');
+    ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
     chmod 0700, "$task_dir/changeset-reviews/testing-exec";
     is($rc, 4, 'a count that fails: exit 4, never proceed');
 };

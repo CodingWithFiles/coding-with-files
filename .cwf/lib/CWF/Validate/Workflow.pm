@@ -1,6 +1,6 @@
 package CWF::Validate::Workflow;
 #
-# CWF::Validate::Workflow - Validate workflow step file fields
+# CWF::Validate::Workflow - Validate phase file fields
 #
 # Scans every task directory under implementation-guide/, subtasks included
 # (Task 288), and checks that each workflow .md file has a valid Status value
@@ -233,7 +233,7 @@ sub _collect_off_set {
     return;
 }
 
-# A task directory holds workflow step files and, since Task 251, sidecar artefacts that
+# A task directory holds phase files and, since Task 251, sidecar artefacts that
 # are not phases and have no status - the preserved plan-review reports
 # (<plan_type>-review-reports.md). Selecting every .md made a sidecar look like a wf file
 # missing its ## Status section, which is a violation report for a file that should never

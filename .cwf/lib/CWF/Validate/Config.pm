@@ -20,8 +20,9 @@ use CWF::IO qw(is_content_fault read_json);
 use CWF::WorkflowFiles::V21 qw(supported_types);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 use CWF::TaskState qw(max_review_rounds_invalid);
+use CWF::Versioning ();
 
-our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys);
+our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys deprecated_keys);
 
 my $CONFIG_PATH = 'implementation-guide/cwf-project.json';
 
@@ -42,6 +43,11 @@ my @RETIRED_KEYS = (['source-management', undef], ['trunk', 'versioning.main_bra
 my @OBSOLETE;
 sub obsolete_keys { return @OBSOLETE }
 
+# Renamed keys still read (Task 306): reported by validate only, never by a
+# helper, and never a violation. { file, key, by, both }.
+my @DEPRECATED;
+sub deprecated_keys { return @DEPRECATED }
+
 # validate($git_root) - discover and validate cwf-project.json
 # Returns: list of violation hashrefs
 sub validate {
@@ -52,6 +58,7 @@ sub validate {
     # Reset here too, so an early return below never reports a previous call's
     # obsolete keys.
     @OBSOLETE = ();
+    @DEPRECATED = ();
 
     # Pre-init state: no config file yet — not an error
     return () unless -f $file;
@@ -73,6 +80,7 @@ sub validate_config_hash {
     my ($config, $file) = @_;
     my @violations;
     @OBSOLETE = ();
+    @DEPRECATED = ();
 
     # Check supported-task-types: must exist, be an arrayref, and match canonical list
     if (!exists $config->{'supported-task-types'}) {
@@ -123,7 +131,7 @@ sub validate_config_hash {
     }
 
     push @violations, _validate_versioning_block($config, $file);
-    push @violations, _validate_wf_step_config_block($config, $file);
+    push @violations, _validate_phase_config_blocks($config, $file);
     push @violations, _validate_sandbox_block($config, $file);
     push @violations, _validate_alignment_block($config, $file);
 
@@ -177,51 +185,52 @@ sub _validate_versioning_block {
     return @viol;
 }
 
-sub _validate_wf_step_config_block {
+# `phase_config` and its old name `wf_step_config` (Task 306, D4): the shape
+# problems CWF::Versioning::phase_config found, under either key, and every
+# leaf of every block of both (a value shadowed by the other key is still
+# checked). The old key is reported as deprecated, not as a violation.
+sub _validate_phase_config_blocks {
     my ($config, $file) = @_;
-    return () unless exists $config->{wf_step_config};
-
-    my $wsc = $config->{wf_step_config};
-    if (ref $wsc ne 'HASH') {
-        return _violation(
-            $file, 'wf_step_config',
-            ref($wsc) || 'scalar',
-            'object (JSON object)',
-            'Change wf_step_config to a JSON object',
-        );
+    my @present = grep { exists $config->{$_} } CWF::Versioning::phase_config_keys();
+    return () unless @present;
+    if (grep { $_ eq 'wf_step_config' } @present) {
+        push @DEPRECATED, { file => $file, key => 'wf_step_config', by => 'phase_config',
+                            both => (@present > 1 ? 1 : 0) };
     }
 
     my @viol;
-    for my $step (sort keys %$wsc) {
-        my $step_block = $wsc->{$step};
-        if (ref $step_block ne 'HASH') {
-            push @viol, _violation(
-                $file, "wf_step_config.$step",
-                ref($step_block) || 'scalar',
-                'object (JSON object)',
-                "Change wf_step_config.$step to a JSON object",
-            );
-            next;
-        }
-        for my $k (sort keys %$step_block) {
-            # The round limit (Task 302.6, D6): the gate's own rule, not a copy.
-            if ($k eq 'max_review_rounds') {
-                my $why = max_review_rounds_invalid($step, $step_block->{$k});
+    my (undef, undef, $problems) = CWF::Versioning::phase_config($config);
+    for my $p (@$problems) {
+        my ($path, $value) = @$p;
+        push @viol, _violation($file, $path, ref($value) || 'scalar', 'object (JSON object)',
+                               "Change $path to a JSON object");
+    }
+    for my $ckey (@present) {
+        my $blocks = $config->{$ckey};
+        next unless ref $blocks eq 'HASH';
+        for my $stem (sort keys %$blocks) {
+            my $phase_block = $blocks->{$stem};
+            next unless ref $phase_block eq 'HASH';
+            for my $k (sort keys %$phase_block) {
+                # The round limit (Task 302.6, D6): the gate's own rule, not a copy.
+                if ($k eq 'max_review_rounds') {
+                    my $why = max_review_rounds_invalid($stem, $phase_block->{$k});
+                    push @viol, _violation(
+                        $file, "$ckey.$stem.$k",
+                        _scalar_repr($phase_block->{$k}),
+                        'a whole number of at least 1, under review or a reviewed phase',
+                        "Fix $ckey.$stem.$k in $file: $why",
+                    ) if defined $why;
+                    next;
+                }
+                next if _is_bool($phase_block->{$k});
                 push @viol, _violation(
-                    $file, "wf_step_config.$step.$k",
-                    _scalar_repr($step_block->{$k}),
-                    'a whole number of at least 1, under review or a reviewed step',
-                    "Fix wf_step_config.$step.$k in $file: $why",
-                ) if defined $why;
-                next;
+                    $file, "$ckey.$stem.$k",
+                    _scalar_repr($phase_block->{$k}),
+                    'boolean (true or false)',
+                    "Change $ckey.$stem.$k to true or false in " . $file,
+                );
             }
-            next if _is_bool($step_block->{$k});
-            push @viol, _violation(
-                $file, "wf_step_config.$step.$k",
-                _scalar_repr($step_block->{$k}),
-                'boolean (true or false)',
-                "Change wf_step_config.$step.$k to true or false in " . $file,
-            );
         }
     }
     return @viol;

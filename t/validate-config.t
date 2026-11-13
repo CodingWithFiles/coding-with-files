@@ -154,13 +154,13 @@ subtest 'validate_config_hash() - missing canonical type is a violation' => sub 
 };
 
 #==============================================================================
-# Schema extension: versioning and wf_step_config (TC-X1..X8)
+# Schema extension: versioning and phase_config (TC-X1..X8)
 #==============================================================================
 
 subtest 'TC-X1 both new blocks absent → no violations (back-compat)' => sub {
     plan tests => 1;
     my @v = validate_config_hash(base_cfg(), '/fake/cwf-project.json');
-    is(scalar @v, 0, 'absent versioning + wf_step_config still valid');
+    is(scalar @v, 0, 'absent versioning + phase_config still valid');
 };
 
 subtest 'TC-X2 versioning.major_minor valid → no violations' => sub {
@@ -200,34 +200,34 @@ subtest 'TC-X4 versioning.last_released valid vs malformed' => sub {
     ok((grep { $_->{field} eq 'versioning.last_released' } @v), 'v1.0 (no patch) → violation');
 };
 
-subtest 'TC-X5 wf_step_config not an object → violation' => sub {
+subtest 'TC-X5 phase_config not an object → violation' => sub {
     plan tests => 1;
     my $cfg = base_cfg();
-    $cfg->{wf_step_config} = 'not-an-object';
+    $cfg->{phase_config} = 'not-an-object';
     my @v = validate_config_hash($cfg, '/fake/cwf-project.json');
-    ok((grep { $_->{field} eq 'wf_step_config' } @v), 'violation on wf_step_config');
+    ok((grep { $_->{field} eq 'phase_config' } @v), 'violation on phase_config');
 };
 
-subtest 'TC-X6 wf_step_config.<step> not an object → violation' => sub {
+subtest 'TC-X6 phase_config.<step> not an object → violation' => sub {
     plan tests => 1;
     my $cfg = base_cfg();
-    $cfg->{wf_step_config} = { retrospective => 'not-an-object' };
+    $cfg->{phase_config} = { retrospective => 'not-an-object' };
     my @v = validate_config_hash($cfg, '/fake/cwf-project.json');
-    ok((grep { $_->{field} eq 'wf_step_config.retrospective' } @v),
-       'violation on wf_step_config.retrospective');
+    ok((grep { $_->{field} eq 'phase_config.retrospective' } @v),
+       'violation on phase_config.retrospective');
 };
 
-subtest 'TC-X7 wf_step_config.<step>.<key> non-boolean → violation' => sub {
+subtest 'TC-X7 phase_config.<step>.<key> non-boolean → violation' => sub {
     plan tests => 2;
     my $cfg = base_cfg();
-    $cfg->{wf_step_config} = { retrospective => { bump_version => 'true' } };  # string
+    $cfg->{phase_config} = { retrospective => { bump_version => 'true' } };  # string
     my @v = validate_config_hash($cfg, '/fake/cwf-project.json');
-    ok((grep { $_->{field} eq 'wf_step_config.retrospective.bump_version' } @v),
+    ok((grep { $_->{field} eq 'phase_config.retrospective.bump_version' } @v),
        'string "true" → violation (must be JSON boolean)');
 
-    $cfg->{wf_step_config} = { retrospective => { bump_version => 2 } };
+    $cfg->{phase_config} = { retrospective => { bump_version => 2 } };
     @v = validate_config_hash($cfg, '/fake/cwf-project.json');
-    ok((grep { $_->{field} eq 'wf_step_config.retrospective.bump_version' } @v),
+    ok((grep { $_->{field} eq 'phase_config.retrospective.bump_version' } @v),
        'integer 2 → violation (only 0/1 accepted)');
 };
 
@@ -238,7 +238,7 @@ subtest 'TC-X8 full valid config (CwF actual settings) → no violations' => sub
         major_minor   => 'v1.0',
         last_released => 'v1.0.113',
     };
-    $cfg->{wf_step_config} = {
+    $cfg->{phase_config} = {
         retrospective => {
             bump_version => JSON::PP::true,
             tag_version  => JSON::PP::false,

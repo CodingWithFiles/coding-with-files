@@ -20,7 +20,7 @@ Before documenting retrospective:
    `.cwf/scripts/command-helpers/workflow-manager gate --task-num={task_num} --phase=j`.
    Non-zero exit: STOP and report its message verbatim. A subtask blocks its parent
    until it is Finished, Skipped, or Cancelled.
-2. Ensure all wf step files reflect reality — every step must be in a terminal status
+2. Ensure all phase files reflect reality — every phase must be in a terminal status
    (Finished, Skipped, Cancelled). Update any that don't.
 3. Run `.cwf/scripts/command-helpers/workflow-manager status {task_num} --workflow`
    to confirm the overall task is at 100%.

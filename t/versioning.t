@@ -16,7 +16,7 @@ use CWFTest::Fixtures ();
 
 CWFTest::Fixtures::tap_utf8();
 
-BEGIN { use_ok('CWF::Versioning', qw(read_config wf_step_setting next_version current_version bump_to tag_at config_path is_subtask_num trunk_ref)) }
+BEGIN { use_ok('CWF::Versioning', qw(read_config phase_setting next_version current_version bump_to tag_at config_path is_subtask_num trunk_ref)) }
 
 # ---------------------------------------------------------------------------
 # Test fixture: chdir into a tempdir holding a fresh git repo with
@@ -85,27 +85,27 @@ subtest 'TC-V4 read_config: malformed major_minor' => sub {
 };
 
 #==============================================================================
-# wf_step_setting()
+# phase_setting()
 #==============================================================================
 
-subtest 'TC-V5 wf_step_setting: defaults applied' => sub {
+subtest 'TC-V5 phase_setting: defaults applied' => sub {
     plan tests => 2;
     make_repo('{ "versioning": { "major_minor": "v1.0" } }');
-    is(wf_step_setting('retrospective', 'bump_version', 1), 1, 'default 1 returned');
-    is(wf_step_setting('retrospective', 'tag_version',  0), 0, 'default 0 returned');
+    is(phase_setting('retrospective', 'bump_version', 1), 1, 'default 1 returned');
+    is(phase_setting('retrospective', 'tag_version',  0), 0, 'default 0 returned');
     chdir $orig_cwd;
 };
 
-subtest 'TC-V6 wf_step_setting: explicit override' => sub {
+subtest 'TC-V6 phase_setting: explicit override' => sub {
     plan tests => 2;
     make_repo('{
       "versioning": { "major_minor": "v1.0" },
-      "wf_step_config": {
+      "phase_config": {
         "retrospective": { "bump_version": false, "tag_version": true }
       }
     }');
-    is(wf_step_setting('retrospective', 'bump_version', 1), 0, 'false override');
-    is(wf_step_setting('retrospective', 'tag_version',  0), 1, 'true override');
+    is(phase_setting('retrospective', 'bump_version', 1), 0, 'false override');
+    is(phase_setting('retrospective', 'tag_version',  0), 1, 'true override');
     chdir $orig_cwd;
 };
 
@@ -173,7 +173,7 @@ subtest 'TC-V9 bump_to: skipped when bump_version=false' => sub {
     plan tests => 3;
     make_repo('{
       "versioning": { "major_minor": "v1.0" },
-      "wf_step_config": { "retrospective": { "bump_version": false } }
+      "phase_config": { "retrospective": { "bump_version": false } }
     }');
     my $mtime_before = (stat 'implementation-guide/cwf-project.json')[9];
     sleep 1;  # ensure mtime resolution catches a write
@@ -265,7 +265,7 @@ sub make_repo_with_main {
 
 subtest 'TC-V14 tag_at: skipped when tag_version=false (CwF default)' => sub {
     plan tests => 3;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": false } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": false } }');
     my $r = tag_at('v1.0.114');
     is($r->{status}, 'skipped', 'returns skipped status');
     like($r->{message}, qr/tag_version=false/, 'message names the flag');
@@ -285,7 +285,7 @@ subtest 'TC-V14b tag_at: skipped by default when no flag set' => sub {
 
 subtest 'TC-V15 tag_at: refuses off main branch' => sub {
     plan tests => 2;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     git('checkout', '-q', '-b', 'feature/foo');
     my $r = tag_at('v1.0.114');
     is($r->{status}, 'error', 'returns error status');
@@ -295,7 +295,7 @@ subtest 'TC-V15 tag_at: refuses off main branch' => sub {
 
 subtest 'TC-V16 tag_at: refuses on existing tag' => sub {
     plan tests => 2;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     git('tag', 'v1.0.114');
     my $r = tag_at('v1.0.114');
     is($r->{status}, 'error', 'returns error');
@@ -305,7 +305,7 @@ subtest 'TC-V16 tag_at: refuses on existing tag' => sub {
 
 subtest 'TC-V17 tag_at: creates annotated tag on success' => sub {
     plan tests => 3;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     my $r = tag_at('v1.0.114', message => 'Task 114');
     is($r->{status}, 'tagged', 'returns tagged status');
     my $tags = git('tag', '-l', 'v1.0.114');
@@ -319,10 +319,10 @@ subtest 'TC-V17 tag_at: creates annotated tag on success' => sub {
 
 subtest 'TC-28 tag_at: follows versioning.main_branch' => sub {
     plan tests => 3;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     CWFTest::Fixtures::write_file('implementation-guide/cwf-project.json',
         '{ "versioning": { "major_minor": "v1.0", "main_branch": "trunk" },
-                 "wf_step_config": { "retrospective": { "tag_version": true } } }');
+                 "phase_config": { "retrospective": { "tag_version": true } } }');
     my $r = tag_at('v1.0.114');
     is($r->{status}, 'error', 'refuses on main when the trunk is trunk');
     like($r->{message}, qr/expected trunk/, 'names the configured trunk');

@@ -197,7 +197,7 @@ if ($cmd eq 'tag') {
 exit 0;
 STUB
 
-    my $cfg      = { wf_step_config => { retrospective => { tag_version => 1 } } };
+    my $cfg      = { phase_config => { retrospective => { tag_version => 1 } } };
     my $sentinel = "$tmp/TAGGED";
 
     my $guard = CwdGuard->new;

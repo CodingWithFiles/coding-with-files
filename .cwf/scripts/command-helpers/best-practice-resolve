@@ -28,12 +28,13 @@
 #   Matching is exact-token, case-normalised (lc) intersection; no substring.
 #
 # Usage:
-#   best-practice-resolve --task-num=NUM --phase=PHASE
-#   PHASE is one of plan, implementation-exec, testing-exec (it becomes a
-#   component of the output filename, so it is allowlist-validated).
+#   best-practice-resolve --task-num=NUM (--phase-stem=STEM | --phase-glob=SELECTOR)
+#   The phase flags resolve to a phase group (plan, implementation-exec,
+#   testing-exec), which becomes a component of the output filename; raw input
+#   never does. The old --phase=GROUP is accepted as --phase-glob and warns.
 #
 # Output:
-#   File:   /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/best-practice-context-<phase>.out
+#   File:   /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/best-practice-context-<group>.out
 #           (mode 0600; base, cwf<root> parent, and task-<num> leaf created mkdir 0700 on first use).
 #           One `- <tags>: <path>` line per matched entry, path verbatim.
 #   stdout: exactly one confirmation line —
@@ -53,6 +54,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root scratch_dir scratch_fail_hint);
 use CWF::TaskPath qw(resolve_arg validate);
+use CWF::TaskLayout ();
 use JSON::PP ();
 use CWF::IO qw(display init_script is_content_fault is_not_object print_bytes read_json read_text write_text);
 init_script();
@@ -60,20 +62,19 @@ init_script();
 
 my $PROG = 'best-practice-resolve';
 
-# --phase allowlist: the value becomes a filename component, so it is validated
-# against this fixed literal set before reaching any filesystem path.
-my %PHASE = map { $_ => 1 } qw(plan implementation-exec testing-exec);
-
 my $ROOT;
 
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
-my %opt = (task_num => undef, task_path => undef, phase => undef);
+my %opt = (task_num => undef, task_path => undef, phase => undef,
+           phase_stem => undef, phase_glob => undef, old_phase => undef);
 for my $arg (@ARGV) {
     if    ($arg =~ /\A--task-num=(.*)\z/s)  { $opt{task_num}  = $1 }
     elsif ($arg =~ /\A--task-path=(.*)\z/s) { $opt{task_path} = $1 }
-    elsif ($arg =~ /\A--phase=(.+)\z/)      { $opt{phase}     = $1 }
+    elsif ($arg =~ /\A--phase-stem=(.+)\z/) { $opt{phase_stem} = $1 }
+    elsif ($arg =~ /\A--phase-glob=(.+)\z/) { $opt{phase_glob} = $1 }
+    elsif ($arg =~ /\A--phase=(.+)\z/)      { $opt{old_phase}  = $1 }   # alias, removed next minor
     elsif ($arg eq '--help' || $arg eq '-h') { print_usage(); exit 0 }
     else { warn "$PROG: unknown argument: $arg\n"; exit 1 }
 }
@@ -99,12 +100,17 @@ my $task_full_path;
         exit 1;
     }
 }
-# --phase is mandatory + allowlisted; it too becomes a filename component.
-unless (defined $opt{phase} && $PHASE{$opt{phase}}) {
-    my $got = defined $opt{phase} ? "'$opt{phase}'" : '(missing)';
-    warn "$PROG: invalid --phase $got (expected one of: "
-       . join(', ', sort keys %PHASE) . ")\n";
-    exit 1;
+# The phase flags resolve to a phase group, which becomes the filename component:
+# raw input never does.
+{
+    my ($group, $why) = CWF::TaskLayout::phase_group_from_flags(
+        prog => $PROG, stem => $opt{phase_stem}, selector => $opt{phase_glob},
+        old => $opt{old_phase}, task_dir => $task_full_path);
+    unless (defined $group) {
+        warn "$PROG: $why (phase groups: " . join(', ', CWF::TaskLayout::phase_groups()) . ")\n";
+        exit 1;
+    }
+    $opt{phase} = $group;
 }
 
 # ---------------------------------------------------------------------------
@@ -170,7 +176,7 @@ exit 0;
 
 sub print_usage {
     print <<"USAGE";
-Usage: $PROG --task-num=NUM --phase=PHASE
+Usage: $PROG --task-num=NUM (--phase-stem=STEM | --phase-glob=SELECTOR)
 
 Selects the best-practice doc entries whose tags apply to the task and writes
 their paths (verbatim) for the planning/exec reviewer subagents. Designed to be
@@ -183,14 +189,20 @@ Options:
                    selects per-task tags and names the per-task scratch dir.
   --task-path=ID   Synonym for --task-num (takes any task-id); if both are given
                    they must resolve to the same task.
-  --phase=PHASE    REQUIRED. One of: plan, implementation-exec, testing-exec.
-                   Becomes a component of the output filename so a planning run
-                   and the two exec runs for one task never clobber each other.
+  --phase-stem=STEM  An exact phase stem (e.g. design-plan); it selects the
+                   phase's group.
+  --phase-glob=SEL   A phase group (plan, implementation-exec, testing-exec), a
+                   phase stem, a phase letter of the task, or a glob over the
+                   stems using * and ? only; it must select one phase group.
+                   One of the two is REQUIRED. The group becomes a component
+                   of the output filename so a planning run and the two exec
+                   runs for one task never clobber each other.
+  --phase=SEL      Old name of --phase-glob; warns; removed next minor.
   --help           Show this message.
 
 Output:
   Writes the matched paths to
-    /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/best-practice-context-<phase>.out
+    /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/best-practice-context-<group>.out
   and prints one confirmation line to stdout:
     $PROG: wrote <N> matched entries to <abs-path>
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env perl
 #
-# task-context-inference - Infer current task and workflow step from signals
+# task-context-inference - Infer current task and phase from signals
 #
 # USAGE:
 #   task-context-inference [--verbose]
 #
 # DESCRIPTION:
-#   Infers the current task number, slug, and workflow step by correlating
+#   Infers the current task number, slug, and phase by correlating
 #   multiple environmental signals:
 #   - Git branch name (feature/32-slug pattern)
 #   - Worktree context (directory isolation)
@@ -18,7 +18,8 @@
 #   Simple mode (default):
 #     task_num: 32
 #     task_slug: task-tracking-using-inference-scoring
-#     workflow_step: f-implementation-exec
+#     phase: f-implementation-exec
+#     workflow_step: f-implementation-exec   (old name of phase; removed next minor)
 #
 #   Verbose mode (--verbose):
 #     Same as simple, plus signal breakdown showing:

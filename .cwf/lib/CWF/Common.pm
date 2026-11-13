@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
-our @EXPORT_OK = qw(capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
+our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
                     @REVIEW_FAMILIES @GIT_LOCATION_VARS read_free_text_file free_text_refusal_is_content $LINE_BREAKING
                     $INVISIBLE_OR_UNASSIGNED);
 
@@ -46,6 +46,26 @@ our $SCRATCH_BASE = "/tmp/claude-$>";   # $> = effective UID
 # The <num> of a scratch leaf `task-<num>`: one definition for the writer
 # (scratch_dir) and the free-text reader's leaf check.
 my $SCRATCH_TASK_NUM = qr/[0-9]+(?:\.[0-9]+)*/aa;
+
+# A renamed helper flag (Task 306, D3): the value given under either name, and
+# the name used, as ($value, $name_used); (undef, undef) when neither was given.
+# The old name warns once on stderr, naming the flags and never the value (it
+# is caller input). Both names with different values is a usage error: exit 1,
+# the usage exit of every caller. Removed with the old names next minor.
+sub resolve_renamed_flag {
+    my (%a) = @_;
+    my ($new, $old) = @a{qw(new_value old_value)};
+    if (defined $old) {
+        warn "$a{prog}: $a{old} is renamed $a{new}; use $a{new}\n";
+        if (defined $new && $new ne $old) {
+            warn "$a{prog}: $a{old} and $a{new} were given different values; give one\n";
+            exit 1;
+        }
+    }
+    return ($new, $a{new}) if defined $new;
+    return ($old, $a{old}) if defined $old;
+    return (undef, undef);
+}
 
 # Format error message consistently
 # Args: $type (error type), $message (error message), $usage (optional usage string)
@@ -644,7 +664,7 @@ sub append_record {
 # INVARIANT: the two phase sets are PAIRWISE DISJOINT, and
 # run_marker_family_for_phase depends on it — a phase appearing in both would
 # make the family ambiguous, and the family selects which marker file is read.
-# `implementation` (a plan type) and `implementation-exec` (a workflow step) are
+# `implementation` (a plan type) and `implementation-exec` (a phase stem) are
 # deliberately different strings for exactly this reason. Asserted by
 # t/run-marker-contract.t rather than left as a comment.
 #
@@ -744,7 +764,7 @@ our $RUN_KEY_RE   = qr/\A$RUN_KEY_ATOM\z/aa;
 # The closure gate's scoping pattern is a third reader, and it is deliberately a
 # pattern rather than a call — it judges a path someone else wrote.
 #
-# $family is 'changeset' or 'plan'; $phase is the workflow step or plan type.
+# $family is 'changeset' or 'plan'; $phase is the phase stem or plan type.
 # Returns undef rather than forming a path from an unvalidated component, so a
 # caller that forgets to validate cannot write outside the task directory.
 sub preserved_report_path {

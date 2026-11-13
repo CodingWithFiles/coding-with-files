@@ -23,7 +23,7 @@ MAP's agents are as below; what changes:
 2. **The producer opens the round, after every read-only input** (0a–0d and
    `plan-round-resolve`):
    ```
-   .cwf/scripts/command-helpers/security-review-changeset --wf-step=<plan_type>-plan
+   .cwf/scripts/command-helpers/security-review-changeset --phase-stem=<plan_type>-plan
    ```
    Branch on it exactly as `cwf-implementation-exec` Step 8 branches (exit 2 the over-cap halt,
    exit 3 the round limit reached, exit 4 the rounds uncountable: stop and put the owner's
@@ -38,15 +38,15 @@ MAP's agents are as below; what changes:
 6. **Preserve, then classify**: `review-report-preserve --family=plan --task-num=<num>
    --expect=<roster>`. It records the round with its `start`/`end` and **writes the
    `## Review: <plan_type>` block itself**; do not write the block by hand. Classify with
-   `security-review-classify --dir … --phase <plan_type> --expect …` for the verdicts you
+   `security-review-classify --dir … --phase-stem <plan_type>-plan --expect …` for the verdicts you
    act on.
 7. **Resolve every finding, then follow `control`** — the skill's Step 8a, in every reviewed
    phase. At the [round limit](../glossary.md#round-limit), `control` answers `continue`
    (flag each finding, then commit: an [agent close](../glossary.md#agent-close)) or
    `ask-user`, naming the owner condition.
 
-The round limit is `wf_step_config.<plan_type>-plan.max_review_rounds`, else
-`wf_step_config.review.max_review_rounds`, else 3 ([Configuration](../workflow/versioning-standard.md#configuration)). Everything
+The round limit is `phase_config.<plan_type>-plan.max_review_rounds`, else
+`phase_config.review.max_review_rounds`, else 3 ([Configuration](../workflow/versioning-standard.md#configuration)). Everything
 below this subsection is the v2.1 procedure (deprecated).
 
 ### 0. Pre-MAP resolvers
@@ -80,7 +80,7 @@ These findings are a **net, not a proof**: a `path-high` finding is a likely wro
 **0b. Best-practice context**
 
 ```
-.cwf/scripts/command-helpers/best-practice-resolve --task-num=<num> --phase=plan
+.cwf/scripts/command-helpers/best-practice-resolve --task-num=<num> --phase-glob=plan
 ```
 
 Read its **exit code** and the **match count** from its confirmation line `best-practice-resolve: wrote <N> matched entries to <abs-path>`:
@@ -108,7 +108,7 @@ Regardless of exit code, surface any `warning:` line from the helper's stderr to
 **0c. Alignment set**
 
 ```
-.cwf/scripts/command-helpers/alignment-resolve --task-num=<num> --phase=plan
+.cwf/scripts/command-helpers/alignment-resolve --task-num=<num> --phase-glob=plan
 ```
 
 The conventions, terminology, abstractions and system metaphors the plan is judged against, derived at read time from the files that record them. No `--changeset` in the plan phase: there is no changeset, and a plan's applicability is inherently semantic, so every entry is emitted and `applies-when` does the discrimination. See `.cwf/docs/skills/alignment-review.md`.
@@ -559,7 +559,7 @@ and the instructed recovery (re-run) would then overwrite them.
 **Then reconcile the roster against disk before synthesising** — mandatory, not a fallback:
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <plan_type> --expect <r1,r2,...>
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase-stem <plan_type>-plan --expect <r1,r2,...>
 ```
 
 `<r1,r2,...>` names **exactly the reviewers you launched** — four, or five when step 0b matched. Naming one you did not launch produces a spurious `missing:` line.

@@ -27,7 +27,7 @@ they never modify `major_minor`.
     "major_minor": "v1.0",
     "last_released": "v1.0.113"
   },
-  "wf_step_config": {
+  "phase_config": {
     "retrospective": {
       "bump_version": true,
       "tag_version":  false
@@ -36,17 +36,21 @@ they never modify `major_minor`.
 }
 ```
 
+`phase_config` was called `wf_step_config` before Task 306. The old key is still read until
+the next minor release, and `cwf-manage validate` reports it (not a violation). When both
+are present they are merged setting by setting, with `phase_config` winning.
+
 | Field | Required | Default | Effect |
 |-------|----------|---------|--------|
 | `versioning.major_minor` | yes (if any version action runs) | none — error | Base for `next`/`bump`/`tag` computation |
 | `versioning.last_released` | no | absent | Last version written by `cwf-version-bump` |
-| `wf_step_config.retrospective.bump_version` | no | `true` | Whether `cwf-version-bump` writes `last_released` |
-| `wf_step_config.retrospective.tag_version` | no | `false` | Whether `cwf-version-tag` creates a git tag |
-| `wf_step_config.review.max_review_rounds` | no | `3` | v2.2 tasks: review rounds a reviewed phase may run before another needs the owner's choice |
-| `wf_step_config.<step>.max_review_rounds` | no | the `review` value | The same for one step: `requirements-plan`, `design-plan`, `implementation-plan`, `implementation-exec` or `testing-exec` |
+| `phase_config.retrospective.bump_version` | no | `true` | Whether `cwf-version-bump` writes `last_released` |
+| `phase_config.retrospective.tag_version` | no | `false` | Whether `cwf-version-tag` creates a git tag |
+| `phase_config.review.max_review_rounds` | no | `3` | v2.2 tasks: review rounds a reviewed phase may run before another needs the owner's choice |
+| `phase_config.<stem>.max_review_rounds` | no | the `review` value | The same for one phase: `requirements-plan`, `design-plan`, `implementation-plan`, `implementation-exec` or `testing-exec` |
 
 `max_review_rounds` is a JSON integer of at least 1 (`"3"`, a string, is invalid). An invalid
-value, under any step, stops every review round until it is fixed, and is a `cwf-manage
+value, under any phase (or under either key), stops every review round until it is fixed, and is a `cwf-manage
 validate` violation through the same rule (Task 302.6). v2.1 tasks keep their fixed stop at two
 `d-`/`g-` rounds. What happens at the limit is the glossary's [round
 limit](../glossary.md#round-limit).

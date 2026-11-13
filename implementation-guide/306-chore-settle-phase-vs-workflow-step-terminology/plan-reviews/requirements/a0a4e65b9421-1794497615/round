@@ -1,0 +1,12 @@
+task 306 phase b
+start a0a4e65b9421a44ee55492959a509500e23a001a
+end f9c64f111eacd7eaa314e37d191a019c8b4534b8
+lens improvements no findings
+lens misalignment findings 1 body 3339 75317e5d8412
+lens robustness findings 2 body 3651 0fc9d6ed9754
+lens security no findings
+lens best-practice findings 2 body 3487 f56fa1f81ba5
+limit 3
+ignored cc3d768c64ef
+head c58099c3ab32d88e494d375c62db55b6517ac45c
+digest 6f9b6e26442a

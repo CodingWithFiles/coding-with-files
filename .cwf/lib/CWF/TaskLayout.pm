@@ -46,11 +46,15 @@ use CWF::WorkflowFiles ();
 use CWF::WorkflowFiles::V20 ();
 use CWF::WorkflowFiles::V21 ();
 use CWF::TaskPath ();
+use CWF::Common ();
 
 our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
                     phase_names_union clamp_name clamp_task_path clamp_status_value
                     report_label record_candidate
-                    plan_file_of version_vocabulary);
+                    plan_file_of version_vocabulary
+                    known_phase_stems review_token_of stem_of_review_token
+                    phase_group_of phase_groups resolve_phase_selector
+                    phase_group_from_flags);
 
 # The types Task 260 gave b-requirements-plan.md retroactively (see resolve).
 my %B_CARVE_OUT_TYPES = map { $_ => 1 } qw(bugfix chore hotfix);
@@ -143,9 +147,10 @@ sub report_label {
 
 # Every workflow file name any supported type gets, in either format version.
 #
-# ONE caller: CWF::Validate::TemplateRefs, which asks the union question — is
-# this name a workflow file at all — rather than the per-directory question the
-# rest of this module answers. It previously called both backends'
+# Two callers ask the union question — is this name a workflow file at all —
+# rather than the per-directory question the rest of this module answers:
+# CWF::Validate::TemplateRefs and `workflow-manager control`'s --current-phase
+# allowlist (Task 306). TemplateRefs previously called both backends'
 # get_workflow_files directly, which is the shape D7's validator rule forbids,
 # so it would have shipped as a standing violation of a rule added in the same
 # task.
@@ -178,6 +183,141 @@ sub phase_names_union {
     }
 
     return [ sort keys %seen ];
+}
+
+# --- Phase stems and phase groups (Task 306, D2) ----------------------------
+#
+# The one definition of the phase stems a helper flag may name, and of the
+# phase groups (`plan`, `implementation-exec`, `testing-exec`) the resolvers
+# key their output by. The stems are derived from the v2.1+ per-type template
+# sets; the groups and review tokens from CWF::WorkflowFiles' round table.
+
+my $STEM_RE = qr/\A[a-z]+(?:-[a-z]+)*\z/;
+
+# Every v2.1+ phase stem, sorted: an arrayref, or (undef, $reason) when any
+# supported type's set is undetermined. Never a shortened list: a caller that
+# allowlists against it must refuse rather than accept less.
+sub known_phase_stems {
+    my %seen;
+    for my $type (CWF::WorkflowFiles::supported_types()) {
+        my $set = CWF::WorkflowFiles::V21::phase_set($type);
+        return (undef, "the phase set of task type '$type' cannot be read")
+            unless $set->{determined};
+        for my $file (@{ $set->{files} }) {
+            my $stem = CWF::WorkflowFiles::phase_stem_of($file);
+            return (undef, "a template of task type '$type' has an unusable name")
+                unless defined $stem && $stem =~ $STEM_RE;
+            $seen{$stem} = 1;
+        }
+    }
+    return [ sort keys %seen ];
+}
+
+sub _plan_types { return { map { $_ => 1 } keys %{ CWF::WorkflowFiles::round_table()->{plan} } } }
+sub _exec_stems { return CWF::WorkflowFiles::round_table()->{changeset} }
+
+# The review token of a stem: the plan type for a plan-group stem
+# (`design-plan` -> `design`), the stem itself for an exec stem, else undef.
+# The one statement of the `<type>-plan` rule.
+sub review_token_of {
+    my ($stem) = @_;
+    return undef unless defined $stem;
+    return $1 if $stem =~ /\A([a-z]+)-plan\z/ && _plan_types()->{$1};
+    return $stem if exists _exec_stems()->{$stem};
+    return undef;
+}
+
+# The inverse: the stem a review token names, or undef.
+sub stem_of_review_token {
+    my ($token) = @_;
+    return undef unless defined $token;
+    return "$token-plan" if _plan_types()->{$token};
+    return $token if exists _exec_stems()->{$token};
+    return undef;
+}
+
+# Every review token, sorted: what the old --phase of classify and preserve took,
+# and (through stem_of_review_token) every stem whose phase keeps rounds.
+sub review_tokens { return sort(keys %{ _plan_types() }, keys %{ _exec_stems() }) }
+
+# The review token a renamed flag names: --phase-stem takes a stem, the old
+# --phase a token. Undef when the value names none.
+sub review_token_of_flag {
+    my ($name, $value) = @_;
+    return review_token_of($value) if $name eq '--phase-stem';
+    return defined stem_of_review_token($value) ? $value : undef;
+}
+
+# The phase group of a stem, or undef (task-plan, testing-plan, ... have none).
+sub phase_group_of {
+    my ($stem) = @_;
+    my $token = review_token_of($stem) // return undef;
+    return $token eq $stem ? $stem : 'plan';
+}
+
+# Every phase group name, sorted.
+sub phase_groups { return sort('plan', keys %{ _exec_stems() }) }
+
+# FR6: the phase group a selector names — a group name, a stem, a letter
+# (through the task's layout) or a `*`/`?` glob over the stems — as ($group),
+# or (undef, $reason). The reason never carries the value: it is caller input.
+sub resolve_phase_selector {
+    my ($value, $task_dir) = @_;
+    return (undef, 'no phase given') unless defined $value && length $value;
+    return ($value) if grep { $_ eq $value } phase_groups();
+
+    my ($stems, $why) = known_phase_stems();
+    return (undef, "cannot list the phases ($why)") unless $stems;
+
+    my @matched;
+    if ($value =~ /\A[a-j]\z/) {
+        my $layout = resolve($task_dir);
+        return (undef, "the task's phases cannot be determined") unless $layout->{determined};
+        my ($file) = grep { (CWF::WorkflowFiles::phase_letter_of($_) // '') eq $value }
+                     @{ $layout->{files} };
+        return (undef, 'the task has no phase with that letter') unless defined $file;
+        @matched = (CWF::WorkflowFiles::phase_stem_of($file));
+    } elsif ($value =~ /[*?]/) {
+        my $re = join '', map { $_ eq '*' ? '.*' : $_ eq '?' ? '.' : quotemeta }
+                          grep { length } split /([*?])/, $value;
+        @matched = grep { /\A$re\z/s } @$stems;
+    } else {
+        @matched = grep { $_ eq $value } @$stems;
+    }
+    return (undef, 'it matches no phase') unless @matched;
+    my %groups;
+    for my $stem (@matched) {
+        my $g = phase_group_of($stem)
+            // return (undef, 'it names a phase that has no phase group');
+        $groups{$g} = 1;
+    }
+    return (undef, 'it matches phases in more than one phase group') if keys %groups > 1;
+    return (keys %groups);
+}
+
+# The resolvers' phase flags (FR6): --phase-stem (an exact stem), --phase-glob
+# (any resolve_phase_selector form) or the old --phase (as --phase-glob), to a
+# phase group: ($group) or (undef, $reason). The reason never carries a value.
+# Old and new selector names with different values exit 1 inside
+# resolve_renamed_flag, the callers' usage exit.
+sub phase_group_from_flags {
+    my (%a) = @_;
+    my ($selector, $selector_name) = CWF::Common::resolve_renamed_flag(
+        prog => $a{prog}, new => '--phase-glob', old => '--phase',
+        new_value => $a{selector}, old_value => $a{old});
+    return (undef, "give one of --phase-stem and $selector_name") if defined $a{stem} && defined $selector;
+    if (defined $a{stem}) {
+        my ($stems, $why) = known_phase_stems();
+        return (undef, "cannot list the phases ($why)") unless $stems;
+        return (undef, 'invalid --phase-stem (not a phase stem)')
+            unless grep { $_ eq $a{stem} } @$stems;
+        my $group = phase_group_of($a{stem})
+            // return (undef, 'invalid --phase-stem (the phase has no phase group)');
+        return ($group);
+    }
+    return (undef, 'missing --phase-stem or --phase-glob') unless defined $selector;
+    my ($group, $why) = resolve_phase_selector($selector, $a{task_dir});
+    return defined $group ? ($group) : (undef, "invalid $selector_name ($why)");
 }
 
 # The phase set a task directory is expected to hold.

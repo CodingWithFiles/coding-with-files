@@ -60,14 +60,15 @@
 # convention for good.
 #
 # Usage:
-#   alignment-resolve --task-num=NUM --phase=PHASE [--changeset=PATH]
-#   PHASE is one of plan, implementation-exec, testing-exec (it becomes a
-#   component of the output filename, so it is allowlist-validated). The plan
-#   phase does not filter: no changeset exists and a plan's applicability is
+#   alignment-resolve --task-num=NUM (--phase-stem=STEM | --phase-glob=SELECTOR) [--changeset=PATH]
+#   The phase flags resolve to a phase group (plan, implementation-exec,
+#   testing-exec), which becomes a component of the output filename; raw input
+#   never does. The old --phase=GROUP is accepted as --phase-glob and warns.
+#   The plan group does not filter: no changeset exists and a plan's applicability is
 #   inherently semantic.
 #
 # Output:
-#   File:   <scratch>/task-<num>/alignment-set-<phase>.out  (mode 0600)
+#   File:   <scratch>/task-<num>/alignment-set-<group>.out  (mode 0600)
 #   stdout: exactly one confirmation line —
 #           `alignment-resolve: wrote <N> entries to <abs-path>`.
 #   stderr: `warning:` diagnostics — surfaced, never fatal.
@@ -88,15 +89,12 @@ use CWF::TaskPath qw(resolve_arg validate);
 use CWF::IO qw(decode_text encode_text init_script print_bytes read_bytes read_context_block read_json read_text write_text);
 use CWF::MarkdownParser qw(find_field_line_lines section_bounds fence_map);
 use CWF::Options ();
+use CWF::TaskLayout ();
 use File::Basename qw(basename dirname);
 init_script();
 
 
 my $PROG = 'alignment-resolve';
-
-# --phase allowlist: the value becomes a filename component, so it is validated
-# against this fixed literal set before reaching any filesystem path.
-my %PHASE = map { $_ => 1 } qw(plan implementation-exec testing-exec);
 
 # Constants fixed here rather than left to the call site, so the contract is one
 # thing and not a family of near-identical ones.
@@ -137,20 +135,17 @@ my $opts = CWF::Options::parse({
           desc => 'REQUIRED (or --task-path). Any task-id (task-num, slug, branch, or task-path; see the glossary); resolves to the canonical num that names the per-task scratch dir' },
         { long => 'task-path', type => 'value',
           desc => 'Synonym for --task-num (takes any task-id)' },
+        { long => 'phase-stem', type => 'value',
+          desc => 'An exact phase stem (e.g. design-plan); it selects the phase\'s group. This or --phase-glob is REQUIRED; the group becomes a filename component so the plan run and the exec runs never clobber each other' },
+        { long => 'phase-glob', type => 'value',
+          desc => 'A phase group (plan, implementation-exec, testing-exec), a phase stem, a phase letter of the task, or a glob over the stems using * and ? only; it must select one phase group' },
         { long => 'phase', type => 'value',
-          desc => 'REQUIRED. One of: plan, implementation-exec, testing-exec. Becomes a filename component so the plan run and the exec runs never clobber each other' },
+          desc => 'Old name of --phase-glob; warns; removed next minor' },
         { long => 'changeset', type => 'value',
           desc => 'Exec phase only. The changeset artefact to derive changed paths from; enables the deterministic Applies-to filter. Omit in the plan phase (no filtering)' },
     ],
 }, @ARGV);
 
-my $phase = $opts->{phase};
-unless (defined $phase && $PHASE{$phase}) {
-    my $got = defined $phase ? "'$phase'" : '(missing)';
-    warn "$PROG: invalid --phase $got (expected one of: "
-       . join(', ', sort keys %PHASE) . ")\n";
-    exit 1;
-}
 
 # The task identifier resolves to the CANONICAL num that becomes a filename
 # component (path-injection guard), and to the task dir the baseline commit is
@@ -169,6 +164,20 @@ my ($resolved_num, $task_dir);
         $resolved_num = $opts->{'task-num'};
     } else {
         warn "$PROG: cannot resolve task identifier: " . ($rerr // 'no identifier given') . "\n";
+        exit 1;
+    }
+}
+
+# The phase flags resolve to a phase group, which becomes the filename component:
+# raw input never does.
+my $phase;
+{
+    my $why;
+    ($phase, $why) = CWF::TaskLayout::phase_group_from_flags(
+        prog => $PROG, stem => $opts->{'phase-stem'}, selector => $opts->{'phase-glob'},
+        old => $opts->{phase}, task_dir => $task_dir);
+    unless (defined $phase) {
+        warn "$PROG: $why (phase groups: " . join(', ', CWF::TaskLayout::phase_groups()) . ")\n";
         exit 1;
     }
 }

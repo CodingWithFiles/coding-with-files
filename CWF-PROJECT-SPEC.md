@@ -58,12 +58,15 @@ file as "nothing to check", not an error.
   obsolete, naming its replacement `versioning.main_branch`, not as a violation; move the
   value there.
 
-### `wf_step_config` (optional)
-- **Type**: Object keyed by workflow-step name. Absent ⇒ no check.
-- **Rule**: Each step value must be an object whose every value is a boolean
-  (`true`/`false`). Used to toggle per-step behaviour, e.g.:
+### `phase_config` (optional)
+- **Type**: Object keyed by phase stem. Absent ⇒ no check.
+- **Old name**: `wf_step_config`, read until the next minor release; `cwf-manage validate`
+  reports it (not a violation). When both are set they merge per setting, `phase_config`
+  winning.
+- **Rule**: Each phase value must be an object whose every value is a boolean
+  (`true`/`false`), except `max_review_rounds`. Used to toggle per-phase behaviour, e.g.:
   ```json
-  "wf_step_config": {
+  "phase_config": {
     "retrospective": { "bump_version": true, "tag_version": false }
   }
   ```
@@ -130,7 +133,7 @@ The smallest config that passes `cwf-manage validate`:
     "major_minor": "v1.1",
     "last_released": "v1.1.232"
   },
-  "wf_step_config": {
+  "phase_config": {
     "retrospective": { "bump_version": true, "tag_version": false }
   },
   "sandbox": {
@@ -162,6 +165,6 @@ The smallest config that passes `cwf-manage validate`:
 
 1. **Required**: `supported-task-types` (exact canonical set).
 2. **Optional, validated when present**: `versioning` (`major_minor` `/^v\d+\.\d+$/`,
-   `last_released` `/^v\d+\.\d+\.\d+$/`), `wf_step_config` (per-step boolean flags),
+   `last_released` `/^v\d+\.\d+\.\d+$/`), `phase_config` (per-phase boolean flags),
    `sandbox` (boolean switches, string deny-list, `planning-write-guard` enum).
 3. **Everything else** is pass-through: read by helpers, not checked here.

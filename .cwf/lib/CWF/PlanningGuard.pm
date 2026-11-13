@@ -7,7 +7,7 @@ package CWF::PlanningGuard;
 # the matrix is unit-testable without git or task-context-inference:
 #
 #   classify_path($target, \@roots) -> 1 (crown jewel) | 0 (not)
-#   decide($tool, $is_crown, $confidence, $workflow_step) -> ($action, $token)
+#   decide($tool, $is_crown, $confidence, $phase) -> ($action, $token)
 #
 # The thin runtime wrapper (.cwf/scripts/hooks/pretooluse-planning-write-guard)
 # does the impure work — read stdin, derive roots, shell out via TCI, read the
@@ -43,7 +43,7 @@ use constant PLANNING_GUARD_VALUES => ('off', 'observe', 'enforce');
 # crown-jewel write.
 my @CROWN_DIRS = ('.cwf', '.claude');
 
-# Workflow-step suffixes (letter prefix stripped) where production writes to
+# Phase stems (letter prefix stripped) where production writes to
 # crown jewels are expected. Deliberately CONSERVATIVE — implementation-exec
 # only. Every other phase (including testing-exec) denies crown-jewel writes;
 # the operator drops the knob to observe/off when that is too tight. Fail-closed
@@ -54,7 +54,12 @@ my %EXEC_PHASES = map { $_ => 1 } qw(implementation-exec);
 # token a fixed enumeration: an unrecognised suffix collapses to phase:unknown,
 # so no free-form (let alone attacker-influenced) string is interpolated into
 # the reason shown to the agent.
-my %KNOWN_PHASES = map { $_ => 1 } qw(
+#
+# Deliberately a copy of CWF::TaskLayout::known_phase_stems (Task 306): the
+# derived set is read from template directories validate does not hash, and
+# this text reaches the agent, so the words stay in this hash-checked file.
+# t/planning-guard.t fails the suite if the two drift (hence `our`).
+our %KNOWN_PHASES = map { $_ => 1 } qw(
     task-plan requirements-plan design-plan implementation-plan testing-plan
     implementation-exec testing-exec rollout maintenance retrospective
 );
@@ -87,12 +92,12 @@ sub classify_path {
     return 0;
 }
 
-# decide($tool, $is_crown, $confidence, $workflow_step) -> ($action, $token).
+# decide($tool, $is_crown, $confidence, $phase) -> ($action, $token).
 # $action is 'allow' or 'deny'; $token is '' for allow, a fixed enumerated
-# reason for deny. Caller passes a scalar $workflow_step ONLY when $confidence
-# is 'correlated' (TCI exposes a singular workflow_step in that case alone).
+# reason for deny. Caller passes a scalar $phase ONLY when $confidence
+# is 'correlated' (TCI exposes a singular phase in that case alone).
 sub decide {
-    my ($tool, $is_crown, $confidence, $workflow_step) = @_;
+    my ($tool, $is_crown, $confidence, $phase) = @_;
 
     # Tool-name gate first (also enforced by the hook, for matcher-less
     # degradation): only Edit/Write are in scope.
@@ -105,16 +110,16 @@ sub decide {
     # Crown-jewel write: permit ONLY when positively resolved to a recognised
     # exec phase. The confidence check MUST precede is_exec_phase (fail-closed):
     # any non-correlated result (uncorrelated / no_signals / error / unknown)
-    # denies, regardless of whatever workflow_step value was passed in.
+    # denies, regardless of whatever phase value was passed in.
     return ('allow', '')
         if defined $confidence
         && $confidence eq 'correlated'
-        && is_exec_phase($workflow_step);
+        && is_exec_phase($phase);
 
-    return ('deny', "$DENY_CROWN " . _phase_token($workflow_step));
+    return ('deny', "$DENY_CROWN " . _phase_token($phase));
 }
 
-# is_exec_phase($workflow_step) -> 1 if the letter-stripped suffix is in the
+# is_exec_phase($phase) -> 1 if the letter-stripped suffix is in the
 # (conservative) exec set. Accepts both letter-prefixed (`f-implementation-exec`)
 # and bare (`implementation-exec`) forms.
 sub is_exec_phase {

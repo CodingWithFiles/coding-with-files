@@ -101,7 +101,7 @@ Applies to auto-compaction as well as `/compact`. Carry forward:
 - Every prohibition above — the tagging/merge ban, the file-protection rules, and the
   "surface security signals, never smooth them" position. Summarising these away is a
   session-scoped weakening that leaves no diff to review.
-- In-flight workflow state: current task path, current wf step, and any decision taken
+- In-flight workflow state: current task path, current phase, and any decision taken
   but not yet written to a task file.
 - Whatever the user has just corrected that is not yet recorded.
 - **Any unresolved diagnostic or failing gate** — a `cwf-manage validate` violation, a

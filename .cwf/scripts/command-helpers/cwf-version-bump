@@ -13,7 +13,7 @@ my $PROG = 'cwf-version-bump';
 sub usage {
     "Usage: $PROG --task-num=N\n"
   . "  Writes versioning.last_released to v{major}.{minor}.N in cwf-project.json,\n"
-  . "  iff wf_step_config.retrospective.bump_version is true (default: true).\n"
+  . "  iff phase_config.retrospective.bump_version is true (default: true).\n"
   . "  A subtask number (e.g. 3.2) is a no-op: version actions apply to top-level tasks only.\n"
   . "  Idempotent. See .cwf/docs/workflow/versioning-standard.md.\n";
 }

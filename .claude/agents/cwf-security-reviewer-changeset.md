@@ -16,7 +16,7 @@ comes to bind you unread.
 
 ## Inputs (from caller)
 
-- `{wf_step}` — the calling workflow step (e.g. `implementation-exec`
+- `{phase_stem}` — the calling phase's stem (e.g. `implementation-exec`
   or `testing-exec`).
 - `{changeset_file}` — absolute path to the `.out` file holding the
   `git diff` produced per `.cwf/docs/skills/security-review.md`
@@ -35,7 +35,7 @@ comes to bind you unread.
 ## Procedure
 
 Read the changeset at `{changeset_file}`, then review the
-`{wf_step}` changeset for security concerns per the threat model in
+`{phase_stem}` changeset for security concerns per the threat model in
 `.cwf/docs/skills/security-review.md` § "Threat categories" (a)–(e).
 
 Reason through the categories in prose first — describe what you

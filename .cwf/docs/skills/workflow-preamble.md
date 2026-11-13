@@ -94,4 +94,4 @@ identifying **no** heading, or **more than one**. This is not machine-enforced.
 
 ## Status Field
 
-Use valid status values only. See `.cwf/docs/workflow/workflow-steps.md#status-values`.
+Use valid status values only. See `.cwf/docs/workflow/phases.md#status-values`.

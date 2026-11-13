@@ -20,7 +20,7 @@ allowed-tools:
 
 **This step**: Complete c-design-plan.md with architecture decisions, component design, and interface specifications.
 **Not this step**: Implementation, testing, or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=c-design-plan --task-num=<task-num>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-phase=c-design-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -33,13 +33,13 @@ allowed-tools:
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
-**Step 5**: Read `.cwf/docs/workflow/workflow-steps/design.md` for detailed design phase guidance.
+**Step 5**: Read `.cwf/docs/workflow/phases/design.md` for detailed design phase guidance.
 
 **Step 6 (Execute)**:
 - Open c-design-plan.md (v2.1) or c-design.md (v2.0) or design.md (v1.0)
 - **Focus on**: Architecture decisions, component design, API contracts, data models, interface design
 - **Avoid**: Detailed implementation code, specific test cases, deployment procedures
-- Apply design priorities: Testability → Readability → Consistency → Simplicity → Reversibility — subordinate to the standing requirements `R1`–`R4` in the task's `b-requirements-plan.md`, which rank the outcome. See `.cwf/docs/workflow/workflow-steps/design.md`.
+- Apply design priorities: Testability → Readability → Consistency → Simplicity → Reversibility — subordinate to the standing requirements `R1`–`R4` in the task's `b-requirements-plan.md`, which rank the outcome. See `.cwf/docs/workflow/phases/design.md`.
 
 **Step 7**: Check decomposition signals. See `.cwf/docs/workflow/decomposition-guide.md`.
 
@@ -53,7 +53,7 @@ allowed-tools:
 
 `--finding` is `<lens>-<n>`, the finding's number in its report — never the reviewer's own text.
 
-`applied` — fix it, and the next round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — only an important, truly ambivalent finding ([flag](../../../.cwf/docs/glossary.md#flag)): the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=c-design-plan --task-num=<num>` and do what its two lines say.
+`applied` — fix it, and the next round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — only an important, truly ambivalent finding ([flag](../../../.cwf/docs/glossary.md#flag)): the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-phase=c-design-plan --task-num=<num>` and do what its two lines say.
 
 **At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here, and the next reviewed phase reviews the fix. `dropped` is for a minor finding not worth fixing; write `- <lens>-<n>: dropped — <reason>` in its Author Response block first, or the helper refuses. Never drop an important or security finding, and never argue one down to minor to drop it: fix it. A finding you judge a security one that the reviewer did not mark gets `--security`. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition. The owner answers only through the owner route (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`), which prompts; never run it on your own judgement.
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
@@ -61,7 +61,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `c-design-plan.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to requirements if design reveals gaps
 - **Alt**: Create spike/prototype if uncertainty is high
 

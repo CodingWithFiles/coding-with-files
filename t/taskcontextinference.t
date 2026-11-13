@@ -160,7 +160,7 @@ subtest 'format_output() - conclusive output contains task fields' => sub {
         confidence    => 'correlated',
         task_num      => '42',
         task_slug     => 'some-feature',
-        workflow_step => 'f-implementation-exec',
+        phase         => 'f-implementation-exec',
     };
     my $output = format_output($ctx, 0);
 
@@ -177,7 +177,7 @@ subtest 'format_output() - inconclusive output contains plural fields' => sub {
         confidence     => 'no_signals',
         task_nums      => ['unknown'],
         task_slugs     => ['unknown'],
-        workflow_steps => ['unknown'],
+        phases         => ['unknown'],
         reasons        => ['none'],
         candidates     => 0,
     };
@@ -192,25 +192,25 @@ my @FO_SIGNALS = ({ name => 'branch', weight => 100, null => 0, top => '3.1',
                     candidates => [{ task => '3.1', score => 100 }] },
                   { name => 'state', weight => 85, null => 1 });
 my %FO_CTX = (
-    conclusive   => { task_num => '3.1', task_slug => 'safe-slug', workflow_step => 'f-implementation-exec',
+    conclusive   => { task_num => '3.1', task_slug => 'safe-slug', phase => 'f-implementation-exec',
                       confidence => 'correlated', current => 'conclusive', candidates => 1,
                       signals => \@FO_SIGNALS },
     inconclusive => { confidence => 'uncorrelated', current => 'inconclusive', candidates => 2,
                       task_nums => ['3', '4'], task_slugs => ['one', 'two'],
-                      workflow_steps => ['a-task-plan', 'unknown'], reasons => ['branch', 'state'],
+                      phases => ['a-task-plan', 'unknown'], reasons => ['branch', 'state'],
                       signals => \@FO_SIGNALS },
 );
 my $FO_BREAKDOWN = "Task Signals:\n  branch:         task 3.1 (score: 100, top of 1)\n  state:          null\n\n"
                  . "Correlation: ALL SIGNALS AGREE\n";
 my %FO_WANT = (
     conclusive   => "current: conclusive\nconfidence: correlated\ntask_num: 3.1\ntask_slug: safe-slug\n"
-                  . "workflow_step: f-implementation-exec\n",
+                  . "phase: f-implementation-exec\nworkflow_step: f-implementation-exec\n",
     inconclusive => "current: inconclusive\nconfidence: uncorrelated\ntask_nums: 3,4\ntask_slugs: one,two\n"
-                  . "workflow_steps: a-task-plan,unknown\ncandidates: 2\nreasons: branch,state\n",
+                  . "phases: a-task-plan,unknown\nworkflow_steps: a-task-plan,unknown\ncandidates: 2\nreasons: branch,state\n",
 );
 my %FO_VERBOSE = (
-    conclusive   => "Task: 3.1 (safe-slug)\nWorkflow Step: f-implementation-exec\nConfidence: correlated\n\n",
-    inconclusive => "Task:  ()\nWorkflow Step: \nConfidence: uncorrelated\n\n",
+    conclusive   => "Task: 3.1 (safe-slug)\nPhase: f-implementation-exec\nConfidence: correlated\n\n",
+    inconclusive => "Task:  ()\nPhase: \nConfidence: uncorrelated\n\n",
 );
 
 subtest 'TC-2 (289.4 AC11): format_output literals, plain and verbose' => sub {
@@ -633,7 +633,7 @@ subtest 'Task 289.2 TC-6.7: no symlinked or FIFO phase file is read' => sub {
     my $step = eval {
         local $SIG{ALRM} = sub { die "timeout\n" };
         alarm 5;
-        my $s = CWF::TaskContextInference::_infer_workflow_step($dir);
+        my $s = CWF::TaskContextInference::_infer_phase($dir);
         alarm 0;
         $s;
     };
@@ -649,7 +649,7 @@ subtest 'Task 289.2 (exec review): an empty Status line does not borrow the next
     CWFTest::Fixtures::write_file("$dir/a-task-plan.md",
         "## Status\n**Status**:\nIn Progress is not this line's status\n");
     _write_status("$dir/b-requirements-plan.md", 'In Progress');
-    is(CWF::TaskContextInference::_infer_workflow_step($dir), 'b-requirements-plan',
+    is(CWF::TaskContextInference::_infer_phase($dir), 'b-requirements-plan',
        'the In Progress match stays on its line');
 };
 
@@ -674,20 +674,21 @@ subtest 'Task 289.2: a broken tree is not read as an inference error' => sub {
 };
 
 # Task 289.4 (TC numbers: its e-testing-plan.md).
-subtest 'TC-15 (AC6): an unsafe slug or step is withheld from the output' => sub {
+subtest 'TC-15 (AC6): an unsafe slug or phase is withheld from the output' => sub {
     local $SIG{__WARN__} = sub {};
-    my %c = (%{ $FO_CTX{conclusive} }, task_slug => "x\e[2J", workflow_step => "a-\e]0;t\a");
-    my %i = (%{ $FO_CTX{inconclusive} }, task_slugs => ['one', "t\e[31m"], workflow_steps => ["s\e", 'unknown']);
+    my %c = (%{ $FO_CTX{conclusive} }, task_slug => "x\e[2J", phase =>"a-\e]0;t\a");
+    my %i = (%{ $FO_CTX{inconclusive} }, task_slugs => ['one', "t\e[31m"], phases => ["s\e", 'unknown']);
     for my $v (0, 1) {
         my $c = format_output(\%c, $v);
         unlike($c, qr/[\e\a]/, "conclusive, verbose $v: no control byte");
-        like($c, qr/^task_slug: \(withheld\)\nworkflow_step: \(withheld\)$/m, "conclusive, verbose $v: withheld");
+        like($c, qr/^task_slug: \(withheld\)\nphase: \(withheld\)\nworkflow_step: \(withheld\)$/m,
+             "conclusive, verbose $v: withheld");
         my $i = format_output(\%i, $v);
         unlike($i, qr/[\e\a]/, "inconclusive, verbose $v: no control byte");
-        like($i, qr/^task_slugs: one,\(withheld\)\nworkflow_steps: \(withheld\),unknown$/m,
+        like($i, qr/^task_slugs: one,\(withheld\)\nphases: \(withheld\),unknown\nworkflow_steps: \(withheld\),unknown$/m,
              "inconclusive, verbose $v: withheld");
     }
-    like(format_output(\%c, 1), qr/^Task: 3\.1 \(\(withheld\)\)\nWorkflow Step: \(withheld\)$/m,
+    like(format_output(\%c, 1), qr/^Task: 3\.1 \(\(withheld\)\)\nPhase: \(withheld\)$/m,
          'the verbose breakdown too');
     done_testing();
 };
@@ -720,7 +721,7 @@ subtest 'TC-17 (AC8): an unreadable task directory is left out, with one warning
         local $SIG{__WARN__} = sub { push @w, $_[0] };
         my $what = sprintf '%04o%s', $mode, ($name =~ /\e/ ? ', ESC-named' : '');
         is(CWF::TaskContextInference::_get_dir_max_mtime($dir), undef, "$what: no mtime");
-        is(CWF::TaskContextInference::_infer_workflow_step($dir), 'unknown', "$what: no step");
+        is(CWF::TaskContextInference::_infer_phase($dir), 'unknown', "$what: no step");
         is(scalar @w, 1, "$what: one warning across both") or diag explain \@w;
         like($w[0] // '', qr/cannot (?:read|search) \S.*; it is left out of inference/, "$what: says so");
         unlike($w[0] // '', qr/\e/, "$what: no raw control byte");

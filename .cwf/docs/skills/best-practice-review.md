@@ -20,10 +20,10 @@ they never gate or block the workflow.
 ## The resolve helper
 
 ```
-.cwf/scripts/command-helpers/best-practice-resolve --task-num=NUM --phase=PHASE
+.cwf/scripts/command-helpers/best-practice-resolve --task-num=NUM --phase-stem=STEM
 ```
 
-`PHASE` is one of `plan`, `implementation-exec`, `testing-exec` (it discriminates
+`STEM` is the calling phase's stem; it selects its phase group, `plan`, `implementation-exec` or `testing-exec` (`--phase-glob` takes a group, stem, letter or `*`/`?` glob instead; the group discriminates
 the output filename so a planning run and the two exec runs for one task never
 clobber each other). The helper is **agent-invoked**: run it exactly as shown,
 with no surrounding redirect / `wc` / `cat` / `grep`. It writes the matched
@@ -68,7 +68,7 @@ security reviewers.
 
 ## Planning prompt template
 
-Used by `plan-review.md` when `best-practice-resolve --phase=plan` reports ≥1
+Used by `plan-review.md` when `best-practice-resolve --phase-glob=plan` reports ≥1
 match. The agent reports **prose only** (no verdict block); findings fold into
 the plan-review reduce.
 
@@ -109,7 +109,7 @@ other three are one-line values whose semantics live in the agent body's
 
 ## Exec prompt template
 
-Used by the exec SKILLs when `best-practice-resolve --phase=<exec-step>` reports
+Used by the exec SKILLs when `best-practice-resolve --phase-stem=<exec-stem>` reports
 ≥1 match. The agent ends with one `cwf-review` verdict block, classified by the
 **existing** `.cwf/scripts/command-helpers/security-review-classify` (reused
 verbatim — same contract as the security reviewer).
@@ -118,7 +118,7 @@ verbatim — same contract as the security reviewer).
 Agent call: subagent_type=cwf-best-practice-reviewer-changeset
 
 Inputs:
-- wf_step: {wf_step}
+- phase_stem: {phase_stem}
 - changeset_file: {changeset_file}
 - bp_context_file: {bp_context_file}
 
@@ -157,7 +157,7 @@ The `--dir` discovery mode and the single-file stdin form both remain
 available and route through the same `security-review-classify` parser:
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase> --expect <r1,r2,...>
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase-stem <stem> --expect <r1,r2,...>
 .cwf/scripts/command-helpers/security-review-classify < <subagent-output-file>
 ```
 
