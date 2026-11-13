@@ -1,0 +1,12 @@
+task 306 phase d
+start f9c64f111eacd7eaa314e37d191a019c8b4534b8
+end 086881506e6f77eeac2698b5aac7accdfdb21938
+lens improvements findings 2 body 4604 26cc66e79a65
+lens misalignment findings 2 body 4281 c09ee79ea0c2
+lens robustness findings 3 body 3256 607fed388d4b
+lens security findings 1 security 1 body 3381 69d9d7d1bbb6
+lens best-practice findings 2 body 3645 57912b43387b
+limit 3
+ignored cc3d768c64ef
+head add605ff78ca25e227ccfbdc5759394d6dbf858d
+digest caabb541e5af

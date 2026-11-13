@@ -2,15 +2,15 @@
 
 This rubric guides the `cwf-new-task` and `cwf-new-subtask` skills when `<type>`
 is omitted from the argument list. The skills read this file at invocation
-time and use it to (1) infer which wf steps the described work needs, then
+time and use it to (1) infer which phases the described work needs, then
 (2) pick the supported task type whose default phase set is the closest fit.
 
 The rubric is also the human-readable documentation for what each task type
 means. No code parses this file; the LLM reads and reasons over it directly.
 
-## Step Semantics
+## Phase Semantics
 
-| Letter | Step | Purpose |
+| Letter | Phase | Purpose |
 |---|---|---|
 | a | task-plan | Frame the work: goal, success criteria, milestones, risks. |
 | b | requirements | Elicit and record functional/non-functional requirements when scope is fuzzy or has multiple defensible interpretations. |
@@ -23,7 +23,7 @@ means. No code parses this file; the LLM reads and reasons over it directly.
 | i | maintenance | Establish ongoing care: cron entries, dashboards, runbooks, monitoring. |
 | j | retrospective | Capture what was learned; surface drift between plan and reality. |
 
-## Always-Required Steps
+## Always-Required Phases
 
 Every task type includes `a, b, d, e, f, g, j`. Rationale:
 

@@ -47,7 +47,7 @@ integrity-tracked in `.cwf/security/script-hashes.json`.
 
 ## See also
 
-- [Requirements](../workflow/workflow-steps/requirements.md) — the phase that carries them
+- [Requirements](../workflow/phases/requirements.md) — the phase that carries them
 - [Central template pool](../abstractions/central-template-pool.md) — the splice as a
   documented leak in "selection, not specialisation"
 - [Hash updates](hash-updates.md) — why a change here is a manifest change

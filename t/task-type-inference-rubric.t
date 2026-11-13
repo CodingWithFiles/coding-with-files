@@ -128,7 +128,7 @@ ok(length $rubric > 0, "rubric file is non-empty");
 
 my @required_headings = (
     qr/^#\s+Task Type Inference\s*$/m,
-    qr/^##\s+Step Semantics\s*$/m,
+    qr/^##\s+Phase Semantics\s*$/m,
     qr/^##\s+Discriminating Questions\s*$/m,
     qr/^##\s+Default Phase Sets\s*$/m,
     qr/^##\s+Resolution Algorithm\s*$/m,

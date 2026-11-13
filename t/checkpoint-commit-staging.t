@@ -76,7 +76,7 @@ sub fixture {
 sub reviewed_round {
     my ($repo, $task, $body) = @_;
     my $producer = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
-    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $producer, '--wf-step=implementation-exec',
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $producer, '--phase-stem=implementation-exec',
                                    '--task-num=277');
     die "producer: $err" unless $rc == 0;
     my ($art) = $out =~ /wrote \d+ lines to (\S+)/;

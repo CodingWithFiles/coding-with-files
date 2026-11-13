@@ -13,7 +13,7 @@ my $PROG = 'cwf-version-tag';
 sub usage {
     "Usage: $PROG --task-num=N [--message=STR]\n"
   . "  Creates an annotated git tag at v{major}.{minor}.N on the main branch,\n"
-  . "  iff wf_step_config.retrospective.tag_version is true (default: false).\n"
+  . "  iff phase_config.retrospective.tag_version is true (default: false).\n"
   . "  A subtask number (e.g. 3.2) is a no-op: version actions apply to top-level tasks only.\n"
   . "  Refuses if tag exists or HEAD is not on the main branch.\n"
   . "  See .cwf/docs/workflow/versioning-standard.md.\n";

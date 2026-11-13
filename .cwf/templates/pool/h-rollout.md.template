@@ -27,17 +27,17 @@ Define deployment strategy and rollout plan for {{description}}.
 - [ ] Rollback plan tested and ready
 
 ## Rollout Plan
-### Phase 1: Limited Release
+### Stage 1: Limited Release
 - **Scope**: X% of users or specific user groups (e.g., internal team, beta users)
 - **Duration**: X days monitoring period
 - **Success Metrics**: Key indicators to monitor (error rates, performance, user feedback)
 
-### Phase 2: Gradual Rollout
+### Stage 2: Gradual Rollout
 - **Scope**: Expand to X% of users
 - **Duration**: X days monitoring period
 - **Success Metrics**: Continued monitoring of all key metrics
 
-### Phase 3: Full Release
+### Stage 3: Full Release
 - **Scope**: 100% of users
 - **Monitoring**: Full production monitoring and ongoing optimisation
 
@@ -77,7 +77,7 @@ Define deployment strategy and rollout plan for {{description}}.
 **Next Action**: {{nextAction}}
 **Blockers**: None identified
 
-**See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
+**See `.cwf/docs/workflow/phases.md#status-values` for valid status values**
 
 ## Actual Results
 *To be filled upon completion*

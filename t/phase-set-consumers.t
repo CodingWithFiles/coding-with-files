@@ -820,4 +820,21 @@ subtest '275.1 TC-31: the text projection wording' => sub {
          'and a superseded entry prints with its unverified tag');
 };
 
+# Task 306: the v2.0 names alone keep control's allowlist non-empty, so an
+# unreadable v2.1 set must be refused as such, not as an invalid --current-phase.
+subtest 'Task 306: control refuses an unreadable phase set' => sub {
+    my ($root) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
+    my ($status, undef, $err) = run_child(
+        cwd      => $root,
+        argv     => ["$HELPERS/workflow-manager", 'control',
+                     '--current-phase=f-implementation-exec', '--task-num=1'],
+        perl5lib => make_shim('CWF::WorkflowFiles::V21::phase_set'),
+        perl5opt => '-MCWFTestShim::Undeterminable',
+    );
+    is($status, 1, 'exit 1');
+    like($err, qr/cannot list the phases \(the phase set of task type '\w+' cannot be read\)/,
+         'naming the unreadable set');
+    unlike($err, qr/invalid --current-phase/, 'not reported as a bad flag value');
+};
+
 done_testing();

@@ -64,6 +64,7 @@ use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
 use CWF::TaskPath qw(trap_format_version);
 use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
 use Getopt::Long ();
+use CWF::TaskLayout ();
 init_script();
 
 
@@ -106,11 +107,32 @@ my %opt;
 my $parsed = do {
     local $SIG{__WARN__} = sub { warn "[CWF] ERROR: $PROG: $_[0]" };
     Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
-    Getopt::Long::GetOptions(\%opt, 'family=s', 'task-num=s', 'expect=s', 'phase=s',
-                             'skipped=s', 'help|h');
+    Getopt::Long::GetOptions(\%opt, 'family=s', 'task-num=s', 'expect=s', 'phase-stem=s',
+                             'phase=s', 'skipped=s', 'help|h');
 };
 usage_exit(1) unless $parsed;
 usage_exit(0) if $opt{help};
+
+# --phase-stem takes a phase stem and is mapped to its review token here; the old
+# --phase (removed next minor) took the token itself. Either is cross-checked
+# against the marker below; a value naming no review token is refused unechoed,
+# as the marker-mismatch refusal would print it.
+{
+    my ($value, $name) = CWF::Common::resolve_renamed_flag(
+        prog => $PROG, new => '--phase-stem', old => '--phase',
+        new_value => $opt{'phase-stem'}, old_value => $opt{phase});
+    if (defined $name) {
+        $value = CWF::TaskLayout::review_token_of_flag($name, $value);
+        unless (defined $value) {
+            warn "[CWF] ERROR: $PROG: invalid $name ("
+               . ($name eq '--phase-stem' ? 'a reviewed phase stem, e.g. design-plan'
+                                          : 'a review token, e.g. design')
+               . ")\n";
+            usage_exit(1);
+        }
+    }
+    $opt{phase} = $value;
+}
 if (@ARGV) {
     warn "[CWF] ERROR: $PROG: unknown argument '$ARGV[0]'\n";
     usage_exit(1);
@@ -563,9 +585,10 @@ sub record_round {
 # report against this round's copy and refuse a good one. Opposite operators,
 # one rule: a tie goes to the reading that does not refuse a genuine round.
 sub unverified_skip {
-    my $rphase = $opt{family} eq 'plan' ? 'plan' : $phase;
+    my ($rflag, $rphase) = $opt{family} eq 'plan' ? ('--phase-glob', 'plan')
+                                                  : ('--phase-stem', $phase);
     my $rerun = " — re-run best-practice-resolve --task-num=$run->{task_num}"
-              . " --phase=$rphase, then re-run this helper; it reuses the run directory";
+              . " $rflag=$rphase, then re-run this helper; it reuses the run directory";
     my $launch = ' — the lens applies: launch its reviewer in a new round rather than'
                . ' skip it';
     for my $s (grep { $_->[1] eq 'no-applicable' } @skipped) {
@@ -724,7 +747,7 @@ review-report-preserve - copy a review round's reports into the task tree, stage
 =head1 SYNOPSIS
 
     review-report-preserve --family=changeset|plan --task-num=<n>
-                           --expect=<r1,r2,...> [--phase=<wf step | plan type>]
+                           --expect=<r1,r2,...> [--phase-stem=<phase stem>]
     review-report-preserve --help | -h
 
 Options take C<--opt=value> or C<--opt value>. C<--help> prints the synopsis,
@@ -746,7 +769,10 @@ roster, an unreadable skipped line, or an unreadable wf file is a caller error
 (exit 1) before any report or round is written. C<--skipped> was removed for
 this reason and is refused.
 
-B<--phase> is optional and cross-checked against the marker when given. Pass it
+B<--phase-stem> is optional and cross-checked against the marker when given, as
+its review token (C<implementation-exec>; C<requirements> for
+C<requirements-plan>). Its old name B<--phase>, taking the token itself, is
+accepted with a warning until the next minor release. Pass it
 from an exec phase: the changeset family shares one marker between f and g, so a
 stale one files this round under the other phase's directory with nothing else
 to notice.

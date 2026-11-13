@@ -10966,46 +10966,6 @@ Decide between:
 
 Either way, check the install manifest for the file and the skill.
 
-## Task: Settle "phase" vs "workflow step" terminology on the industry norm (glossary, docs, code)
-
-### UID: dicXNNS3FFCte1EPER0dyA
-### Task-Type: chore
-### Priority: Very High
-### Identified in: Task 285
-
-CwF names one concept — a lettered a–j unit of a task (letter, file, skill; `.cwf/docs/abstractions/wf-phase.md`) — with two vocabularies, "phase" and "workflow step" / "wf step", and the glossary picks neither. Settle on the industry norm and make the glossary, docs and code agree.
-
-**Industry norm (owner-researched, 2026-09-26):** SDLC literature (ISO/IEC 12207, IEEE, ISTQB, the classic models) calls the structural divisions of the lifecycle **phases**. "Workflow" names a process or sequence of actions/states at any granularity — within a phase, or the whole a–j sequence taken collectively — not a synonym for a phase. So: **phase** for the unit; **workflow** for the sequence of phases (and for intra-phase procedures); "workflow step" retired as a name for the unit.
-
-**Spread at Task 285 (census, tracked files, word-bounded):**
-- "phase(s)" leads in every bucket by ~3–8×: code 1404, installed docs 397, skills/agents 78, top-level docs 1245 — against "wf/workflow step" 161 / 142 (83 are the `workflow-steps/` path) / 36 / 127.
-- Library API is already "phase": `phase_set`, `next_phase`, `phases_before`, `phase_stem_of`, `%PHASE_LENS_OVERRIDE`, `--phase` (506 mentions).
-- "wf step" survives mainly in outward surfaces: flags `--wf-step` (security-review-changeset) and `--current-step` (workflow-manager control); the user-edited config key `wf_step_config` (`cwf-project.json`, `CWF::Versioning`); the `workflow_step` output field (TaskContextInference); the `.cwf/docs/workflow/workflow-steps/` path; the glossary's `wf` entry ("wf step files").
-- Glossary: line 13 "Workflow steps / phases → workflow-overview.md" (one concept, no canonical term); no entry for "phase" or "wf step" alone; "phase set" is defined as "the ordered set of lettered wf step files". `workflow-overview.md` says "Ten Workflow Steps" and "Canonical Step Sets" for what the glossary calls a phase set.
-- Mixed in one place: `security-review-changeset:522` `phase => $opt{wf_step}`; workflow-manager `control` ("workflow step name") vs `gate` ("workflow phase letter"); `PlanningGuard.pm:107` `is_exec_phase($workflow_step)`.
-
-**Also resolve while there (same ambiguity class):**
-- "phase" used for a phase *family* (`alignment-resolve`'s `plan` / `implementation-exec` / `testing-exec`, `plan` covering b–d) and for a plan type ("$phase is the workflow step or plan type", `Common.pm:778`). Name the family distinctly.
-- `--phase` takes a letter in `workflow-manager gate` but a stem elsewhere; pick one value domain or document both.
-- Numbered procedure "Step N" in skills next to "workflow step" (e.g. `cwf-task-plan/SKILL.md:29`); retiring "workflow step" for the unit removes most of this.
-- Rollout "Phase 1: Limited Release" in `h-rollout.md.template` is a different sense; leave, or rename to "stage".
-
-**Done in Task 300 (2026-10-05, owner-chosen slice):**
-- The glossary root: `## phase` (canonical, with "wf step" / "workflow step" as deprecated synonyms) and `## workflow` entries; `phase set` and `wf` now say "phase files"; line 13 is gone.
-- Every "step set" in shipped docs: the rubric heading is now `## Default Phase Sets` (anchor `#default-phase-sets`, with its links and `t/task-type-inference-rubric.t` updated), and the "Canonical Step Sets" bullet above is resolved.
-- `.claude/rules/cwf-workflow-files.md` and `.cwf/rules-inject.txt` say "phase file(s)".
-
-Priority raised to Very High by the owner: finish before the next release.
-
-**Scope (remaining):**
-1. Glossary: the phase-*family* term (see "Also resolve" below).
-2. Installed docs, skills, agents, templates, top-level docs: prose to "phase" / "workflow". Includes the rubric's own `## Step Semantics` and `## Always-Required Steps` headings (both pinned by `t/task-type-inference-rubric.t`), and `workflow-overview.md`'s "Ten Workflow Steps".
-3. Code comments, messages and internal identifiers.
-4. Public surfaces — breaking, so a major-version decision: `--wf-step`, `--current-step`, `wf_step_config`, `workflow_step`, the `workflow-steps/` path. Keep old names as accepted aliases with a deprecation warning for a release, or rename outright; the owner decides.
-5. `implementation-guide/` task history is **not** rewritten (~5.7k historical mentions): it records what was said at the time.
-
-**Done when:** the glossary names "phase" canonical; a re-run of the census shows "workflow step" / "wf step" only in deprecated-alias handling and task history; `prove -r t/` and `cwf-manage validate` green; hash entries refreshed for every edited recorded file.
-
 ## Task: cwf-check-tree-symlinks misses chained links and passes a missing root
 
 ### UID: AQQ2w3g1wV_u5Ry9cuHMKw
@@ -11709,3 +11669,50 @@ Run the four inversion conditions of the round-limit stopping rule, as set out i
 The status walk's round line prints `flags: applied N, backlog N, raised N` and omits `dropped`, which only the `AGENT-CLOSED` line shows (Task 305 f- round `72a414c8e6c9-1794476532`: `flags: applied 0, backlog 0, raised 0` beside `dropped 1`). A reader of the flags line alone sees a round with findings and no flags. Add `dropped N` in `status-aggregator-v2.1` and its test.
 
 In the same change, move the comment in `security-review-changeset` that sits above the wrong block (Task 305 f- round 7, best-practice-1, dropped at the limit because the script is hash-checked).
+
+## Task: Remove the Task 306 old-name aliases at the next minor release
+
+### UID: eDIblssUkJndpF7fG0MNFA
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 306
+
+Task 306 renamed "workflow step" to "phase" and kept each old public name as an
+alias that warns. At the next minor release, remove the aliases:
+
+- `security-review-changeset --wf-step` (now `--phase-stem`).
+- `alignment-resolve` and `best-practice-resolve --phase` (now `--phase-stem` /
+  `--phase-glob`).
+- `security-review-classify --phase <token>` (now `--phase-stem <stem>`).
+- `review-report-preserve --phase <token>` (now `--phase-stem <stem>`).
+- `workflow-manager control --current-step` (now `--current-phase`). Its output
+  line was renamed outright (`Next workflow step:` → `Next phase:`), so nothing
+  to remove there.
+- The config key `wf_step_config` (now `phase_config`): drop it from
+  `CWF::Versioning::phase_config_keys` and the validate deprecation report.
+- The `task-context-inference` output fields `workflow_step:` and
+  `workflow_steps:` (now `phase:` / `phases:`).
+
+Each alias goes with its warning and its alias test; `CWF::Common::resolve_renamed_flag`
+goes when its last caller does. Drop the old-name mentions from the docs too:
+the glossary (`## phase stem`), `.cwf/docs/workflow/versioning-standard.md`,
+`CWF-PROJECT-SPEC.md` (the `phase_config` section's **Old name** line) and the
+rename table in `docs/conventions/design-alignment.md` §4 (keep the doc-path rows).
+The compatibility links
+`.cwf/docs/workflow/workflow-steps` and `workflow-steps.md` STAY: they are
+permanent (`docs/conventions/design-alignment.md` §4), so do not remove them or
+their validate check.
+
+## Task: Over-cap waiver does not advance the next phase inherited review anchor
+
+### UID: KCMcxFK09JDahPwRrrjsGA
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 306 g-testing-exec
+
+Found in Task 306. The owner waived f-'s over-cap window, and the waiver recorded an end tree ("the next review can start after 8e33b71abc95"). The f- checkpoint then copied f-'s **Review Anchor** (`39850be`, the start of the task's exec work) into g- as "inherited from f-", so g-'s changeset again spanned the whole task (2804 production lines) and halted over the cap a second time, for a phase whose own changes were 38 lines.
+
+- A waiver that does not move the next phase's window makes an over-cap task halt in every later reviewed phase; each needs a fresh owner route for work already waived.
+- Related wording gap: the over-cap routes table in `.cwf/docs/skills/security-review.md` says the Review route "advances" the anchor, but `--clear` says it "does not change where the next review starts".
+
+Expected: g-'s window starts where f-'s last discharge (round end or waiver end) left off, or the docs say plainly that it does not and why.

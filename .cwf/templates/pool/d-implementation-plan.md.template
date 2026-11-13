@@ -95,7 +95,7 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 **Next Action**: {{nextAction}}
 **Blockers**: None identified
 
-**See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
+**See `.cwf/docs/workflow/phases.md#status-values` for valid status values**
 
 ## Actual Results
 *To be filled upon completion*

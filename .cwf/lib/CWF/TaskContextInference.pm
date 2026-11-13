@@ -66,7 +66,7 @@ sub infer_task_context {
                 candidates => 0,
                 task_nums => ['unknown'],
                 task_slugs => ['unknown'],
-                workflow_steps => ['unknown'],
+                phases => ['unknown'],
                 reasons => ['none'],
                 signals => \@signals,
             };
@@ -80,14 +80,14 @@ sub infer_task_context {
             my @candidates = @{$correlation->{candidates}};
             my @task_nums = @candidates;
             my @task_slugs;
-            my @workflow_steps;
+            my @phases;
             my @reasons;
 
-            # Get slug and workflow step for each candidate
+            # Get slug and phase for each candidate
             for my $task (@candidates) {
                 my $r = resolve_num($task);
                 push @task_slugs, ($r && $r->{slug}) || 'unknown';
-                push @workflow_steps, _infer_workflow_step($r ? $r->{full_path} : undef) || 'unknown';
+                push @phases, _infer_phase($r ? $r->{full_path} : undef) || 'unknown';
             }
 
             # Determine which signals contributed candidates
@@ -102,7 +102,7 @@ sub infer_task_context {
                 candidates => scalar(@candidates),
                 task_nums => \@task_nums,
                 task_slugs => \@task_slugs,
-                workflow_steps => \@workflow_steps,
+                phases => \@phases,
                 reasons => \@reasons,
                 signals => \@signals,
                 correlation => $correlation,
@@ -116,12 +116,12 @@ sub infer_task_context {
         my $task_num = $correlation->{chosen_task};
         my $resolved = resolve_num($task_num);
         my $task_slug = ($resolved && $resolved->{slug}) || 'unknown';
-        my $workflow_step = _infer_workflow_step($resolved ? $resolved->{full_path} : undef);
+        my $phase = _infer_phase($resolved ? $resolved->{full_path} : undef);
 
         my $context = {
             task_num => $task_num,
             task_slug => $task_slug,
-            workflow_step => $workflow_step,
+            phase => $phase,
             confidence => 'correlated',
             current => 'conclusive',
             candidates => 1,
@@ -274,23 +274,25 @@ sub format_output {
     if ($context->{current} eq 'conclusive') {
         # Singular fields for conclusive case
         $output .= sprintf(
-            "task_num: %s\ntask_slug: %s\nworkflow_step: %s\n",
+            "task_num: %s\ntask_slug: %s\nphase: %s\nworkflow_step: %s\n",
             $context->{task_num},
             _shown($context->{task_slug}),
-            _shown($context->{workflow_step})
+            _shown($context->{phase}),
+            _shown($context->{phase})   # old field name, removed next minor
         );
     } else {
         # Plural fields for inconclusive case
         my $task_nums = join(',', @{$context->{task_nums} || ['unknown']});
         my $task_slugs = join(',', map { _shown($_) } @{$context->{task_slugs} || ['unknown']});
-        my $workflow_steps = join(',', map { _shown($_) } @{$context->{workflow_steps} || ['unknown']});
+        my $phases = join(',', map { _shown($_) } @{$context->{phases} || ['unknown']});
         my $reasons = join(',', @{$context->{reasons} || ['none']});
 
         $output .= sprintf(
-            "task_nums: %s\ntask_slugs: %s\nworkflow_steps: %s\ncandidates: %d\nreasons: %s\n",
+            "task_nums: %s\ntask_slugs: %s\nphases: %s\nworkflow_steps: %s\ncandidates: %d\nreasons: %s\n",
             $task_nums,
             $task_slugs,
-            $workflow_steps,
+            $phases,
+            $phases,   # old field name, removed next minor
             $context->{candidates} || 0,
             $reasons
         );
@@ -565,7 +567,7 @@ sub _calculate_task_progress {
     return scalar CWF::TaskState::state_achievable($task_dir);
 }
 
-sub _infer_workflow_step {
+sub _infer_phase {
     my ($task_dir) = @_;
     return 'unknown' unless defined $task_dir;
 
@@ -591,8 +593,8 @@ sub _infer_workflow_step {
     for my $file (sort keys %status_text) {
         # [ \t]*, not \s*: the whole file is matched, and \s would cross a line end.
         if ($status_text{$file} =~ /^\*\*Status\*\*:[ \t]*In Progress/im) {
-            (my $step = $file) =~ s/\.md$//;
-            return $step;
+            (my $phase = $file) =~ s/\.md$//;
+            return $phase;
         }
     }
 
@@ -623,7 +625,7 @@ sub _format_verbose_breakdown {
     $output .= "=" x 60 . "\n";
 
     $output .= sprintf("Task: %s (%s)\n", $context->{task_num}, _shown($context->{task_slug}));
-    $output .= sprintf("Workflow Step: %s\n", _shown($context->{workflow_step}));
+    $output .= sprintf("Phase: %s\n", _shown($context->{phase}));
     $output .= sprintf("Confidence: %s\n\n", $context->{confidence});
 
     $output .= "Task Signals:\n";
@@ -664,7 +666,7 @@ __END__
 
 =head1 NAME
 
-TaskContextInference - Signal-based inference for task and workflow step detection
+TaskContextInference - Signal-based inference for task and phase detection
 
 =head1 SYNOPSIS
 
@@ -676,14 +678,14 @@ TaskContextInference - Signal-based inference for task and workflow step detecti
 =head1 DESCRIPTION
 
 This module implements signal-based inference to automatically determine the
-current task and workflow step by correlating multiple environmental signals
+current task and phase by correlating multiple environmental signals
 (git branch, worktree, file timestamps, status markers, etc.).
 
 =head1 FUNCTIONS
 
 =head2 infer_task_context(%opts)
 
-Main entry point for task and workflow step inference.
+Main entry point for task and phase inference.
 
 B<Parameters:>
 
@@ -701,7 +703,7 @@ B<Returns:> Hashref with keys:
 
 =item * task_slug - Task slug from directory name
 
-=item * workflow_step - Inferred workflow step (e.g., "f-implementation-exec")
+=item * phase - Inferred phase file name without .md (e.g., "f-implementation-exec")
 
 =item * confidence - 'correlated', 'uncorrelated', or 'no_signals'
 
@@ -717,11 +719,11 @@ B<Example:>
 
 =head2 get_all_signals()
 
-Collects all task and workflow step signals from environment.
+Collects all task and phase signals from environment.
 
 B<Task Signals:> Branch, Worktree, State File, Recency (top 5), Progress (top 5)
 
-B<Workflow Step Signals:> Status, Recency, Sequence
+B<Phase Signals:> Status, Recency, Sequence
 
 B<Returns:> Array of signal hashrefs, each containing:
 
@@ -731,7 +733,7 @@ B<Returns:> Array of signal hashrefs, each containing:
 
 =item * weight - Signal weight (importance)
 
-=item * candidates - Arrayref of candidate tasks/steps with scores
+=item * candidates - Arrayref of candidate tasks/phases with scores
 
 =item * top - Top candidate (highest score)
 
@@ -789,7 +791,7 @@ B<Parameters:>
 
 =over 4
 
-=item * $context - Hashref with task_num, task_slug, workflow_step, confidence
+=item * $context - Hashref with task_num, task_slug, phase, confidence
 
 =item * $verbose - 0 for simple output, 1 for verbose signal breakdown
 
@@ -801,9 +803,13 @@ B<Output Formats:>
 
 =over 4
 
-=item * Simple: 3 lines (task_num, task_slug, workflow_step)
+=item * Conclusive: 6 lines (current, confidence, task_num, task_slug, phase, and
+workflow_step, the old name of phase with the same value, removed next minor)
 
-=item * Verbose: Simple + signal breakdown with scores and correlation status
+=item * Inconclusive: 8 lines (current, confidence, task_nums, task_slugs, phases,
+workflow_steps (the old name of phases), candidates, reasons)
+
+=item * Verbose: Conclusive + signal breakdown with scores and correlation status
 
 =item * Uncorrelated: Shows top candidates and prompts user
 
@@ -812,7 +818,7 @@ B<Output Formats:>
 B<Example:>
 
     my $output = format_output($context, 0);
-    print $output;  # Prints 3 lines
+    print $output;  # Prints 6 lines when conclusive
 
 =head1 SIGNAL WEIGHTS
 
@@ -832,13 +838,13 @@ Task inference uses weighted signal aggregation:
 
 =back
 
-Workflow step inference:
+Phase inference:
 
 =over 4
 
-=item * Status: 100 (current step status marker)
+=item * Status: 100 (current phase status marker)
 
-=item * Recency: 0-90 (most recently modified step)
+=item * Recency: 0-90 (most recently modified phase file)
 
 =item * Sequence: 70 (alphabetical progression)
 

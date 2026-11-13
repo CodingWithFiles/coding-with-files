@@ -1193,7 +1193,7 @@ subtest 'TC-2.8 (302.2): no degraded path leaves a waiver behind' => sub {
 
         my ($parent) = CWF::Common::scratch_parent($repo);
         my ($rc, $err, $out) = run($repo, "$helpers/security-review-changeset",
-                                   '--wf-step=implementation-exec', "--max-lines=$cap");
+                                   '--phase-stem=implementation-exec', "--max-lines=$cap");
         if ($rc == 2) {
             # The breach's own route: the halt, from the breach record it printed.
             my $art = "$parent/task-1/security-review-changeset-implementation-exec.out";
@@ -1691,7 +1691,7 @@ subtest 'TC-4.1/4.4: both entry points refuse post-round content, and pass after
     my $round = sub {
         my (@lenses) = @_ ? @_ : ([security => 'no findings']);
         my ($rc, $err, $out) = run($repo, "$helpers/security-review-changeset",
-                                   '--wf-step=implementation-exec');
+                                   '--phase-stem=implementation-exec');
         die "producer: $err" unless $rc == 0;
         my ($art) = $out =~ /wrote \d+ lines to (\S+)/;
         my ($recs) = CWF::Common::context_records_of($art, 'window-record');

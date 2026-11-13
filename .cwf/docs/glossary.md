@@ -7,7 +7,7 @@ Canonical definitions for terms used across CWF skills and documentation.
 Terms already defined in other docs are NOT repeated here — see cross-references.
 
 **Not defined here** (see authoritative source):
-- Status values (Backlog, Finished, Skipped, …) → `.cwf/docs/workflow/workflow-steps.md#status-values`
+- Status values (Backlog, Finished, Skipped, …) → `.cwf/docs/workflow/phases.md#status-values`
 - Task type → `workflow-preamble.md`
 - Decomposition / subtask / parent context → `workflow-overview.md`
 
@@ -934,7 +934,7 @@ entries. A `## Task N:` CHANGELOG entry has no UID: its task number already iden
 
 A Claude Code slash command defined as a markdown file in `.claude/skills/<name>/SKILL.md`.
 Skills are the primary interface for invoking CWF workflow phases (e.g. `/cwf-task-plan`,
-`/cwf-implementation-exec`). Each skill contains scope, workflow steps, and success criteria
+`/cwf-implementation-exec`). Each skill contains scope, workflow, and success criteria
 for one phase.
 
 ---
@@ -1279,8 +1279,8 @@ was created at (`format-version-changed`).
 ## round limit
 
 How many review rounds a reviewed phase of a v2.2 task may run before another needs
-the owner's choice: `wf_step_config.<step>.max_review_rounds`, else
-`wf_step_config.review.max_review_rounds`, else 3. An owner Re-review opens one
+the owner's choice: `phase_config.<stem>.max_review_rounds`, else
+`phase_config.review.max_review_rounds`, else 3. An owner Re-review opens one
 more. An invalid setting stops every round. v2.1 tasks stop at two `d-`/`g-`
 rounds, and the rule below does not apply to them.
 
@@ -1508,7 +1508,55 @@ are not stable: v2.0's `f-` is rollout and v2.1's `f-` is implementation-exec.
 so the two cannot drift apart. Lookups into a [layout](#layout) are keyed on the
 stem for the same reason.
 
-**See**: [wf](#wf), [phase set](#phase-set), [layout](#layout)
+The stems a helper accepts are derived from the installed templates by
+`CWF::TaskLayout::known_phase_stems` (the ten v2.1+ stems: `task-plan` …
+`retrospective`); no helper keeps its own list. The value domains of the flags
+that name phases:
+- `--phase-stem` takes one stem, exactly (`security-review-changeset`;
+  `security-review-classify` and `review-report-preserve`, where only a stem with a
+  [review token](#review-token) is accepted; and both resolvers, where only a stem
+  in a [phase group](#phase-group) is accepted).
+- `--phase-glob` (both resolvers) takes a phase group name, a stem, a phase letter
+  of the task, or a glob over the stems using `*` and `?` only; it must select one
+  phase group.
+- `--current-phase` (`workflow-manager control`) takes a [phase](#phase) file name
+  without `.md` (`c-design-plan`).
+
+The old names `--wf-step`, `--phase` and `--current-step` are accepted with a
+warning until the next minor release. The old `--phase` takes what it always
+took: a review token on classify and `review-report-preserve`, a phase group or
+glob (read as `--phase-glob`) on the resolvers. `workflow-manager control`
+names the next phase on a `Next phase:` line.
+
+**See**: [wf](#wf), [phase set](#phase-set), [layout](#layout), [phase group](#phase-group), [review token](#review-token)
+
+---
+
+## review token
+
+The name a reviewed phase's review artefacts carry: the plan type for a plan phase
+(`requirements` for `requirements-plan`), the stem itself for an exec phase
+(`implementation-exec`). It appears in scratch report names
+(`<reviewer>-review-output-<token>.out`), the review directories
+(`plan-reviews/<token>/`, `changeset-reviews/<token>/`) and the round record.
+`CWF::TaskLayout::review_token_of` and `stem_of_review_token` map between it and
+the [phase stem](#phase-stem); only the phases in the round table have one.
+
+**See**: [phase stem](#phase-stem), [phase group](#phase-group)
+
+---
+
+## phase group
+
+A named set of phases that share one resolved alignment and best-practice set, and
+so one output file of `alignment-resolve` and `best-practice-resolve`. There are
+three: `plan` (`requirements-plan`, `design-plan`, `implementation-plan`),
+`implementation-exec` and `testing-exec`. Other phases belong to none. Defined in
+`CWF::TaskLayout` (`phase_group_of`) from the round table, beside the
+[phase stem](#phase-stem) list. Not a review family (`plan`, `changeset`),
+which names where a review's records live, and not a rollout *stage*.
+
+**See**: [phase stem](#phase-stem), [phase](#phase)
 
 ---
 

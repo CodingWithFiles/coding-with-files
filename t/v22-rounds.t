@@ -97,12 +97,12 @@ subtest 'a format version that cannot be read refuses at every gate' => sub {
     like($err, qr/format-version-mixed/, 'naming the class');
 
     ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/workflow-manager", 'control',
-        '--current-step=g-testing-exec', '--task-num=1');
+        '--current-phase=g-testing-exec', '--task-num=1');
     like($out, qr/\Aask-user\nformat version unreadable \(format-version-mixed\)/,
          'control asks the owner, never continue');
 
     ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/security-review-changeset",
-        '--wf-step=testing-exec', '--task-num=1');
+        '--phase-stem=testing-exec', '--task-num=1');
     is($rc, 1, 'the producer exits 1');
     like($err, qr/format-version-mixed/, 'naming the class');
     done_testing;
@@ -352,7 +352,7 @@ sub one_round {
     my ($root, $dir, $scratch, $parent, %o) = @_;
     my ($step, $family, $phase, $file) = @o{qw(step family phase file)};
     my ($prc, $pout, $perr) = in_repo($root, "$HELPERS/security-review-changeset",
-                                      "--wf-step=$step", '--task-num=1');
+                                      "--phase-stem=$step", '--task-num=1');
     die "producer exited $prc: $perr" if $prc;
     my %reports = $o{reports} ? %{ $o{reports} }
         : (security => "# Report\n\nThe reviewer's prose.\n\n```cwf-review\nstate: $o{state}\n"
@@ -428,7 +428,7 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
         is($rec2->{start}, $rec->{end}, 'round 2 starts at round 1\'s end');
 
         my ($prc, $probe) = in_repo($root, "$HELPERS/security-review-changeset", '--probe',
-                                    "--wf-step=$step", '--task-num=1');
+                                    "--phase-stem=$step", '--task-num=1');
         is($prc, 0, '--probe is admitted for the step');
         like($probe, qr/\A(?:post-round files \d+ worktree \d+ index \d+ integrity (?:\d+|unreadable)|end-unusable [a-z-]+)\n\z/,
              'and answers in its grammar');
@@ -438,13 +438,13 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
         sleep 1;
         File::Path::make_path("$dir/$family-reviews/$phase/" . ('9' x 12) . '-' . (time + 5));
         my ($rc3, $p3, $e3) = in_repo($root, "$HELPERS/security-review-changeset",
-                                      "--wf-step=$step", '--task-num=1');
+                                      "--phase-stem=$step", '--task-num=1');
         is($rc3, 3, 'the aborted round counts: a fourth needs the owner');
         like($e3, qr/round-limit-reached: this phase has had 3 review rounds/, 'naming the count');
         write_file("$root/implementation-guide/cwf-project.json",
-                   '{"wf_step_config":{"review":{"max_review_rounds":5}}}');
+                   '{"phase_config":{"review":{"max_review_rounds":5}}}');
         ($rc3, $p3, $e3) = in_repo($root, "$HELPERS/security-review-changeset",
-                                   "--wf-step=$step", '--task-num=1');
+                                   "--phase-stem=$step", '--task-num=1');
         like($p3, qr/^prior_round_lens_review\[security\]: not supplied: record-absent$/m,
              'after an aborted round: not supplied, with its reason') or diag "rc $rc3: $e3";
         done_testing;
@@ -694,7 +694,7 @@ sub control_of {
     my ($root, $letter) = @_;
     (my $cur = $FILE{$letter}) =~ s/\.md\z//;
     my (undef, $out) = in_repo($root, "$HELPERS/workflow-manager", 'control',
-                               "--current-step=$cur", '--task-num=1');
+                               "--current-phase=$cur", '--task-num=1');
     return [split /\n/, $out];
 }
 
@@ -798,7 +798,7 @@ subtest 'every reviewed skill resolves findings and follows control' => sub {
         my $t = read_file("$skills/cwf-$skill/SKILL.md") // '';
         like($t, qr/cwf-record-finding-resolution --task-num=<num> --phase=$letter /,
              "cwf-$skill records a flag per finding");
-        like($t, qr/workflow-manager control --current-step=$letter-$skill/,
+        like($t, qr/workflow-manager control --current-phase=$letter-$skill/,
              "cwf-$skill follows control");
     }
     my $agents = "$FindBin::Bin/../.claude/agents";

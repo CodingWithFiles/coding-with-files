@@ -50,7 +50,7 @@ update (Step 3 below).
   user or third-party ones in the same directory.
 - **kebab-case** throughout. No camelCase, no underscores.
 - **Phase-letter prefix** (`a-` … `j-`) on workflow files and on the
-  workflow-step skills that drive them. The letter encodes the phase
+  phase skills that drive them. The letter encodes the phase
   position; renaming a phase requires updating the letter table in
   `.claude/rules/cwf-workflow-files.md`.
 - **Version suffix `-v<major>.<minor>`** on helper scripts only, and
@@ -63,7 +63,9 @@ update (Step 3 below).
   base name.
 - **No legacy aliases**. CWF eats its own dog food and is the only
   consumer of these names; the post-rename name is the only name
-  (see *Deprecation* below for the one exception).
+  (see *Deprecation* below for the exceptions: `cwf-manage`
+  subcommands, and the Task 306 phase renames of helper flags, a config
+  key, output fields and doc paths).
 
 ### 3. Rename audit checklist
 
@@ -126,6 +128,30 @@ upstream renamed yesterday.
 - Renaming a subcommand: keep the old subcommand name as an alias
   for one minor version, with a one-line stderr deprecation warning
   pointing at the new name. Remove the alias in the next minor.
+
+**Helper flags, config keys, output fields and doc paths an installed
+project's own scripts or config may name** (Task 306): the same weak
+contract as a `cwf-manage` subcommand, because an installed copy's
+skills, CI or memories can name them. Rename with the old name kept as
+an alias that warns once on stderr naming the new one, through one
+helper (`CWF::Common::resolve_renamed_flag`); remove it in the next
+minor. The Task 306 rows:
+
+| Old | New | Old name, until removed |
+|---|---|---|
+| `security-review-changeset --wf-step` | `--phase-stem` | warns |
+| `alignment-resolve` / `best-practice-resolve --phase` | `--phase-stem` / `--phase-glob` | accepted as `--phase-glob`; warns |
+| `security-review-classify --phase <token>` | `--phase-stem <stem>` | warns |
+| `review-report-preserve --phase <token>` | `--phase-stem <stem>` | warns |
+| `workflow-manager control --current-step` | `--current-phase` | warns |
+| `workflow-manager control` line `Next workflow step:` | `Next phase:` | none: renamed outright (read by the model, not parsed) |
+| config `wf_step_config` | `phase_config` | read and merged; only `cwf-manage validate` warns |
+| `task-context-inference` `workflow_step(s):` | `phase(s):` | both printed |
+| `.cwf/docs/workflow/workflow-steps{/,.md}` | `phases{/,.md}` | relative symlinks, **permanent**, checked by validate |
+
+A doc path is the exception to "remove next minor": a link, a bookmark
+or a model's memory naming the old path has no deprecation warning to
+see, so the old path stays as a link.
 
 **Install methods (`CWF_METHOD` values)**: a weak external contract
 like `cwf-manage` — a consumer's CI may pass `CWF_METHOD=<value>`.

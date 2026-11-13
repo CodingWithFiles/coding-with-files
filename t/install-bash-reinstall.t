@@ -434,4 +434,36 @@ subtest 'TC-6 (Task 161): copy and read-tree installs produce a matching .cwf-ru
     ok(-l "$con_rt/.claude/rules/cwf-workflow-files.md",   'read-tree: rules entry is a symlink');
 };
 
+# Task 306 (e- TC-11): the renamed phase docs keep their old paths as relative
+# links, and a forced install over an old layout (a real workflow-steps/
+# directory) replaces each with the link, by either method.
+subtest 'TC-11 (Task 306): a forced install over the old doc layout leaves the compatibility links' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    ok(-l "$upstream/.cwf/docs/workflow/workflow-steps", 'the release carries the link as a link');
+    for my $method (qw(read-tree copy)) {
+        my $consumer = fresh_consumer("$base/con-$method");
+        my ($rc, $out) = do_install($consumer, $upstream, method => $method);
+        is($rc, 0, "$method: initial install succeeds") or diag $out;
+        my $wf = "$consumer/.cwf/docs/workflow";
+        # Recreate the old layout: real directory and file at the old paths.
+        unlink "$wf/workflow-steps", "$wf/workflow-steps.md";
+        system('mkdir', '-p', "$wf/workflow-steps") == 0 or die 'mkdir';
+        write_file("$wf/workflow-steps/requirements.md", "old copy\n");
+        write_file("$wf/workflow-steps.md", "old copy\n");
+        git_ok($consumer, 'add', '-A');
+        git_ok($consumer, 'commit', '-q', '-m', 'old layout');
+        ok(-d "$wf/workflow-steps" && !-l "$wf/workflow-steps", "$method: the old layout is a real directory");
+        ($rc, $out) = do_install($consumer, $upstream, method => $method, force => 1);
+        is($rc, 0, "$method: forced install over the old layout succeeds") or diag $out;
+        is(readlink("$wf/workflow-steps"),    'phases',    "$method: workflow-steps -> phases");
+        is(readlink("$wf/workflow-steps.md"), 'phases.md', "$method: workflow-steps.md -> phases.md");
+        like(CWFTest::Fixtures::must_read_text("$wf/workflow-steps/requirements.md"),
+             qr/\A#/, "$method: a phase doc reads through the old path");
+        # read_file follows a symlinked file (must_read_text refuses one), and
+        # following this one is the point.
+        like(CWFTest::Fixtures::read_file("$wf/workflow-steps.md"), qr/^#+ Status Values/m, "$method: the #status-values heading reads through the old path");
+    }
+};
+
 done_testing();

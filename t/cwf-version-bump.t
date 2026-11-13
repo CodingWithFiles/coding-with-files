@@ -51,7 +51,7 @@ subtest 'TC-S4b skipped (bump_version=false)' => sub {
     plan tests => 3;
     make_repo('{
       "versioning": { "major_minor": "v1.0" },
-      "wf_step_config": { "retrospective": { "bump_version": false } }
+      "phase_config": { "retrospective": { "bump_version": false } }
     }');
     my ($exit, $out) = run_script('--task-num=114');
     is($exit, 0, 'exit 0');

@@ -19,7 +19,7 @@ allowed-tools:
 
 **This step**: Now you run tests. Execute test cases from e-testing-plan.md and document results in g-testing-exec.md.
 **Not this step**: Planning tests (that's e-testing-plan), fixing bugs (that's f-implementation-exec), or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=g-testing-exec --task-num=<task-num>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-phase=g-testing-exec --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -64,7 +64,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 
 1. Security changeset — run **exactly** as below (agent-invoked, self-managing; no redirects, `wc`, `cat`, `grep`):
    ```
-   .cwf/scripts/command-helpers/security-review-changeset --wf-step=testing-exec
+   .cwf/scripts/command-helpers/security-review-changeset --phase-stem=testing-exec
    ```
    Capture stdout/stderr/exit. It writes the full diff to a `.out` file per § "Changeset coverage" and prints `security-review-changeset: wrote <N> lines to <abs-path>`. **`<N>` is the diff body, not the file**: every artefact now opens with the always-emitted `# changeset-context:` block, so `count 0` on a non-empty file is the *empty changeset* signal, exactly as before — take the count from this line and never from the file's size. Branch on the **exit code first**, then the count, to decide the **Security verdict-or-agent**:
    - **exit 0, count > 0**: a security agent will be launched in the MAP, `{changeset_file}` = the `<abs-path>`.
@@ -86,7 +86,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 
 2. Best-practice context — run **exactly** as below (same no-boilerplate rule):
    ```
-   .cwf/scripts/command-helpers/best-practice-resolve --task-num=<num> --phase=testing-exec
+   .cwf/scripts/command-helpers/best-practice-resolve --task-num=<num> --phase-stem=testing-exec
    ```
    Capture stdout/stderr/exit. It prints `best-practice-resolve: wrote <N> matched entries to <abs-path>`. Branch on the **exit code first**, then the count, to decide the **Best-Practice verdict-or-agent**:
    - **exit 1**: record `## Best-Practice Review` `error` (`error: best-practice-resolve failed (<helper stderr>)`); no bp agent (a broken config must never read as clean).
@@ -95,8 +95,8 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
    - **Regardless of exit code**: surface any stderr `warning:` line verbatim and note it under `## Best-Practice Review`.
 
 **MAP (launch in parallel)**: in ONE message, issue the Agent calls for whichever reviewers the Prep selected (0, 1, or 2 calls):
-- security: `subagent_type="cwf-security-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`.
-- best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`, `{bp_context_file}`.
+- security: `subagent_type="cwf-security-reviewer-changeset"`, `{phase_stem}` = `"testing-exec"`, `{changeset_file}`.
+- best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{phase_stem}` = `"testing-exec"`, `{changeset_file}`, `{bp_context_file}`.
 
 **Record the roster in the same breath as launching it.** Run this once, with the same comma-separated value you will pass to `--expect` below:
 
@@ -111,7 +111,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 **Step 8a — Preserve the reports. FIRST, before the classify.** Each reviewer's report is written to `<scratch>/<reviewer>-review-output-testing-exec.out` by CwF's review-capture hooks, whichever way the Agent call returned. Which hook and which payload field is reference material — see `.cwf/docs/workflow/stop-hooks-framework.md` § "Subagent-scoped capture hooks". Scratch is outside git: until this runs, the round exists only under `/tmp`, where nothing commits it and a reaper may remove it.
 
 ```
-.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=testing-exec --expect=<r1,r2,...>
+.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase-stem=testing-exec --expect=<r1,r2,...>
 ```
 
 **Tell the user about every skipped lens.** For each `<lens>: skipped (<reason>)` line the helper prints, tell the user by name, e.g. "best-practice was not run: no applicable best practices". A skipped lens is a review that did not happen.
@@ -129,7 +129,7 @@ Most reviewers will return a single acknowledgement line naming that path — th
 **The reconcile is mandatory on every run**, not a fallback. It is the only thing that can tell a clean review from a review that never happened. Run it in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt) — passing `--expect` naming **exactly the reviewers you launched**, comma-separated, so a report that was never written is reported rather than inferred from an absent line:
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase testing-exec --expect <r1,r2,...>
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase-stem testing-exec --expect <r1,r2,...>
 ```
 
 `<r1,r2,...>` is **the reviewers the Prep actually selected**, not both by default — a bp agent is legitimately not launched on a zero-count or failed resolve. Naming a reviewer that never launched produces a spurious `missing:` line and a `capture-absent` state over a section already correctly recorded, which is how a new state gets learned as noise and then ignored.
@@ -199,7 +199,7 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 **At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here. `dropped` is for a minor finding not worth fixing; write `- <lens>-<n>: dropped — <reason>` in its Author Response block first, or the helper refuses. Never drop an important or security finding, and never argue one down to minor to drop it: fix it. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, the fix of a security finding is not yours to close: put it to the owner. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
 
-Then run `workflow-manager control --current-step=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
+Then run `workflow-manager control --current-phase=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — both reviewers `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
@@ -217,7 +217,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to `/cwf-implementation-exec` to fix bugs
 - **Alt**: Return to `/cwf-testing-plan` to add tests
 - **Alt**: Return to `/cwf-design-plan` if tests reveal design flaws, if this task type has a design phase

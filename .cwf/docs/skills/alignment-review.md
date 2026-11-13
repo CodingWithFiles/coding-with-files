@@ -22,11 +22,15 @@ that exist rather than the ones it managed to guess.
 ## The resolve helper
 
 ```
-.cwf/scripts/command-helpers/alignment-resolve --task-num=<num> --phase=<phase> [--changeset=<abs-path>]
+.cwf/scripts/command-helpers/alignment-resolve --task-num=<num> --phase-stem=<stem> [--changeset=<abs-path>]
 ```
 
-It writes `<scratch>/task-<num>/alignment-set-<phase>.out` (mode 0600) and
-prints exactly one confirmation line:
+`--phase-glob=<selector>` replaces `--phase-stem` to name the phases by group,
+letter or glob (see [phase stem](../glossary.md#phase-stem)); either must select
+one [phase group](../glossary.md#phase-group). It writes
+`<scratch>/task-<num>/alignment-set-<group>.out` (mode 0600), named for that
+group, so every plan phase shares one file, and prints exactly one confirmation
+line:
 
 ```
 alignment-resolve: wrote <N> entries to <abs-path>

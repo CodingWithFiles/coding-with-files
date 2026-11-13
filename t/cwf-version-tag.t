@@ -48,7 +48,7 @@ sub run_script {
 
 subtest 'TC-S6 skipped (tag_version=false, CwF default)' => sub {
     plan tests => 3;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": false } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": false } }');
     my ($exit, $out) = run_script('--task-num=114', '--message=Task 114');
     is($exit, 0, 'exit 0');
     like($out, qr/^skipped: tag_version=false/, 'stdout: skipped');
@@ -60,7 +60,7 @@ subtest 'TC-S6 skipped (tag_version=false, CwF default)' => sub {
 
 subtest 'TC-S7 success on main, no existing tag' => sub {
     plan tests => 3;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     my ($exit, $out) = run_script('--task-num=114', '--message=Task_114');
     is($exit, 0, 'exit 0');
     like($out, qr/^tagged: v1\.0\.114/, 'stdout: tagged');
@@ -72,7 +72,7 @@ subtest 'TC-S7 success on main, no existing tag' => sub {
 
 subtest 'TC-S8 refuses off main' => sub {
     plan tests => 2;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     git('checkout', '-q', '-b', 'feature/foo');
     my ($exit, $out) = run_script('--task-num=114', '--message=Task_114');
     is($exit, 1, 'exit 1');
@@ -82,7 +82,7 @@ subtest 'TC-S8 refuses off main' => sub {
 
 subtest 'refuses on existing tag' => sub {
     plan tests => 2;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     git('tag', 'v1.0.114');
     my ($exit, $out) = run_script('--task-num=114');
     is($exit, 1, 'exit 1');
@@ -100,7 +100,7 @@ subtest 'missing required arg → exit 1' => sub {
 
 subtest 'TC-163-1 subtask number → clean skip, no tag created' => sub {
     plan tests => 3;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     my ($exit, $out) = run_script('--task-num=3.2');
     is($exit, 0, 'exit 0');
     like($out, qr/^skipped: version actions apply to top-level tasks only \(subtask 3\.2\)/, 'skip line');
@@ -112,7 +112,7 @@ subtest 'TC-163-1 subtask number → clean skip, no tag created' => sub {
 
 subtest 'TC-163-5 subtask skip with --message present, both arg orders' => sub {
     plan tests => 4;
-    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    make_repo_with_main('"phase_config": { "retrospective": { "tag_version": true } }');
     my ($exit, $out) = run_script('--task-num=3.2', '--message=foo');
     is($exit, 0, 'task-num then message → exit 0');
     like($out, qr/^skipped: version actions/, 'skip line (task-num first)');

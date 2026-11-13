@@ -417,13 +417,16 @@ our @SOURCE_RULES = (
     # defines. Row 1's comment records the same trap; this is the second time it
     # has been worth writing down.
     #
+    # A preceding `-` is excluded as `\w` is: `--phase-glob'` is a flag name in a
+    # string, never a call (Task 306).
+    #
     # LIMITATION, stated rather than discovered: the rule cannot reliably match
     # the angle-bracket glob form, which is lexically ambiguous with readline
     # (`<$fh>`). None exists in the scan roots today. The Git -z rule already
     # carries a limitation of the same shape.
     {
         field   => 'glob_enumeration',
-        pattern => qr/(?:(?<!\w)glob|(?<!\w)csh_glob|File::Glob::csh_glob)\s*[("'\$]/,
+        pattern => qr/(?:(?<![\w-])glob|(?<!\w)csh_glob|File::Glob::csh_glob)\s*[("'\$]/,
         exempt  => sub { 0 },
         actual   => 'a csh-splitting glob call',
         expected => 'a CWF::TaskPath::walk_task_tree, ::enumerate_tasks, ::resolve_num or ::list_md_files call',
@@ -546,7 +549,7 @@ our @SOURCE_RULES = (
     #     context-inheritance-v2.1 ran exactly that loop. Pass 2 said "every
     #     consumer now takes presence from compare()" while
     #     security-review-changeset tested it at two sites — :835 (a bare -f on
-    #     a layout-derived wf-step file) and :1116 (an lstat loop over
+    #     a layout-derived phase file) and :1116 (an lstat loop over
     #     phases_before's names, written that way deliberately).
     #
     #     What is actually true, and all that is: compare() is the only

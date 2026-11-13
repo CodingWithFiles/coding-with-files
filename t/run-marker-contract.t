@@ -84,7 +84,7 @@ subtest 'TC-2: family phase sets are pairwise disjoint' => sub {
     is_deeply(\@dupes, [], 'no phase appears in more than one family')
         or diag("shared phases make run_marker_family_for_phase ambiguous: @dupes");
     is(scalar(run_marker_family_for_phase('implementation-exec')), 'changeset',
-       'a workflow step maps to changeset, not to the plan type of the same stem');
+       'an exec phase maps to changeset, not to the plan type of the same stem');
 };
 
 # Task 302.6: a marker can be written for exactly the phases a round record is
@@ -103,7 +103,7 @@ subtest 'TC-2c: the marker phase sets equal the round table' => sub {
 subtest 'TC-2b: an unmapped phase is refused, not guessed' => sub {
     plan tests => 3;
     my (undef, $err) = run_marker_family_for_phase('rollout');
-    is($err, 'unmapped_phase', 'a real workflow step outside both sets is unmapped');
+    is($err, 'unmapped_phase', 'a real phase outside both sets is unmapped');
     is(scalar(run_marker_family_for_phase('rollout')), undef, 'scalar context: undef');
     my (undef, $e2) = run_marker_family_for_phase(undef);
     is($e2, 'unmapped_phase', 'undef is unmapped, not a crash');

@@ -175,11 +175,11 @@ else {
     }
     else {
         my $confidence = (ref $ctx eq 'HASH') ? $ctx->{confidence} : 'error';
-        # Only a correlated result exposes a scalar workflow_step; every other
+        # Only a correlated result exposes a scalar phase; every other
         # confidence collapses to deny inside decide() regardless.
-        my $step = (defined $confidence && $confidence eq 'correlated')
-                 ? $ctx->{workflow_step} : undef;
-        ($decision, $token) = decide($tool, 1, $confidence, $step);
+        my $phase = (defined $confidence && $confidence eq 'correlated')
+                 ? $ctx->{phase} : undef;
+        ($decision, $token) = decide($tool, 1, $confidence, $phase);
         exit 0 if $decision eq 'allow';  # positively resolved to an exec phase
     }
 }

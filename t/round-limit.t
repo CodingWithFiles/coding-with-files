@@ -76,28 +76,28 @@ my $COUNT = 'my @r = CWF::TaskState::third_round_refusal($ARGV[0], "changeset", 
 subtest 'round_limit: unset, global and per-phase' => sub {
     is_deeply(limit_of(undef), {limit => 3, source => 'default'}, 'no cwf-project.json: 3');
     is_deeply(limit_of('{"supported-task-types":["feature"]}'), {limit => 3, source => 'default'},
-              'a config with no versioning or wf_step_config block: 3');
-    my $both = '{"wf_step_config":{"review":{"max_review_rounds":2},'
+              'a config with no versioning or phase_config block: 3');
+    my $both = '{"phase_config":{"review":{"max_review_rounds":2},'
              . '"testing-exec":{"max_review_rounds":4}}}';
-    is_deeply(limit_of('{"wf_step_config":{"review":{"max_review_rounds":2}}}'),
-              {limit => 2, source => 'wf_step_config.review.max_review_rounds'}, 'global 2');
+    is_deeply(limit_of('{"phase_config":{"review":{"max_review_rounds":2}}}'),
+              {limit => 2, source => 'phase_config.review.max_review_rounds'}, 'global 2');
     is_deeply(limit_of($both, 'g'),
-              {limit => 4, source => 'wf_step_config.testing-exec.max_review_rounds'},
+              {limit => 4, source => 'phase_config.testing-exec.max_review_rounds'},
               'the per-phase override applies to its phase');
     is_deeply(limit_of($both, 'd'),
-              {limit => 2, source => 'wf_step_config.review.max_review_rounds'},
+              {limit => 2, source => 'phase_config.review.max_review_rounds'},
               'and only to its phase');
     done_testing;
 };
 
 my @INVALID = (
-    ['"3" (a string)', '{"wf_step_config":{"review":{"max_review_rounds":"3"}}}',
-     'wf_step_config.review.max_review_rounds'],
-    ['0', '{"wf_step_config":{"review":{"max_review_rounds":0}}}',
-     'wf_step_config.review.max_review_rounds'],
-    ['an unknown step', '{"wf_step_config":{"bogus":{"max_review_rounds":3}}}',
-     'wf_step_config.bogus.max_review_rounds'],
-    ['an unparseable config', '{"wf_step_config":', qr{/implementation-guide/cwf-project\.json\z}],
+    ['"3" (a string)', '{"phase_config":{"review":{"max_review_rounds":"3"}}}',
+     'phase_config.review.max_review_rounds'],
+    ['0', '{"phase_config":{"review":{"max_review_rounds":0}}}',
+     'phase_config.review.max_review_rounds'],
+    ['an unknown step', '{"phase_config":{"bogus":{"max_review_rounds":3}}}',
+     'phase_config.bogus.max_review_rounds'],
+    ['an unparseable config', '{"phase_config":', qr{/implementation-guide/cwf-project\.json\z}],
 );
 
 subtest 'round_limit: every invalid setting names its key' => sub {
@@ -116,7 +116,7 @@ subtest 'round_limit: every invalid setting names its key' => sub {
 # "not configured" and never as "cannot be parsed".
 subtest 'round_limit: a symlinked config names the file and why' => sub {
     my ($root, $dir) = repo();
-    write_file("$root/real.json", '{"wf_step_config":{"review":{"max_review_rounds":2}}}');
+    write_file("$root/real.json", '{"phase_config":{"review":{"max_review_rounds":2}}}');
     symlink("$root/real.json", "$root/implementation-guide/cwf-project.json") or die $!;
     my ($rc, $out, $err) = run_cmd({ chdir => $root }, $^X, "-I$LIB", '-MCWF::TaskState',
         '-MJSON::PP', '-e', $LIMIT, $dir, 'g');
@@ -153,11 +153,71 @@ subtest 'validate reports each invalid setting through the same predicate' => su
            "$name: a violation naming $key");
     }
     my $ok = {'supported-task-types' => [CWF::WorkflowFiles::V21::supported_types()],
-              wf_step_config => {review => {max_review_rounds => 3},
+              phase_config => {review => {max_review_rounds => 3},
                                  'testing-exec' => {max_review_rounds => 1}}};
     my @none = grep { "$_" =~ /max_review_rounds/ || (ref $_ eq 'HASH' && grep { /max_review_rounds/ } values %$_) }
                CWF::Validate::Config::validate_config_hash($ok, 'cwf-project.json');
     is(scalar @none, 0, 'valid settings are clean');
+    done_testing;
+};
+
+# Task 306 (e- TC-9): `phase_config` and its old name `wf_step_config`.
+subtest 'TC-9: phase_config, the old key, and both' => sub {
+    is_deeply(limit_of('{"phase_config":{"review":{"max_review_rounds":2}}}'),
+              {limit => 2, source => 'phase_config.review.max_review_rounds'}, 'new key alone');
+    is_deeply(limit_of('{"wf_step_config":{"review":{"max_review_rounds":5}},'
+                     . '"phase_config":{"review":{"max_review_rounds":2}}}'),
+              {limit => 2, source => 'phase_config.review.max_review_rounds'},
+              'both set the same leaf: the new key wins');
+    is_deeply(limit_of('{"wf_step_config":{"testing-exec":{"max_review_rounds":4}},'
+                     . '"phase_config":{"review":{"max_review_rounds":2}}}', 'g'),
+              {limit => 4, source => 'wf_step_config.testing-exec.max_review_rounds'},
+              'old per-phase beats new review: the lookup order is unchanged');
+    my $shadow = limit_of('{"wf_step_config":{"review":{"max_review_rounds":0}},'
+                        . '"phase_config":{"review":{"max_review_rounds":2}}}');
+    is($shadow->{key}, 'wf_step_config.review.max_review_rounds',
+       'an invalid value shadowed by the new key still stops the round');
+    my $bad_new = limit_of('{"phase_config":{"review":{"max_review_rounds":"3"}}}');
+    is($bad_new->{key}, 'phase_config.review.max_review_rounds', 'an invalid new value names its key');
+    is_deeply(limit_of('{"phase_config":"x","wf_step_config":{"review":"y"}}'),
+              {limit => 3, source => 'default'}, 'non-object key and block contribute nothing');
+
+    require CWF::Versioning;
+    my ($m, $src, $probs) = CWF::Versioning::phase_config(
+        {wf_step_config => {retrospective => {bump_version => JSON::PP::false()}, x => 1},
+         phase_config   => {review => {max_review_rounds => 2}}});
+    ok(!$m->{retrospective}{bump_version}, 'per-leaf merge keeps an old-only leaf');
+    is($m->{review}{max_review_rounds}, 2, 'beside a new-only leaf');
+    is($src->{'retrospective.bump_version'}, 'wf_step_config', 'source names the old key');
+    is_deeply($probs, [['wf_step_config.x', 1]], 'a non-object block is a shape problem');
+    is(CWF::Versioning::phase_setting('retrospective', 'tag_version', 0,
+         {wf_step_config => {retrospective => {tag_version => 1}}}), 1, 'phase_setting reads the old key');
+    is(CWF::Versioning::phase_setting('retrospective', 'tag_version', 0,
+         {phase_config => {retrospective => {tag_version => 1}}}), 1, 'and the new');
+    for my $bad ({phase_config => 'x'}, {wf_step_config => {retrospective => 1}}) {
+        ok(!eval { CWF::Versioning::phase_setting('retrospective', 'bump_version', 1, $bad); 1 },
+           'a malformed block on the path read dies rather than reading as the default');
+        like($@, qr/is not an object; cannot read retrospective\.bump_version/, 'and says why');
+    }
+    for my $off ({review => 1}, {'x.retrospective' => 1}) {
+        is(CWF::Versioning::phase_setting('retrospective', 'bump_version', 1, {phase_config => $off}),
+           1, 'a malformed block off the path read does not (' . join(',', keys %$off) . ')');
+    }
+
+    require CWF::Validate::Config;
+    my $types = [CWF::WorkflowFiles::V21::supported_types()];
+    my @v = CWF::Validate::Config::validate_config_hash(
+        {'supported-task-types' => $types, phase_config => 'x', wf_step_config => {r => 'y'}}, 'c.json');
+    is(scalar(grep { ref $_ eq 'HASH' && ($_->{field} // '') =~ /\A(?:phase_config|wf_step_config\.r)\z/ } @v),
+       2, 'validate reports a shape problem under each key');
+    my @d = CWF::Validate::Config::deprecated_keys();
+    is_deeply([map { [$_->{key}, $_->{by}, $_->{both}] } @d], [['wf_step_config', 'phase_config', 1]],
+              'validate reports the old key, naming both when both are set');
+    CWF::Validate::Config::validate_config_hash({'supported-task-types' => $types,
+                                                 phase_config => {}}, 'c.json');
+    is(scalar(CWF::Validate::Config::deprecated_keys()), 0, 'and nothing for the new key alone');
+    my ($rc, $out, $err) = run_cmd({}, "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-version-bump", '--help');
+    unlike($err // '', qr/wf_step_config/, 'helpers print nothing about the old key');
     done_testing;
 };
 
@@ -171,21 +231,21 @@ subtest 'third_round_refusal: the v2.2 limit' => sub {
     like(CWF::TaskState::closure_refusal_explain(@$r), qr/round limit is 3 \(set by the default\)/,
          'the explanation names the limit and its source');
 
-    ($root, $dir) = repo(rounds => 2, config => '{"wf_step_config":{"review":{"max_review_rounds":2}}}');
+    ($root, $dir) = repo(rounds => 2, config => '{"phase_config":{"review":{"max_review_rounds":2}}}');
     is(child($root, $dir, $COUNT)->[0], 'round-limit-reached', 'global 2, two rounds: refused');
 
-    ($root, $dir) = repo(rounds => 0, config => '{"wf_step_config":{"review":{"max_review_rounds":0}}}');
+    ($root, $dir) = repo(rounds => 0, config => '{"phase_config":{"review":{"max_review_rounds":0}}}');
     $r = child($root, $dir, $COUNT);
     is($r->[0], 'round-limit-invalid', 'an invalid setting refuses the first round');
-    is($r->[1]{key}, 'wf_step_config.review.max_review_rounds', 'naming the key');
-    like(CWF::TaskState::closure_refusal_explain(@$r), qr/wf_step_config\.review\.max_review_rounds/,
+    is($r->[1]{key}, 'phase_config.review.max_review_rounds', 'naming the key');
+    like(CWF::TaskState::closure_refusal_explain(@$r), qr/phase_config\.review\.max_review_rounds/,
          'and the explanation names it too');
     done_testing;
 };
 
 subtest 'third_round_refusal: v2.1 still stops at two' => sub {
     my ($root, $dir) = repo(rounds => 2, version => '2.1',
-                            config => '{"wf_step_config":{"review":{"max_review_rounds":5}}}');
+                            config => '{"phase_config":{"review":{"max_review_rounds":5}}}');
     my $r = child($root, $dir, $COUNT);
     is($r->[0], 'third-round-needs-owner', 'two rounds: the third needs the owner');
     is_deeply($r->[1], {rounds => 2}, 'and no v2.2 setting applies');

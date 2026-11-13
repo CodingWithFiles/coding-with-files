@@ -15,7 +15,7 @@
 #
 # Anchor resolution — three steps, each strictly WIDER than the last, so every
 # failure over-includes:
-#   1. `**Review Anchor**: <sha>` recorded in the --wf-step file, written there by
+#   1. `**Review Anchor**: <sha>` recorded in the --phase-stem file, written there by
 #      the PREVIOUS phase's cwf-checkpoint-commit. Validated before use (below).
 #   2. `**Baseline Commit**: <sha>` in a-task-plan.md (the pre-anchor behaviour;
 #      what in-flight tasks with no recorded anchor still get).
@@ -48,7 +48,7 @@
 #     - later-lettered untracked wf files of THIS task (derived; git cannot tell a
 #       pristine stub from a new file, so the window alone does not remove them)
 #   Git owns every match (:(top,glob,exclude) magic pathspecs) — no Perl-side path
-#   classification. Two paths are never excludable (the floor): the --wf-step file
+#   classification. Two paths are never excludable (the floor): the --phase-stem file
 #   and cwf-project.json. See § "Exclusions" in the doc above.
 #
 #   Test-vs-production weighting applies only to the cap below.
@@ -74,15 +74,15 @@
 #
 # Agent contract:
 #   This helper is designed to be run by an agent, invoked exactly as
-#     .cwf/scripts/command-helpers/security-review-changeset --wf-step=<step>
+#     .cwf/scripts/command-helpers/security-review-changeset --phase-stem=<stem>
 #   with no surrounding boilerplate. It self-manages its output file and reports
 #   the path + line count on stdout, so the agent needs no follow-up
 #   redirect / wc / cat / grep.
 #
 # Usage:
-#   security-review-changeset --wf-step=<step> [--task-num=NUM]
+#   security-review-changeset --phase-stem=<stem> [--task-num=NUM]
 #                             [--max-lines=N] [--verbose]
-#   security-review-changeset --probe --wf-step=implementation-exec|testing-exec
+#   security-review-changeset --probe --phase-stem=implementation-exec|testing-exec
 #                             --task-num=NUM
 #
 # --probe (Task 302.4): the closure gate's question, "is there content after the
@@ -96,14 +96,12 @@
 #   whose live-index entry differs from HEAD and from the end. The wf file is
 #   compared masked, and BACKLOG.md as a parsed tree less the entries a `backlog`
 #   flag created.
-#   <step> is one of the ten canonical workflow-step suffixes
-#   (task-plan, requirements-plan, design-plan, implementation-plan,
-#   testing-plan, implementation-exec, testing-exec, rollout, maintenance,
-#   retrospective).
+#   <stem> is a phase stem of the installed template set
+#   (CWF::TaskLayout::known_phase_stems).
 #
 # Output:
 #   File:   the full changeset (git diff, anchor → end tree E) is written to
-#           /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/security-review-changeset-<step>.out
+#           /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/security-review-changeset-<stem>.out
 #           (mode 0600; base, cwf<root> parent, and task-<num> leaf created mkdir 0700 on first use).
 #           The agent Reads this file. It ALWAYS opens with the
 #           `# changeset-context:` block, so an empty changeset still writes a
@@ -127,7 +125,7 @@
 #
 # Exit:
 #   0 ok (changeset may be empty — a 0-line .out file is still written)
-#   1 error (missing/invalid --wf-step, unparseable branch, task not found,
+#   1 error (missing/invalid --phase-stem, unparseable branch, task not found,
 #     unusable trunk, invalid --max-lines, uncreatable scratch dir, .out
 #     write failure, malformed exclusion pattern git rejects, a configured
 #     clean filter on a path in scope (`clean-filter-configured`), a failure
@@ -160,7 +158,7 @@ use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::TaskState qw(anchor_get latest_end phase_round_records round_shape round_phase round_letter
                       round_record_of_wf code_review_disposition_get resolutions_read
                       third_round_refusal closure_refusal_explain review_record_masked_hash
-                      step_round resolves_findings round_family previous_round
+                      stem_round resolves_findings round_family previous_round
                       shared_rounds records_windows latest_run migrated_run_keys);
 use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
 use CWF::TaskLayout ();
@@ -311,18 +309,11 @@ my $DEFAULT_MAX_LINES = 1000;
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
-# The ten canonical workflow-step skill suffixes. --wf-step is validated against
-# this fixed literal set before it reaches any filesystem path, because the
-# value becomes a component of the output filename (path-injection defence,
-# NFR4). Mirrors the --task-num guard below.
-my %WF_STEP = map { $_ => 1 } qw(
-    task-plan requirements-plan design-plan implementation-plan testing-plan
-    implementation-exec testing-exec rollout maintenance retrospective
-);
-
-my %opt = (wf_step => undef, task_num => undef, max_lines => undef, verbose => 0, probe => 0);
+my %opt = (phase_stem => undef, task_num => undef, max_lines => undef, verbose => 0, probe => 0);
+my $old_wf_step;
 for my $arg (@ARGV) {
-    if    ($arg =~ /^--wf-step=(.+)$/)   { $opt{wf_step} = $1 }
+    if    ($arg =~ /\A--phase-stem=(.+)\z/) { $opt{phase_stem} = $1 }
+    elsif ($arg =~ /\A--wf-step=(.+)\z/)    { $old_wf_step = $1 }   # alias, removed next minor
     elsif ($arg =~ /^--task-num=(.+)$/)  { $opt{task_num} = $1 }
     elsif ($arg =~ /^--max-lines=(.+)$/) { $opt{max_lines} = $1 }
     elsif ($arg eq '--verbose')          { $opt{verbose} = 1 }
@@ -337,13 +328,25 @@ for my $arg (@ARGV) {
     }
 }
 
-# --wf-step is mandatory and must be an allowlisted canonical step. A removed
-# --phase, a typo, or a traversal-shaped value all land here.
-unless (defined $opt{wf_step} && $WF_STEP{$opt{wf_step}}) {
-    my $got = defined $opt{wf_step} ? "'$opt{wf_step}'" : '(missing)';
-    warn "$PROG: invalid --wf-step $got (expected one of: "
-       . join(', ', sort keys %WF_STEP) . ")\n";
-    exit 1;
+# --phase-stem is mandatory and must be a phase stem derived from the templates
+# (CWF::TaskLayout::known_phase_stems), checked before it reaches any filesystem
+# path, because the value becomes a component of the output filename
+# (path-injection defence, NFR4). A typo or a traversal-shaped value lands here,
+# and is not echoed.
+($opt{phase_stem}) = CWF::Common::resolve_renamed_flag(
+    prog => $PROG, new => '--phase-stem', old => '--wf-step',
+    new_value => $opt{phase_stem}, old_value => $old_wf_step);
+{
+    my ($stems, $why) = CWF::TaskLayout::known_phase_stems();
+    unless ($stems) {
+        warn "$PROG: cannot list the phases ($why)\n";
+        exit 1;
+    }
+    unless (defined $opt{phase_stem} && grep { $_ eq $opt{phase_stem} } @$stems) {
+        warn "$PROG: " . (defined $opt{phase_stem} ? 'invalid' : 'missing')
+           . " --phase-stem (expected one of: @$stems)\n";
+        exit 1;
+    }
 }
 
 # Defence in depth: --task-num arrives from the command line. Validate
@@ -363,7 +366,7 @@ if (defined $opt{max_lines} && $opt{max_lines} !~ /^[1-9]\d*$/) {
 # --probe (Task 302.4) measures one reviewed phase's post-round content for the
 # closure gate. It names its task: the gate passes the wf file's own number. The
 # step must keep rounds in that task's format version, checked once it resolves.
-my $PROBE_USAGE = "$PROG: --probe needs --task-num and a --wf-step that keeps review rounds\n";
+my $PROBE_USAGE = "$PROG: --probe needs --task-num and a --phase-stem that keeps review rounds\n";
 if ($opt{probe} && !defined $opt{task_num}) {
     warn $PROBE_USAGE;
     exit 1;
@@ -414,12 +417,12 @@ unless ($task_info && $task_info->{full_path}) {
 }
 my $task_dir = $task_info->{full_path};
 
-# The round this step keeps in this task's format version (Task 302.6), read
+# The round this phase keeps in this task's format version (Task 302.6), read
 # once before anything is written. A version that cannot be read refuses with
-# its class: it never reads as a step that keeps no rounds.
-my ($format_version, $round_family, $round_step, $round_letter_of_step);
+# its class: it never reads as a phase that keeps no rounds.
+my ($format_version, $round_family, $round_token, $round_letter);
 unless (eval { $format_version = CWF::TaskPath::detect_format($task_dir);
-               ($round_family, $round_step, $round_letter_of_step) = step_round($opt{wf_step}, $task_dir);
+               ($round_family, $round_token, $round_letter) = stem_round($opt{phase_stem}, $task_dir);
                1 }) {
     warn "$PROG: " . CWF::TaskPath::trap_format_version($@) . "\n";
     exit 1;
@@ -450,8 +453,8 @@ my $rel_task_dir =
 
 # The wf file this step is reviewing — one half of the floor, and the file the
 # recorded anchor is read from.
-my $wf_step_file = resolve_wf_step_file($task_dir, $rel_task_dir,
-                                        $task_info->{type}, $opt{wf_step});
+my $phase_file = resolve_phase_file($task_dir, $rel_task_dir,
+                                        $task_info->{type}, $opt{phase_stem});
 
 # ---------------------------------------------------------------------------
 # The third-round stop (Task 302.4, parent c- D-J), `g-` review-opening runs
@@ -459,11 +462,11 @@ my $wf_step_file = resolve_wf_step_file($task_dir, $rel_task_dir,
 # Exit 3: two rounds already, and no Re-review owner record names the latest.
 # Exit 4: the rounds could not be counted; never read as "proceed".
 # ---------------------------------------------------------------------------
-if (!$opt{probe} && $owns_round && resolves_findings($round_letter_of_step, $task_dir)) {
-    my $wf_abs = defined $wf_step_file && defined $top ? "$top/$wf_step_file" : undef;
+if (!$opt{probe} && $owns_round && resolves_findings($round_letter, $task_dir)) {
+    my $wf_abs = defined $phase_file && defined $top ? "$top/$phase_file" : undef;
     my ($class, $detail) = defined $wf_abs
-        ? third_round_refusal($task_dir, $round_family, $round_letter_of_step, $wf_abs)
-        : ('count-failed', {cause => "no $opt{wf_step} wf file"});
+        ? third_round_refusal($task_dir, $round_family, $round_letter, $wf_abs)
+        : ('count-failed', {cause => "no $opt{phase_stem} wf file"});
     if (defined $class && $class eq 'count-failed') {
         warn "$PROG: third-round count failed ($detail->{cause}); no review round is opened."
            . " Put this to the owner.\n";
@@ -482,7 +485,7 @@ if (!$opt{probe} && $owns_round && resolves_findings($round_letter_of_step, $tas
 # record is indistinguishable from an ordinary in-flight task, forever.
 # ---------------------------------------------------------------------------
 my (@anchor_note, $anchor, $anchor_step);
-($anchor, $anchor_step) = resolve_anchor_recorded($wf_step_file, \@anchor_note);
+($anchor, $anchor_step) = resolve_anchor_recorded($phase_file, \@anchor_note);
 unless (defined $anchor) {
     $anchor = resolve_anchor_from_baseline($task_dir);
     $anchor_step = 2 if defined $anchor;
@@ -505,7 +508,7 @@ my ($credit, $credit_why);
 # and before the new marker is written. Step 0's credit and the reviewers'
 # prior_round_lens_review inputs both come from this answer.
 my $prev_round = (!$opt{probe} && $owns_round && shared_rounds($format_version))
-    ? previous_round($task_dir, family => $round_family, phase => $round_step) : undef;
+    ? previous_round($task_dir, family => $round_family, phase => $round_token) : undef;
 if ($opt{probe}) {
     # The probe (Task 302.4 Decision 1) resolves the gate's end with the same
     # builder, and measures from it: excluded paths then reset to the end's own
@@ -563,7 +566,7 @@ unless (defined $scratch) {
 # The cwd is the worktree top (chdir above).
 my $round_head = CWF::Common::head_commit('.');
 
-my $private_index = "$scratch/security-review-changeset-$opt{wf_step}"
+my $private_index = "$scratch/security-review-changeset-$opt{phase_stem}"
                   . ($opt{probe} ? '-probe' : '') . '.index';
 my $live_index = capture_git('rev-parse', '--path-format=absolute', '--git-path', 'index');
 chomp $live_index;
@@ -682,11 +685,11 @@ for my $batch (argv_batches(@untracked)) {
 # derived class needs @untracked, which is only in hand from this point.
 #
 # Every step below fails toward SUPPLYING. An unresolvable task directory, an
-# unreadable config, a --wf-step this task type does not have, and a rule that
+# unreadable config, a --phase-stem this task type does not have, and a rule that
 # fails the charset scrub all yield no exclusion and therefore the wider diff.
 my @rules = (
     declared_rules('review', 'declared-review'),
-    derived_stub_rules($rel_task_dir, $task_info->{type}, $opt{wf_step}, \@untracked),
+    derived_stub_rules($rel_task_dir, $task_info->{type}, $opt{phase_stem}, \@untracked),
 );
 my @cap_only_rules = declared_rules('cap', 'declared-cap');
 
@@ -702,7 +705,7 @@ my @cap_only_rules = declared_rules('cap', 'declared-cap');
 # makes. A violating rule is DROPPED and disclosed as dropped: the offending
 # rule only, never the whole run.
 my %protected = map { $_ => 1 } grep { defined }
-    ($wf_step_file, defined $top ? 'implementation-guide/cwf-project.json' : undef);
+    ($phase_file, defined $top ? 'implementation-guide/cwf-project.json' : undef);
 
 my @kept;
 for my $r (@rules) {
@@ -735,7 +738,7 @@ my @cap_specs  = (@body_specs, map { $_->{spec} } @cap_only_rules);
 # Summaries cross the boundary; bodies never do. Read from the wf files of this
 # task's EARLIER phases, whose content is now outside the window.
 my ($verdicts, $verdict_notes) = collect_prior_verdicts($task_dir, $rel_task_dir,
-                                                        $task_info->{type}, $opt{wf_step});
+                                                        $task_info->{type}, $opt{phase_stem});
 my @verdicts = @$verdicts;
 
 # The candidate total, for the disclosure fraction. One call, unconditioned by
@@ -835,7 +838,7 @@ if ($opt{probe}) {
 # because the cost is one name and a stale artefact is how a reader was once
 # misled.
 #
-# A --wf-step outside the changeset family's admitted set (i.e. any step that
+# A --phase-stem outside the changeset family's admitted set (i.e. any step that
 # launches no reviewer MAP) still removes the named artefact and compacts the
 # ledger but writes NO marker, and that
 # is success, not an error. Writing one would leave a marker naming a phase no
@@ -852,7 +855,7 @@ my $keepalive_failed = 0;
     my ($run, $err, $marker) = begin_review_run(
         family      => $owns_round ? $round_family : 'changeset',
         task        => $task_num,
-        phase       => $owns_round ? $round_step : $opt{wf_step},
+        phase       => $owns_round ? $round_token : $opt{phase_stem},
         scratch     => $scratch,
         # The identity of the bytes this MAP is about to review: the resolved
         # anchor, recorded so review-report-preserve can name the round's
@@ -872,14 +875,14 @@ my $keepalive_failed = 0;
         # commit made while E is built or the reviewers run is a commit since.
         # None (an unborn branch) records none: that phase goes to the owner.
         head        => $round_head,
-        extra_sweep => ["security-review-changeset-$opt{wf_step}-docs.out"],
+        extra_sweep => ["security-review-changeset-$opt{phase_stem}-docs.out"],
     );
     if (defined $err) {
         warn "$PROG: run boundary failed: $err\n";
         exit 1;      # fail CLOSED here: a missing marker silently disables
                      # capture for the whole MAP
     }
-    warn "$PROG: --wf-step '$opt{wf_step}' launches no changeset-review MAP; "
+    warn "$PROG: --phase-stem '$opt{phase_stem}' launches no changeset-review MAP; "
        . "no run marker written\n"
         if !defined $run && $opt{verbose};
     $keepalive_failed = keep_end_alive($marker, $task_num, $end) if defined $run;
@@ -888,7 +891,7 @@ my $keepalive_failed = 0;
         if defined $run && !defined $marker->{head};
 }
 
-my $out = "$scratch/security-review-changeset-$opt{wf_step}.out";
+my $out = "$scratch/security-review-changeset-$opt{phase_stem}.out";
 
 # Production-weighted count: added+deleted lines over the included files,
 # minus any path matching a consumer-declared exclude glob. Git owns the
@@ -933,8 +936,8 @@ my $production = count_production_lines($anchor, $end, \@exclude);
 # unrecorded halt reads ROUND_COMPLETE and advances the anchor over code no
 # reviewer read.
 my $over_cap = $production > $opt{max_lines} ? 1 : 0;
-my $phase_letter = defined $wf_step_file
-                 ? phase_letter_of(basename($wf_step_file)) : undef;
+my $phase_letter = defined $phase_file
+                 ? phase_letter_of(basename($phase_file)) : undef;
 my $window = defined $phase_letter
     ? {
           anchor     => $anchor,
@@ -1074,18 +1077,19 @@ exit 0;
 
 sub print_usage {
     print <<"USAGE";
-Usage: $PROG --wf-step=<step> [--task-num=NUM] [--max-lines=N] [--verbose]
+Usage: $PROG --phase-stem=<stem> [--task-num=NUM] [--max-lines=N] [--verbose]
 
 Constructs the changeset reviewed by the exec-phase security-review subagent,
 writes it to a per-task .out file, and prints the path + line count. Designed to
 be run by an agent — invoke exactly as shown, with no surrounding boilerplate.
 
 Options:
-  --wf-step=STEP   REQUIRED. The calling workflow step; becomes a component of
-                   the output filename. One of: task-plan, requirements-plan,
-                   design-plan, implementation-plan, testing-plan,
-                   implementation-exec, testing-exec, rollout, maintenance,
-                   retrospective.
+  --phase-stem=STEM REQUIRED. The calling phase's stem (the phase file name
+                   without its letter and .md); becomes a component of the
+                   output filename. One of the phase stems of the installed
+                   templates (e.g. implementation-exec); an invalid value
+                   lists them.
+  --wf-step=STEM   Old name of --phase-stem; warns; removed next minor.
   --task-num=NUM   Override task-number inference from the current branch name.
                    NUM must match /^\\d+(\\.\\d+)*\$/.
   --max-lines=N    Cap on production-weighted lines (added+deleted over all changed
@@ -1104,7 +1108,7 @@ Options:
 
 Output:
   Writes the full diff to
-    /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/security-review-changeset-<step>.out
+    /tmp/claude-<euid>/cwf<dashified-abs-main-root>/task-<num>/security-review-changeset-<stem>.out
   and prints a confirmation line to stdout:
     $PROG: wrote <N> lines to <abs-path>
   Exactly one confirmation line, on every exit.
@@ -1257,7 +1261,7 @@ sub masked_by {
 # Keep E reachable: refs/cwf/<task>/<run-key>, keyed exactly as
 # CWF::ReportPreserve keys the round's preserved reports — run_key over the
 # parsed marker's rev and epoch. Called only when a marker was written (a
-# --wf-step outside the changeset family has no run and needs no ref). A failure
+# --phase-stem outside the changeset family has no run and needs no ref). A failure
 # warns and returns 1 for a `# note keepalive-failed` line; the exit is
 # unchanged, because the round itself is sound — only a later round's ability to
 # diff from E is at risk.
@@ -1287,16 +1291,16 @@ sub phase_layout {
 }
 
 # ---------------------------------------------------------------------------
-# The wf file --wf-step names, repo-relative. Half of the floor, and the file
+# The wf file --phase-stem names, repo-relative. Half of the floor, and the file
 # the recorded anchor is read from.
 #
 # Letter ordering IS the array index — the phase set is the a..j list in
 # order, so there is no second step->letter map to drift out of step with
-# %WF_STEP. Returns undef when the task directory is unresolvable or the task
+# the derived phase stems. Returns undef when the task directory is unresolvable or the task
 # TYPE does not have this phase (`rollout` on a bugfix): both leave the floor
 # with one member and the derived class empty, which supplies more, not less.
 # ---------------------------------------------------------------------------
-sub resolve_wf_step_file {
+sub resolve_phase_file {
     my ($abs_dir, $rel_dir, $type, $step) = @_;
     return undef unless defined $rel_dir;
 
@@ -1327,15 +1331,15 @@ sub resolve_wf_step_file {
 # Every rejection is a FALLBACK trigger, not an error.
 # ---------------------------------------------------------------------------
 sub resolve_anchor_recorded {
-    my ($wf_step_file, $note) = @_;
+    my ($phase_file, $note) = @_;
 
-    unless (defined $wf_step_file) {
-        push @$note, 'no-wf-step-file';
+    unless (defined $phase_file) {
+        push @$note, 'no-phase-file';
         return (undef, undef);
     }
-    my $abs = defined $top ? "$top/$wf_step_file" : $wf_step_file;
+    my $abs = defined $top ? "$top/$phase_file" : $phase_file;
     unless (-f $abs) {
-        push @$note, 'no-wf-step-file';
+        push @$note, 'no-phase-file';
         return (undef, undef);
     }
 
@@ -1345,7 +1349,7 @@ sub resolve_anchor_recorded {
         # but a cut-short Task Reference still holds its anchor; widening past it
         # silently is not the safe direction, it is an unexplained one. Exit 1 is
         # the skill's "any other non-zero" branch, recorded as `error`.
-        print STDERR "security-review-changeset: $wf_step_file: $cut; remove the"
+        print STDERR "security-review-changeset: $phase_file: $cut; remove the"
                    . " heading inserted inside ## Task Reference, or close the fence\n";
         exit 1;
     }
@@ -1366,7 +1370,7 @@ sub resolve_anchor_recorded {
     # The recorded anchor must be a CHECKPOINT COMMIT of an earlier phase of this
     # task, and both halves of that sentence are load-bearing:
     #
-    #   (a) it must touch NO wf file lettered at or after --wf-step.
+    #   (a) it must touch NO wf file lettered at or after --phase-stem.
     #       This is the too-new guard. A checkpoint seals the phase whose file it
     #       commits, so a sha that touches this phase's file or a later one would
     #       narrow the window past content nobody has reviewed.
@@ -1392,8 +1396,8 @@ sub resolve_anchor_recorded {
     #   - "must touch no wf file at or after" had (a) and not (b), and was
     #     fail-OPEN for the code-only sha above. Found by two reviewers reading
     #     the correction to the first.
-    my %later   = map { $_ => 1 } later_or_current_wf_files($wf_step_file);
-    my %earlier = map { $_ => 1 } earlier_wf_files($wf_step_file);
+    my %later   = map { $_ => 1 } later_or_current_wf_files($phase_file);
+    my %earlier = map { $_ => 1 } earlier_wf_files($phase_file);
     my ($touched, $ok) =
         capture_git_soft('diff-tree', '--no-commit-id', '--name-only', '-r', '-z', $sha);
     unless ($ok) {
@@ -1429,12 +1433,12 @@ sub resolve_anchor_recorded {
 # ---------------------------------------------------------------------------
 sub resolve_anchor_end {
     my ($accept, $ladder_commit) = @_;
-    return (undef, 'record-absent') unless defined $wf_step_file && defined $rel_task_dir;
-    my $cur = phase_letter_of(basename($wf_step_file)) // return (undef, 'record-absent');
+    return (undef, 'record-absent') unless defined $phase_file && defined $rel_task_dir;
+    my $cur = phase_letter_of(basename($phase_file)) // return (undef, 'record-absent');
     my $layout = phase_layout($task_dir, $task_info->{type})
         or return (undef, 'record-absent');
 
-    my $before = CWF::TaskLayout::phases_before($layout, basename($wf_step_file));
+    my $before = CWF::TaskLayout::phases_before($layout, basename($phase_file));
     return (undef, 'record-absent') unless $before->{names};
 
     # v2.2 (Task 302.6, D4): the current phase's previous round is the one
@@ -1444,7 +1448,7 @@ sub resolve_anchor_end {
         if $accept eq 'mark' && $prev_round && $prev_round->{kind} eq 'unusable';
 
     my (@records, %ladder, $tracked);
-    for my $name (@{ $before->{names} }, basename($wf_step_file)) {
+    for my $name (@{ $before->{names} }, basename($phase_file)) {
         my $letter = phase_letter_of($name) // next;
         my $abs = "$task_dir/$name";
         my (@mine, $latest_key);
@@ -1483,7 +1487,7 @@ sub resolve_anchor_end {
 sub prior_round_disposition {
     my ($lens) = @_;
     return previous_round_disposition(prev => $prev_round, lens => $lens, task_dir => $task_dir,
-        family => $round_family, phase => $round_step, scope => 'round', version => $format_version);
+        family => $round_family, phase => $round_token, scope => 'round', version => $format_version);
 }
 
 # The family whose rounds narrow this task's windows for $letter, or undef: every
@@ -1728,16 +1732,16 @@ sub probe_end {
 # ---------------------------------------------------------------------------
 sub probe_measure {
     my ($tip, $end_tree, $body_specs, $live_index) = @_;
-    my $letter = phase_letter_of(basename($wf_step_file));
-    my @special = ($wf_step_file, 'BACKLOG.md');
+    my $letter = phase_letter_of(basename($phase_file));
+    my @special = ($phase_file, 'BACKLOG.md');
     my @excl = (@$body_specs, map { ":(top,literal,exclude)$_" } @special);
     my $flagged = backlog_flagged_uids($letter);
 
     my %wt = map { $_ => 1 } grep { length } split /\0/,
         capture_git('diff', '--name-only', '-z', '--no-renames', $tip, $end_tree, '--', ':(top)', @excl);
     my $masked = sub { review_record_masked_hash($_[0], $letter, $task_num, $format_version) };
-    $wt{$wf_step_file} = 1
-        if $masked->(blob_at($tip, $wf_step_file)) ne $masked->(blob_at($end_tree, $wf_step_file));
+    $wt{$phase_file} = 1
+        if $masked->(blob_at($tip, $phase_file)) ne $masked->(blob_at($end_tree, $phase_file));
     $wt{'BACKLOG.md'} = 1
         if backlog_differs(blob_at($tip, 'BACKLOG.md'), blob_at($end_tree, 'BACKLOG.md'), $flagged);
 
@@ -1869,7 +1873,7 @@ sub credited_text {
                    $c->{letter}, $c->{files}, $c->{lines});
 }
 
-# Every wf file name lettered at or after $wf_step_file, repo-relative.
+# Every wf file name lettered at or after $phase_file, repo-relative.
 #
 # From the union of phase names, NOT this task's resolved set (Task 285). A
 # task's recorded phase set can be narrower than its type's templates, and a
@@ -1880,8 +1884,8 @@ sub credited_text {
 # keeps the resolved set: a narrower set there makes an anchor harder to accept,
 # not easier.
 sub later_or_current_wf_files {
-    my ($wf_step_file) = @_;
-    return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
+    my ($phase_file) = @_;
+    return () unless defined $phase_file && $phase_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
     my $union = CWF::TaskLayout::phase_names_union();
     return () unless grep { $_ eq $name } @$union;
@@ -1893,8 +1897,8 @@ sub later_or_current_wf_files {
 # must touch one of these, which is what makes it a checkpoint rather than an
 # arbitrary ancestor.
 sub earlier_wf_files {
-    my ($wf_step_file) = @_;
-    return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
+    my ($phase_file) = @_;
+    return () unless defined $phase_file && $phase_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
     my $layout = phase_layout($task_dir, $task_info->{type}) or return ();
     my $before = CWF::TaskLayout::phases_before($layout, $name);
@@ -1999,7 +2003,7 @@ sub declared_rules {
 
 # ---------------------------------------------------------------------------
 # The one derived exclusion CwF ships: this task's own UNTRACKED wf files
-# lettered LATER than --wf-step.
+# lettered LATER than --phase-stem.
 #
 # Git cannot distinguish "untracked and unchanged since task creation" from
 # "untracked and new" — an untracked file has no recorded state — so pristine
@@ -2010,7 +2014,7 @@ sub declared_rules {
 # lucky: when it becomes the current step it is supplied in full, so it is
 # reviewed one phase later, never never.
 #
-# If --wf-step is absent or unrecognised the class is EMPTY and everything is
+# If --phase-stem is absent or unrecognised the class is EMPTY and everything is
 # supplied. The opposite reading — treat unknown as late, exclude everything
 # earlier — is the under-supplying one.
 #
@@ -2044,7 +2048,7 @@ sub derived_stub_rules {
             count => 1,
             # Already enumerated: the name IS the match set, so there is no
             # per-rule git call to make and no floor question to ask (a
-            # later-lettered file is by construction neither the --wf-step file
+            # later-lettered file is by construction neither the --phase-stem file
             # nor cwf-project.json).
             resolved => 1,
         }
@@ -2378,7 +2382,7 @@ sub render_context_block {
     # fact positively instead of inferring `no` from an absent `# breach`.
     #
     # Derived from $over_cap, NEVER from $breach: $breach is undef on a genuine
-    # breach whose wf step resolved no phase letter (NO LETTER, NO RECORD above),
+    # breach whose phase stem resolved no phase letter (NO LETTER, NO RECORD above),
     # and `$breach ? 'yes' : 'no'` would write a confident `no` there.
     push @out, sprintf('# cap production %d cap %d breach %s',
                        $production, $cap, $scrub->($over_cap ? 'yes' : 'no'));

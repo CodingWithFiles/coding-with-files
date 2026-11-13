@@ -77,7 +77,7 @@ sub round {
     my ($root, $dir, $scratch, $parent, $letter, $reports) = @_;
     my ($step, $file) = @{ $STEP{$letter} };
     my ($prc, undef, $perr) = in_repo($root, "$HELPERS/security-review-changeset",
-                                      "--wf-step=$step", '--task-num=1');
+                                      "--phase-stem=$step", '--task-num=1');
     die "producer exited $prc: $perr" if $prc;
     my @lenses = sort keys %$reports;
     CWF::TaskState::reviewers_launched_set("$dir/$file", \@lenses);
@@ -112,7 +112,7 @@ sub control_of {
     my ($root, $letter) = @_;
     (my $cur = $STEP{$letter}[1]) =~ s/\.md\z//;
     my (undef, $out) = in_repo($root, "$HELPERS/workflow-manager", 'control',
-                               "--current-step=$cur", '--task-num=1');
+                               "--current-phase=$cur", '--task-num=1');
     return [split /\n/, $out];
 }
 
@@ -512,7 +512,7 @@ subtest 'TC-10: the configured limit, changed after a close' => sub {
     my $cfg = "$root/implementation-guide/cwf-project.json";
     my $here = Cwd::getcwd() // die "getcwd: $!";
     for my $n (2, 4) {
-        write_file($cfg, qq({"wf_step_config":{"review":{"max_review_rounds":$n}}}\n));
+        write_file($cfg, qq({"phase_config":{"review":{"max_review_rounds":$n}}}\n));
         chdir $root or die "chdir: $!";
         my ($ans) = CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf, records_only => 1);
         my (undef, undef, undef, $ld) = CWF::TaskState::phase_review_audit($wf);
@@ -555,7 +555,7 @@ subtest 'TC-18: no agent route wrote an owner record' => sub {
 sub g_changeset {
     my ($root) = @_;
     my ($rc, $out, $err) = in_repo($root, "$HELPERS/security-review-changeset",
-                                   '--wf-step=testing-exec', '--task-num=1');
+                                   '--phase-stem=testing-exec', '--task-num=1');
     my ($path) = $out =~ /wrote \d+ lines to (\S+)/;
     die "producer exited $rc: $out$err" unless defined $path;
     return must_read_text($path);

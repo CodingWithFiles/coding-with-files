@@ -51,7 +51,7 @@ our @EXPORT_OK = qw(
     round_phase
     round_phase_letter
     letter_family
-    round_step_of
+    round_stem_of
     round_family
     review_states_of_lines
     status_of_lines
@@ -60,7 +60,7 @@ our @EXPORT_OK = qw(
     shared_rounds
     records_windows
     resolves_findings
-    step_round
+    stem_round
     backlog_uids
     resolutions_path
     known_to_git
@@ -1119,19 +1119,11 @@ sub _exec_run_key {
 
 # --- The round record (Task 302.2) -------------------------------------------
 #
-# Which workflow step's rounds carry a `round` record, and the letter of its wf
-# file. A table rather than a derivation because the plan family's directory is
-# named by the plan type (`implementation`), not by the wf file's stem
-# (`implementation-plan`). A test asserts each changeset entry against
-# phase_letter_of, so the table cannot drift from the file names.
-#
-# The plan letters and their plan types, the one statement of that pairing here;
-# the round table's plan entry, review_record_masked and review_wf_file read it.
-my %PLAN_SHAPED = (b => 'requirements', c => 'design', d => 'implementation');
-my %ROUND_LETTER = (
-    changeset => { 'implementation-exec' => 'f', 'testing-exec' => 'g' },
-    plan      => { reverse %PLAN_SHAPED },
-);
+# Which phase's rounds carry a `round` record, and the letter of its phase file:
+# CWF::WorkflowFiles holds the one statement of the table (Task 306, D2); this
+# is this module's private copy of it. A test asserts each changeset entry
+# against phase_letter_of, so the table cannot drift from the file names.
+my %ROUND_LETTER = %{ CWF::WorkflowFiles::round_table() };
 
 # Which letters keep rounds, by format version (Task 302.6, D1/D8). Private to
 # round_family and round_letter, so no caller can get a family for a letter its
@@ -1182,7 +1174,7 @@ sub round_letter {
 
 # A copy of the letter table, for the contract test that pins it to the run
 # marker's phase sets.
-sub _round_table { return { map { $_ => { %{ $ROUND_LETTER{$_} } } } keys %ROUND_LETTER } }
+sub _round_table { return CWF::WorkflowFiles::round_table() }
 
 # The pure table lookups, used after a gate or where a gate has already read
 # the version: none reads a task or says the deprecation notice.
@@ -1216,24 +1208,18 @@ sub round_family {
     return letter_family($letter);
 }
 
-# The round a workflow step's review keeps in the task at $path:
+# The round a phase stem's review keeps in the task at $path:
 # ($family, $phase, $letter), or the empty list when its format version keeps
-# none for the step. A plan step (`<type>-plan`) is the plan family's phase
-# <type>; an exec step is the changeset family's phase of the same name. Throws
-# as round_letter does.
-sub step_round {
-    my ($wf_step, $path) = @_;
-    return () unless defined $wf_step;
-    my ($plan_type) = $wf_step =~ /\A([a-z]+)-plan\z/a;
+# none for the stem. The review token comes from CWF::TaskLayout::review_token_of,
+# the one statement of the `<type>-plan` rule. Throws as round_letter does.
+sub stem_round {
+    my ($stem, $path) = @_;
+    my $token = CWF::TaskLayout::review_token_of($stem) // return ();
     my $version = CWF::TaskPath::detect_format($path);
     _deprecation_notice($version);
-    for my $c (['plan', $plan_type], ['changeset', $wf_step]) {
-        my ($family, $phase) = @$c;
-        my $letter = round_phase_letter($family, $phase);
-        next unless defined $letter;
-        return keeps_rounds($version, $letter) ? ($family, $phase, $letter) : ();
-    }
-    return ();
+    my $family = $token eq $stem ? 'changeset' : 'plan';
+    my $letter = round_phase_letter($family, $token) // return ();
+    return keeps_rounds($version, $letter) ? ($family, $token, $letter) : ();
 }
 
 # Whether the phase's findings must be resolved before closure (D-J): v2.1 asks
@@ -2533,8 +2519,9 @@ sub review_record_masked {
     # phase>` for every round-keeping letter, with no revision line.
     my @plan = _plan_review_spans(\@lines, $list, $version);
     my $family = letter_family($letter);
+    my $plan_type = CWF::WorkflowFiles::plan_type_of_letter($letter);
     my $title = $every ? (defined $family ? 'Review: ' . round_phase($family, $letter) : undef)
-              : defined $PLAN_SHAPED{$letter} ? "Plan Review \xE2\x80\x94 $PLAN_SHAPED{$letter}"
+              : defined $plan_type ? "Plan Review \xE2\x80\x94 $plan_type"
               : undef;
     my @block;
     if (@plan == 1 && !$plan[0][2] && defined $title
@@ -2556,7 +2543,7 @@ sub review_record_masked {
     my %recorded = map { $_ => 1 } @$roster, map { $_->[0] } @$skipped;
     my %want = map { $_ => 1 } grep { $recorded{$_} }
                                 @{ $PHASE_LENS_OVERRIDE{$letter} // \@REVIEW_LENSES };
-    my $in_block = $every || $PLAN_SHAPED{$letter};
+    my $in_block = $every || defined $plan_type;
     my ($lens_level, @in) = $in_block ? (3, @block) : (2, 0, $#lines);
     my (%at, %count);
     if (@in) {
@@ -3314,14 +3301,14 @@ sub _probe_post_round {
         unless defined $helper && File::Spec->file_name_is_absolute($helper);
     my $abs  = File::Spec->rel2abs($file_path);
     my $task = _task_num_of_path($abs);
-    # The producer's --wf-step for the phase, for a letter that keeps rounds here.
-    my ($step) = defined round_family($letter, $abs) ? round_step_of($letter) : ();
+    # The producer's --phase-stem for the phase, for a letter that keeps rounds here.
+    my ($stem) = defined round_family($letter, $abs) ? round_stem_of($letter) : ();
     return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'no task number in the path'})
-        unless defined $task && defined $step;
+        unless defined $task && defined $stem;
     require CWF::Common;
     my ($out, $code, $detail) = CWF::IO::capture_cmd(
         { chdir => dirname($abs), unset => \@GIT_LOCATION_VARS },
-        $helper, '--probe', "--wf-step=$step", "--task-num=$task");
+        $helper, '--probe', "--phase-stem=$stem", "--task-num=$task");
     return (REFUSAL_POST_ROUND_PROBE_FAILED,
             {cause => $code == -1 ? "the probe could not start ($detail)"
                     : $code == -2 ? 'the probe did not exit normally'
@@ -3673,28 +3660,29 @@ sub owner_question {
     return ['ask-user', "owner-choice: waive or re-review ($class)"];
 }
 
-=head2 max_review_rounds_invalid($step, $value)
+=head2 max_review_rounds_invalid($stem, $value)
 
-THE validity rule for C<wf_step_config.E<lt>stepE<gt>.max_review_rounds> (Task
+THE validity rule for C<phase_config.E<lt>stemE<gt>.max_review_rounds> (and the old C<wf_step_config>) (Task
 302.6, D6), shared by C<round_limit> and C<cwf-manage validate>: C<undef> when
-valid, else why not. C<$step> must be C<review> (every reviewed phase) or one
-round-keeping step; the value a JSON integer of at least 1 (a string C<"3"> is
+valid, else why not. C<$stem> must be C<review> (every reviewed phase) or one
+round-keeping phase stem; the value a JSON integer of at least 1 (a string C<"3"> is
 not one).
 
 =cut
 
-# The steps a setting may name: `review`, or a step whose phase keeps rounds in
-# some format version, derived from the round tables.
-sub _round_limit_steps {
-    return ('review', (map { "$_-plan" } sort values %PLAN_SHAPED),
-            sort keys %{ $ROUND_LETTER{changeset} });
+# The phases a setting may name: `review`, or a stem whose phase keeps rounds in
+# some format version, derived from the round table with no template read, so a
+# round limit gains no failure path from an unreadable pool.
+sub _round_limit_stems {
+    return ('review', sort map { CWF::TaskLayout::stem_of_review_token($_) }
+                               CWF::TaskLayout::review_tokens());
 }
 
 sub max_review_rounds_invalid {
-    my ($step, $value) = @_;
-    my @steps = _round_limit_steps();
-    return "'" . CWF::Common::printable($step // '') . "' is not a reviewed step (one of: @steps)"
-        unless defined $step && grep { $_ eq $step } @steps;
+    my ($stem, $value) = @_;
+    my @stems = _round_limit_stems();
+    return "'" . CWF::Common::printable($stem // '') . "' is not a reviewed phase (one of: @stems)"
+        unless defined $stem && grep { $_ eq $stem } @stems;
     # A JSON number decodes with an integer flag; a JSON string never does, so
     # "3" is told from 3 without re-reading the file.
     require B;
@@ -3705,25 +3693,24 @@ sub max_review_rounds_invalid {
     return undef;
 }
 
-# The workflow step a round-keeping letter's rounds review (`<type>-plan` for
-# a plan round, the phase itself for an exec round), or the empty list: the
-# config step its round-limit setting is under, and the producer's --wf-step.
-# step_round is its inverse.
-sub round_step_of {
+# The phase stem a round-keeping letter's rounds review (`<type>-plan` for a
+# plan round, the phase itself for an exec round), or the empty list: the config
+# key its round-limit setting is under, and the producer's --phase-stem.
+# stem_round is its inverse.
+sub round_stem_of {
     my ($letter) = @_;
     my $family = letter_family($letter) // return;
-    my $phase  = round_phase($family, $letter);
-    return $family eq 'plan' ? "$phase-plan" : $phase;
+    return CWF::TaskLayout::stem_of_review_token(round_phase($family, $letter)) // return;
 }
 
 =head2 round_limit($letter)
 
 The round limit for phase C<$letter> (Task 302.6, D6): C<{limit, source}> —
-C<wf_step_config.E<lt>stepE<gt>.max_review_rounds>, else
-C<wf_step_config.review.max_review_rounds>, else C<{limit =E<gt> 3, source =E<gt>
+C<E<lt>keyE<gt>.E<lt>stemE<gt>.max_review_rounds>, else
+C<E<lt>keyE<gt>.review.max_review_rounds>, else C<{limit =E<gt> 3, source =E<gt>
 'default'}> — or C<{error, key}> when any C<max_review_rounds> setting is invalid,
 or C<{error, file}> when the config file cannot be parsed, so a mistyped setting
-stops every round rather than one. Config through C<load_config>, as
+stops every round rather than one. E<lt>keyE<gt> is C<phase_config>, or the old C<wf_step_config> (merged per leaf by C<CWF::Versioning::phase_config>, the new key winning); every block of both is checked, and C<source> names the key the value came from. Config through C<load_config>, as
 C<_configured_cutover> reads it: no C<cwf-project.json>, or none setting the key,
 is the default.
 
@@ -3746,21 +3733,24 @@ sub round_limit {
             file => CWF::TaskPath::diag_path($broken)}
         if defined $broken;
     my $cfg = load_config();
-    my $wsc = ref $cfg eq 'HASH' ? $cfg->{wf_step_config} : undef;
-    return {limit => 3, source => 'default'} unless ref $wsc eq 'HASH';
-
-    my %set;
-    for my $step (sort keys %$wsc) {
-        my $block = $wsc->{$step};
-        next unless ref $block eq 'HASH' && exists $block->{max_review_rounds};
-        my $key = "wf_step_config.$step.max_review_rounds";
-        my $why = max_review_rounds_invalid($step, $block->{max_review_rounds});
-        return {error => $why, key => $key} if defined $why;
-        $set{$step} = $block->{max_review_rounds};
+    require CWF::Versioning;
+    # Every block of both keys is checked before the merge, so an invalid value
+    # stops every round even where the other key's value would shadow it.
+    for my $ckey (CWF::Versioning::phase_config_keys()) {
+        my $blocks = ref $cfg eq 'HASH' ? $cfg->{$ckey} : undef;
+        next unless ref $blocks eq 'HASH';
+        for my $stem (sort keys %$blocks) {
+            my $block = $blocks->{$stem};
+            next unless ref $block eq 'HASH' && exists $block->{max_review_rounds};
+            my $why = max_review_rounds_invalid($stem, $block->{max_review_rounds});
+            return {error => $why, key => "$ckey.$stem.max_review_rounds"} if defined $why;
+        }
     }
-    for my $step (round_step_of($letter), 'review') {
-        return {limit => 0 + $set{$step}, source => "wf_step_config.$step.max_review_rounds"}
-            if defined $set{$step};
+    my ($merged, $source) = CWF::Versioning::phase_config($cfg);
+    for my $stem (round_stem_of($letter), 'review') {
+        my $v = $merged->{$stem}{max_review_rounds} // next;
+        my $from = $source->{"$stem.max_review_rounds"};
+        return {limit => 0 + $v, source => "$from.$stem.max_review_rounds"};
     }
     return {limit => 3, source => 'default'};
 }

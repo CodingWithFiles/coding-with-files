@@ -41,7 +41,7 @@
       "marker_start": "<!-- CWF-PREAMBLE-START -->",
       "marker_end": "<!-- CWF-PREAMBLE-END -->",
       "source": ".cwf/templates/install/claude-md-preamble.md",
-      "sha256": "c72927c7a3b14d50bcc15f0acb790bc0b2208930e80b8d14af019350460b436a"
+      "sha256": "a7434612f001b54d7c103c2c8eac447f61f24eea0a55dc56ec26e29046368534"
     },
     {
       "id": "git-hooks",

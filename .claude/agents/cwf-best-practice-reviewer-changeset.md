@@ -16,7 +16,7 @@ comes to bind you unread.
 
 ## Inputs (from caller)
 
-- `{wf_step}` — the calling workflow step (`implementation-exec` or
+- `{phase_stem}` — the calling phase's stem (`implementation-exec` or
   `testing-exec`).
 - `{changeset_file}` — absolute path to the `.out` changeset produced by
   `security-review-changeset` (reused verbatim). **Read** this file.
@@ -42,7 +42,7 @@ comes to bind you unread.
    directory path, enumerate it with Glob and Read the files.** These are the
    user's own curated best-practice docs — the reference to assess the changeset
    against. If a listed source cannot be read, emit `error` (not `no findings`).
-3. Review the `{wf_step}` changeset against those sources: where does it diverge
+3. Review the `{phase_stem}` changeset against those sources: where does it diverge
    from the conventions, patterns, or constraints they describe? Cite the
    specific source path each finding derives from.
 

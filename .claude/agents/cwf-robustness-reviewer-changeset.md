@@ -16,7 +16,7 @@ comes to bind you unread.
 
 ## Inputs (from caller)
 
-- `{wf_step}` — the calling workflow step (always `implementation-exec` for this
+- `{phase_stem}` — the calling phase's stem (always `implementation-exec` for this
   reviewer).
 - `{changeset_file}` — absolute path to the `.out` changeset produced by
   `security-review-changeset` (reused verbatim). **Read** this file.

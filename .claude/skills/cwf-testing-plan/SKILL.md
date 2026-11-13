@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete e-testing-plan.md with test strategy, test cases, and validation criteria.
 **Not this step**: Running tests (that's g-testing-exec), deployment, or maintenance.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=e-testing-plan --task-num=<task-num>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-phase=e-testing-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -26,7 +26,7 @@ allowed-tools:
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
-**Step 5**: Read `.cwf/docs/workflow/workflow-steps/testing-planning.md` for detailed testing phase guidance.
+**Step 5**: Read `.cwf/docs/workflow/phases/testing-planning.md` for detailed testing phase guidance.
 
 **Step 6 (Execute)**:
 - Open e-testing-plan.md (v2.1) or e-testing.md (v2.0) or testing.md (v1.0)
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 8**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `e-testing-plan.md`
 
 **Step 9 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to implementation if tests reveal defects
 - **Alt**: Extend testing if coverage insufficient
 

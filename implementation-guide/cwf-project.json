@@ -13,6 +13,12 @@
       "utils-path" : ".cwf/utils"
     }
   },
+  "phase_config" : {
+    "retrospective" : {
+      "bump_version" : true,
+      "tag_version" : false
+    }
+  },
   "project-name" : "Coding with Files (CWF)",
   "sandbox" : {
     "credential-deny-list" : [
@@ -69,14 +75,8 @@
     "system" : "github-issues"
   },
   "versioning" : {
-    "last_released" : "v1.1.305",
+    "last_released" : "v1.1.306",
     "major_minor" : "v1.1"
-  },
-  "wf_step_config" : {
-    "retrospective" : {
-      "bump_version" : true,
-      "tag_version" : false
-    }
   },
   "workflow" : {
     "required-sections" : [

@@ -78,6 +78,46 @@ sub validate {
         }
     }
     push @violations, _cross_type_letters($git_root);
+    push @violations, _compat_links($git_root);
+    return @violations;
+}
+
+# The doc paths renamed by Task 306, kept as relative same-directory symlinks so
+# a link or a memory naming the old path still resolves. Permanent. cwf-manage
+# validate checks only the files it records, so a retargeted or missing link
+# would otherwise be invisible: each must be a symlink whose readlink is exactly
+# its target, and the target must exist. Same lstat/readlink shape as
+# classify_entry; a fixed table, so nothing here comes from the tree.
+my %COMPAT_LINKS = (
+    '.cwf/docs/workflow/workflow-steps'    => 'phases',
+    '.cwf/docs/workflow/workflow-steps.md' => 'phases.md',
+);
+
+sub _compat_links {
+    my ($git_root) = @_;
+    return () unless -d "$git_root/.cwf/docs/workflow";
+    my @violations;
+    for my $rel (sort keys %COMPAT_LINKS) {
+        my $want = $COMPAT_LINKS{$rel};
+        my $path = "$git_root/$rel";
+        my $fix  = "Restore the compatibility link: 'ln -sfn $want $rel' (from the repository root,"
+                 . " after removing whatever is there), or re-run 'cwf-manage update'.";
+        lstat($path);
+        if (!-l _) {
+            push @violations, _v($rel, 'compat-link',
+                (-d _ ? 'directory' : -e _ ? 'regular file' : 'absent'), "symlink to $want", $fix);
+            next;
+        }
+        my $link = readlink($path)
+            // die "[CWF] Validate::Templates: readlink $path failed: $!\n";
+        if ($link ne $want) {
+            push @violations, _v($rel, 'compat-link', _escape($link), "symlink to $want", $fix);
+            next;
+        }
+        push @violations, _v($rel, 'compat-link', "dangling link to $want",
+                             "symlink to an existing $want", $fix)
+            unless -e $path;
+    }
     return @violations;
 }
 

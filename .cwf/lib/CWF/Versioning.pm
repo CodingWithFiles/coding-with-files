@@ -9,7 +9,9 @@ use CWF::IO qw(display is_content_fault is_not_object read_json write_json);
 
 our @EXPORT_OK = qw(
     read_config
-    wf_step_setting
+    phase_setting
+    phase_config
+    phase_config_keys
     next_version
     current_version
     bump_to
@@ -126,11 +128,56 @@ sub trunk_ref {
     return ($ref, $shown);
 }
 
-# Look up wf_step_config.<step>.<key>, returning $default if absent.
-sub wf_step_setting {
-    my ($step, $key, $default, $cfg) = @_;
+# The per-phase settings (Task 306, D4): `phase_config`, and its old name
+# `wf_step_config` (read until the next minor; only validate warns about it).
+# Returns ($merged, \%source_of_leaf, \@shape_problems):
+#   $merged         { phase => { leaf => value } }, merged per leaf with
+#                   `phase_config` winning;
+#   %source_of_leaf "phase.leaf" => the key the merged value came from;
+#   @shape_problems [key path, value] for each key or block that is not an
+#                   object: it contributes nothing.
+# The one reader of the two keys; every consumer goes through it.
+my @PHASE_CONFIG_KEYS = ('wf_step_config', 'phase_config');   # later wins
+
+sub phase_config_keys { return @PHASE_CONFIG_KEYS }
+
+sub phase_config {
+    my ($cfg) = @_;
+    my (%merged, %source, @problems);
+    return (\%merged, \%source, \@problems) unless ref $cfg eq 'HASH';
+    for my $key (@PHASE_CONFIG_KEYS) {
+        next unless exists $cfg->{$key};
+        my $blocks = $cfg->{$key};
+        if (ref $blocks ne 'HASH') { push @problems, [$key, $blocks]; next }
+        for my $phase (sort keys %$blocks) {
+            my $block = $blocks->{$phase};
+            if (ref $block ne 'HASH') { push @problems, ["$key.$phase", $block]; next }
+            for my $leaf (sort keys %$block) {
+                $merged{$phase}{$leaf} = $block->{$leaf};
+                $source{"$phase.$leaf"} = $key;
+            }
+        }
+    }
+    return (\%merged, \%source, \@problems);
+}
+
+# Look up the per-phase setting <phase>.<key>, returning $default if absent.
+# Dies when a block on the path read is not an object: a malformed setting must
+# not read as its default (bump_version defaults on).
+sub phase_setting {
+    my ($phase, $key, $default, $cfg) = @_;
     $cfg //= read_config();
-    my $val = $cfg->{wf_step_config}{$step}{$key};
+    my ($merged, undef, $problems) = phase_config($cfg);
+    # Exact paths only: a malformed block for another phase is not on this path,
+    # and the message then names only our own key and the caller's phase, never
+    # a key read from the file.
+    my %on_path = map { ($_ => 1, "$_.$phase" => 1) } @PHASE_CONFIG_KEYS;
+    for my $p (@$problems) {
+        my ($at) = @$p;
+        die "phase_setting: $at in cwf-project.json is not an object; cannot read $phase.$key\n"
+            if $on_path{$at};
+    }
+    my $val = $merged->{$phase}{$key};
     return defined $val ? $val : $default;
 }
 
@@ -269,7 +316,7 @@ sub current_version {
 }
 
 # Bump versioning.last_released to $version in cwf-project.json.
-# Honours wf_step_config.retrospective.bump_version (default: true).
+# Honours phase_config.retrospective.bump_version (default: true).
 # Idempotent: if last_released already equals $version, returns 'idempotent'.
 # Atomic write: temp file in same directory as target, then rename.
 # Returns: { status => 'bumped'|'skipped'|'idempotent', message => ... }.
@@ -279,7 +326,7 @@ sub bump_to {
     die "bump_to: version required\n" unless defined $version && length $version;
 
     my $cfg  = $opts{cfg} // read_config();
-    my $on   = wf_step_setting('retrospective', 'bump_version', 1, $cfg);
+    my $on   = phase_setting('retrospective', 'bump_version', 1, $cfg);
     return { status => 'skipped', message => "skipped: bump_version=false" }
         unless $on;
 
@@ -296,7 +343,7 @@ sub bump_to {
 }
 
 # Create an annotated git tag at $version on the current commit.
-# Honours wf_step_config.retrospective.tag_version (default: false).
+# Honours phase_config.retrospective.tag_version (default: false).
 # Refuses unless on the project's main branch (default 'main', overridable
 # via versioning.main_branch in cwf-project.json).
 # Refuses if tag already exists.
@@ -308,7 +355,7 @@ sub tag_at {
     my $message = $opts{message} // $version;
 
     my $cfg = $opts{cfg} // read_config();
-    my $on  = wf_step_setting('retrospective', 'tag_version', 0, $cfg);
+    my $on  = phase_setting('retrospective', 'tag_version', 0, $cfg);
     return { status => 'skipped', message => "skipped: tag_version=false" }
         unless $on;
 
@@ -360,10 +407,10 @@ CWF::Versioning - Versioning logic for CWF retrospective phase
 
     use CWF::Versioning qw(next_version current_version
                            bump_to tag_at
-                           read_config wf_step_setting);
+                           read_config phase_setting);
 
     my $cfg     = read_config();                       # hashref
-    my $bump_on = wf_step_setting('retrospective', 'bump_version', 1);
+    my $bump_on = phase_setting('retrospective', 'bump_version', 1);
     my $next    = next_version(task_num => 114);       # "v1.0.114"
     my $cur     = current_version();                   # "v1.0.113" or undef
 
@@ -372,7 +419,7 @@ CWF::Versioning - Versioning logic for CWF retrospective phase
 Reads version configuration from C<implementation-guide/cwf-project.json>,
 computes next version strings, and (in the bump_to / tag_at functions added
 in Step 3) performs file mutations and git tag creation under the control
-of C<wf_step_config.retrospective.{bump_version,tag_version}> flags.
+of C<phase_config.retrospective.{bump_version,tag_version}> flags.
 
 The pure semver utilities C<parse_semver> and C<version_cmp> live in
 C<CWF::Common> — this module focuses on version-with-config logic.

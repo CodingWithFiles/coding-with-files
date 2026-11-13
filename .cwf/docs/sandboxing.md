@@ -106,7 +106,7 @@ Claude Code config that drives them) — from being rewritten during a planning
 phase. Writes to a task's own files, `BACKLOG.md`, scratch files, and anything
 outside `.cwf/`/`.claude/` are never touched.
 
-The guard reuses `task-context-inference` to decide the current workflow step. A
+The guard reuses `task-context-inference` to decide the current phase. A
 crown-jewel `Edit`/`Write` is permitted **only** when inference positively
 resolves (correlated) to a recognised **exec** phase (`implementation-exec`);
 during planning phases — or whenever inference is ambiguous — it is blocked.
