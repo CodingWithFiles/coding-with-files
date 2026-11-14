@@ -104,9 +104,9 @@ installed CWF version:
 | `update [ref]` | Update to a ref (default: latest tag) |
 | `rollback <ref>` | Revert to a previous version |
 | `check-merges` | Report merge commits on this branch, and which came from old CWF subtree installs (read-only, advisory) |
-| `validate [--verbose]` | Validate config and workflow files; non-zero exit on violations. `--verbose` adds report lines and shows the warnings the phase baseline covers |
+| `validate [--verbose] [--verbose-baseline]` | Validate config and workflow files; non-zero exit on violations. `--verbose` adds report lines and shows the warnings the phase baseline covers; `--verbose-baseline` keeps the baseline applied and lists each covered item |
 | `approve-phase-set <task-path>` | **Owner only, in a terminal.** Approve a task's recorded phase set where it differs from history; commit `implementation-guide/phase-set-approvals.json` to apply it |
-| `update-phase-baseline` | **Owner only, in a terminal.** Make the phase baseline match `validate`'s current off-set and history warnings; commit `implementation-guide/phase-baseline.json` to apply it |
+| `update-phase-baseline` | **Owner only, in a terminal.** Make the phase baseline match `validate`'s current reported warnings (workflow, history and approvals, CONFIG and SECTION_REFS); refuses if any source ran only partly; commit `implementation-guide/phase-baseline.json` to apply it |
 | `fix-security [--dry-run]` | Restore expected permissions **only when the recorded sha256 still matches**; exits non-zero on tampering. Not a way to clear a warning |
 | `help` | Show usage |
 

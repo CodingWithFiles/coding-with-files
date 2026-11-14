@@ -52,7 +52,8 @@ use CWF::Common ();
 use CWF::IO qw(capture_cmd decode_text read_bytes);
 use CWF::MarkdownParser qw(fence_map);
 
-our @EXPORT_OK = qw(validate skipped_count unscanned_files);
+our @EXPORT_OK = qw(validate skipped_count unscanned_files unresolved_citations unscanned_detail
+                    scanned_files);
 
 # Two DISTINCT coverage gaps from the last validate() call, deliberately kept
 # apart. Both are reported by the caller rather than returned as violations -
@@ -66,10 +67,18 @@ our @EXPORT_OK = qw(validate skipped_count unscanned_files);
 #
 # One number for both would send an operator hunting for a citation in the
 # cases where the gap is a whole file, and would name no path to look at.
-my $SKIPPED = 0;
-my @UNSCANNED;
-sub skipped_count   { return $SKIPPED }
-sub unscanned_files { return @UNSCANNED }
+#
+# Each gap carries its item and why (Task 307), so the phase baseline can name
+# it: @UNRESOLVED is { file, target, why } with why 'outside' or 'absent';
+# @UNSCANNED is { file, why } with why 'outside', a read_bytes reason,
+# 'undecodable', 'unclosed-fence' or 'skill-link'. @SCANNED is every citing
+# file that was scanned.
+my (@UNRESOLVED, @UNSCANNED, @SCANNED);
+sub skipped_count        { return scalar @UNRESOLVED }
+sub unresolved_citations { return map { { %$_ } } @UNRESOLVED }
+sub unscanned_files      { return map { $_->{file} } @UNSCANNED }
+sub unscanned_detail     { return map { { %$_ } } @UNSCANNED }
+sub scanned_files        { return @SCANNED }
 
 # `path.md` § "Heading" - the backticked path and the quoted heading. Negated
 # classes throughout (never .*), so a line with many backticks cannot drive
@@ -90,13 +99,15 @@ sub validate {
 
     my %headings_for;      # realpath => arrayref of heading titles, or a message
     my @violations;
-    $SKIPPED = 0;
+    @UNRESOLVED = ();
     @UNSCANNED = ();
+    @SCANNED = ();
 
     my ($files, $links, $why) = _scoped_files($git_root);
     return _unavailable('(scan)', 'file enumeration', $why) if !$files;
 
-    my (%seen, @scanned);
+    my %seen;
+    my $unscanned = sub { push @UNSCANNED, { file => $_[0], why => $_[1] } };
     for my $rel (@$files) {
         # An adopter's skills are tracked symlinks, so a citing file may resolve
         # anywhere: it must stay inside the repository. The resolved path is the
@@ -107,26 +118,26 @@ sub validate {
         # the residual, and needs write access to the repository.
         my $real = Cwd::abs_path("$git_root/$rel");
         if (!defined $real || !CWF::Common::path_contained($real, $git_root)) {
-            push @UNSCANNED, $rel;
+            $unscanned->($rel, 'outside');
             next;
         }
         next if $seen{$real}++;   # one file, two tracked paths: report it once
 
-        my ($octets) = read_bytes($real);
+        my ($octets, $read_why) = read_bytes($real);
         # An in-scope document that cannot be read is coverage collapse on the
         # CITING side. Named, not just counted, so the report says what to look at.
-        if (!defined $octets) { push @UNSCANNED, $rel; next }
+        if (!defined $octets) { $unscanned->($rel, $read_why // 'unreadable'); next }
         # Decoded: the heading match folds case and the slugger is Unicode-aware.
         # Strict: a document that does not decode is not scanned, and is named,
         # rather than checked against substituted text (a validator verdict).
         my $src = eval { decode_text($octets, $rel) };
-        if (!defined $src) { push @UNSCANNED, $rel; next }
-        push @scanned, $rel;
+        if (!defined $src) { $unscanned->($rel, 'undecodable'); next }
+        push @SCANNED, $rel;
 
         my ($lines, $unclosed) = _blank_fenced_lines($src);
         # An unclosed fence blanks to end-of-file, so every citation after it
         # goes unchecked. Silent, and invisible to the target-side counter.
-        push @UNSCANNED, $rel if $unclosed;
+        $unscanned->($rel, 'unclosed-fence') if $unclosed;
 
         my $lineno = 0;
         for my $line (@$lines) {
@@ -135,8 +146,11 @@ sub validate {
 
             while ($line =~ /$SECTION_CITATION/g) {
                 my ($path, $heading) = ($+{path}, $+{heading});
-                my $target = _resolve($git_root, $rel, $path);
-                if (!defined $target) { $SKIPPED++; next }
+                my ($target, $why) = _resolve($git_root, $rel, $path);
+                if (!defined $target) {
+                    push @UNRESOLVED, { file => $rel, target => $path, why => $why };
+                    next;
+                }
 
                 my $h = _headings($git_root, $target, \%headings_for);
                 if (!ref $h) {   # scalar => hard-error message
@@ -157,8 +171,11 @@ sub validate {
 
             while ($line =~ /$ANCHOR_CITATION/g) {
                 my ($path, $anchor) = ($+{path}, $+{anchor});
-                my $target = _resolve($git_root, $rel, $path);
-                if (!defined $target) { $SKIPPED++; next }
+                my ($target, $why) = _resolve($git_root, $rel, $path);
+                if (!defined $target) {
+                    push @UNRESOLVED, { file => $rel, target => $path, why => $why };
+                    next;
+                }
 
                 my $h = _headings($git_root, $target, \%headings_for);
                 if (!ref $h) {
@@ -179,11 +196,15 @@ sub validate {
 
     # An adopter's skill link whose body was never scanned is a whole skill of
     # citations unchecked. Matched by name, not by resolving the link: under
-    # core.symlinks=false the link is a plain file and resolves nowhere.
+    # core.symlinks=false the link is a plain file and resolves nowhere. Its
+    # reason is 'outside' when it is a link that does not resolve inside the
+    # repository (dangling counts), so that case is never baselinable.
     for my $link (@$links) {
         my ($name) = $link =~ m{([^/]+)\z};
-        push @UNSCANNED, $link
-            unless List::Util::any { m{\A\.cwf-skills/\Q$name\E/SKILL\.md\z} } @scanned;
+        next if List::Util::any { m{\A\.cwf-skills/\Q$name\E/SKILL\.md\z} } @SCANNED;
+        my $abs = "$git_root/$link";
+        my $inside = !-l $abs || _link_contained($abs, $git_root);
+        $unscanned->($link, $inside ? 'skill-link' : 'outside');
     }
 
     return @violations;
@@ -268,19 +289,76 @@ sub _blank_fenced_lines {
 # house predicate CWF::Common::path_contained - it resolves both sides with
 # Cwd::abs_path, so it defeats `..` AND a symlinked directory component (which
 # a lexical File::Spec->canonpath would not), and it treats an unresolvable
-# path as NOT contained. Returns undef (caller counts a skip) rather than
-# opening anything outside the root.
+# path as NOT contained. Never opens anything outside the root.
+#
+# Returns ($real, undef) or (undef, $why): 'outside' when any candidate exists
+# but resolves outside the repository, else 'absent' (Task 307). A symlink
+# candidate is checked BEFORE the -f test, so a dangling link, or a link to a
+# directory, out of the repository is 'outside' too: only 'absent' may be
+# baselined. A MISSING candidate cannot be resolved by abs_path, so _escape
+# walks it instead: lexically for `..`, but distrusting any `..` after a
+# symlink, the one case where the lexical reading and the kernel's differ.
+# Dies in scalar context, where the pair would silently become its last
+# element.
 sub _resolve {
     my ($git_root, $citing_rel, $path) = @_;
+    die "_resolve: list context only\n" unless wantarray;
 
     my ($dir) = $citing_rel =~ m{\A(.*)/[^/]+\z};
-    for my $cand ("$git_root/$path", defined $dir ? "$git_root/$dir/$path" : ()) {
-        next unless -f $cand;
-        next unless CWF::Common::path_contained($cand, $git_root);
+    # A missing target is outside when any candidate reaches out through a
+    # link, or when every missing candidate climbs out of the repository with
+    # `..` (one reading of the citation stays inside, so it is just absent).
+    my ($outside, $missing, $all_lexical) = (0, 0, 1);
+    for my $rel ($path, defined $dir ? "$dir/$path" : ()) {
+        my $cand = "$git_root/$rel";
+        if (-l $cand && !_link_contained($cand, $git_root)) { $outside = 1; next }
+        if (!-f $cand) {
+            my $esc = _escape($git_root, $rel);
+            $missing++;
+            $outside = 1 if $esc eq 'link';
+            $all_lexical &&= $esc eq 'lexical';
+            next;
+        }
+        if (!CWF::Common::path_contained($cand, $git_root)) { $outside = 1; next }
         my $real = Cwd::abs_path($cand);   # memoisation key: never the cited string
-        return $real if defined $real;
+        return ($real, undef) if defined $real;
     }
-    return undef;
+    $outside = 1 if $missing && $all_lexical;
+    return (undef, $outside ? 'outside' : 'absent');
+}
+
+# A symlink is contained only when it resolves to an existing path inside the
+# repository: a dangling link is not, wherever it would point.
+sub _link_contained {
+    my ($link, $git_root) = @_;
+    return -e $link && CWF::Common::path_contained($link, $git_root);
+}
+
+# How a repo-relative path that does not resolve to a file would leave the
+# repository: 'link' when a component on it is a symlink that is not
+# contained (dangling counts), or when `..` follows any symlink component
+# (the kernel applies it to the link's target, which a lexical pop cannot
+# follow, so it is not trusted); 'lexical' when `..` climbs above the root;
+# '' when neither. Components are walked one by one, so `..` through a
+# missing directory is still counted lexically.
+sub _escape {
+    my ($git_root, $rel) = @_;
+    my (@at, $via_link);
+    for my $seg (split m{/}, $rel) {
+        next if $seg eq '' || $seg eq '.';
+        if ($seg eq '..') {
+            return 'link' if $via_link;
+            return 'lexical' unless @at;
+            pop @at;
+            next;
+        }
+        push @at, $seg;
+        my $p = join '/', $git_root, @at;
+        next unless -l $p;
+        return 'link' unless _link_contained($p, $git_root);
+        $via_link = 1;
+    }
+    return '';
 }
 
 # Heading titles of one target, memoised on its REALPATH (never on the cited

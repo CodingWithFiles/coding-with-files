@@ -566,6 +566,99 @@ subtest 'TC-1.9: this repository - scanned set is a superset, no new gaps' => su
 };
 
 #==============================================================================
+# Task 307: each gap carries its item and why
+#==============================================================================
+sub detail { [ sort { $a->{file} cmp $b->{file} } CWF::Validate::SectionRefs::unscanned_detail() ] }
+sub unres  { [ CWF::Validate::SectionRefs::unresolved_citations() ] }
+
+subtest 'TC-11: _resolve returns a pair and refuses scalar context' => sub {
+    my $root = git_fixture(files => \%TARGET);
+    my @ok = CWF::Validate::SectionRefs::_resolve($root, '.cwf/x.md', '.cwf/docs/t.md');
+    is(scalar @ok, 2, 'a pair');
+    ok(defined $ok[0] && !defined $ok[1], 'found: (real, undef)');
+    is_deeply([ CWF::Validate::SectionRefs::_resolve($root, '.cwf/x.md', 'nope.md') ], [ undef, 'absent' ],
+              'missing: (undef, absent)');
+    my $s = eval { my $x = CWF::Validate::SectionRefs::_resolve($root, '.cwf/x.md', 'nope.md'); 1 };
+    ok(!$s, 'scalar context dies');
+    like($@, qr/list context only/, 'saying so');
+};
+
+subtest 'unresolved citations: why is absent or outside; the count is unchanged' => sub {
+    my $out = tempdir(CLEANUP => 1);
+    _write("$out/real.md", "# R\n\n## Real\n");
+    my $root = git_fixture(
+        files => { %TARGET, '.cwf/docs/cite.md' =>
+            "`.cwf/docs/none.md` \x{a7} \"A\"\n`.cwf/docs/lnk.md` \x{a7} \"Real\"\n"
+          . "`.cwf/docs/dang.md` \x{a7} \"A\"\n`.cwf/docs/dir.md` \x{a7} \"A\"\n" },
+        symlinks => { '.cwf/docs/lnk.md' => "$out/real.md", '.cwf/docs/dang.md' => "$out/gone.md",
+                      '.cwf/docs/dir.md' => $out });
+    validate($root);
+    is(skipped_count(), 4, 'every unresolved citation is counted');
+    is_deeply(unres(), [
+        { file => '.cwf/docs/cite.md', target => '.cwf/docs/none.md', why => 'absent' },
+        { file => '.cwf/docs/cite.md', target => '.cwf/docs/lnk.md',  why => 'outside' },
+        { file => '.cwf/docs/cite.md', target => '.cwf/docs/dang.md', why => 'outside' },
+        { file => '.cwf/docs/cite.md', target => '.cwf/docs/dir.md',  why => 'outside' } ],
+        'a link out of the repository, dangling or to a directory, is outside; a missing file is absent');
+
+    # A missing target that would lie outside: a lexical ../ escape, or a
+    # missing leaf under a directory symlink that leaves the repository.
+    my $esc = git_fixture(
+        files => { %TARGET, '.cwf/docs/cite.md' =>
+            "`../../../../../nowhere-307.md` \x{a7} \"A\"\n`.cwf/docs/outdir/missing.md` \x{a7} \"A\"\n" },
+        symlinks => { '.cwf/docs/outdir' => $out });
+    validate($esc);
+    is_deeply([ map { $_->{why} } @{ unres() } ], [ 'outside', 'outside' ],
+              'a ../ escape and a missing leaf under an outward directory link are outside');
+
+    # `..` past a missing directory, a dangling directory link, and a nested
+    # doc's ../ citation of a missing in-repository file.
+    my $more = git_fixture(
+        files => { %TARGET, '.cwf/docs/skills/cite.md' =>
+            "`nodir/../../../../../../x.md` \x{a7} \"A\"\n`.cwf/docs/danglink/x.md` \x{a7} \"A\"\n"
+          . "`../conventions/missing.md` \x{a7} \"A\"\n" },
+        symlinks => { '.cwf/docs/danglink' => "$out/no-such-dir" });
+    validate($more);
+    is_deeply([ map { $_->{why} } @{ unres() } ], [ 'outside', 'outside', 'absent' ],
+              '.. through a missing dir and a dangling dir link are outside; an in-repo ../ miss is absent');
+
+    # `..` after an in-repository link to a shallower directory: lexically
+    # `.cwf/x.md`, but the kernel climbs from the link's target, out of the repository.
+    my $up = git_fixture(
+        files => { %TARGET, '.cwf/docs/cite.md' =>
+            "`.cwf/docs/up/../../x.md` \x{a7} \"A\"\n`.cwf/docs/up/../x.md` \x{a7} \"A\"\n" },
+        symlinks => { '.cwf/docs/up' => '..' });
+    validate($up);
+    # The second resolves inside the repository: distrust, not resolution, decides.
+    is_deeply([ map { $_->{why} } @{ unres() } ], [ 'outside', 'outside' ],
+              '.. after an in-repository directory link is not trusted: outside, even when it stays inside');
+};
+
+subtest 'unscanned detail: each reason recorded' => sub {
+    my $out = tempdir(CLEANUP => 1);
+    _write("$out/e.md", "# e\n");
+    my $root = git_fixture(
+        files => { %TARGET, '.cwf/fence.md' => "```\nopen\n", '.cwf/bad.md' => '',
+                   '.cwf/ok.md' => "# ok\n" },
+        symlinks => { '.cwf/out.md' => "$out/e.md",
+                      '.claude/skills/cwf-in'  => '../../.cwf-skills/cwf-in',
+                      '.claude/skills/cwf-out' => $out,
+                      '.claude/skills/cwf-dng' => "$out/gone" });
+    make_path("$root/.cwf-skills/cwf-in");
+    CWFTest::Fixtures::write_file_bytes("$root/.cwf/bad.md", "\xff\xfe");
+    validate($root);
+    is_deeply(detail(), [
+        { file => '.claude/skills/cwf-dng', why => 'outside' },
+        { file => '.claude/skills/cwf-in',  why => 'skill-link' },
+        { file => '.claude/skills/cwf-out', why => 'outside' },
+        { file => '.cwf/bad.md',   why => 'undecodable' },
+        { file => '.cwf/fence.md', why => 'unclosed-fence' },
+        { file => '.cwf/out.md',   why => 'outside' } ], 'reasons');
+    is_deeply(unscanned(), [ sort map { $_->{file} } @{ detail() } ], 'unscanned_files maps to files');
+    ok((grep { $_ eq '.cwf/ok.md' } CWF::Validate::SectionRefs::scanned_files()), 'scanned_files lists a scanned file');
+};
+
+#==============================================================================
 # Recorded gaps - deliberately uncovered, asserted so they are not mistaken
 # for accidental passes
 #==============================================================================

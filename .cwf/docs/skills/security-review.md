@@ -289,6 +289,13 @@ a reviewable diff" and "adding a glob turns this phase's review off"; the second
 closes self-exclusion, since the whole first bound on this feature's evasion risk
 is that the config is committed and therefore reviewable.
 
+The two owner-only stores join the floor by **file name**: `phase-baseline.json`
+and `phase-set-approvals.json`, anywhere in the match set (the names are read
+from `CWF::PhaseBaseline` and `CWF::PhaseSetHistory`). A phase baseline can hide
+an applied approval, so an approval added and baselined in one commit must reach
+the reviewer as a diff. A name test holds under any base path at either end of
+the window; a same-named file elsewhere only keeps more in the review.
+
 **Re-including a protected path does not work**, and this was verified rather
 than assumed: git's exclude magic beats a positive pathspec, so
 `-- ':(top,glob,exclude)**' 'wf.md'` yields nothing. The floor is enforced

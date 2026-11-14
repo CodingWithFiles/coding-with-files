@@ -1,0 +1,12 @@
+task 307 phase b
+start 3ff6416303769733da97dddd82c8be1fa39f3fe7
+end c7dc4f78817b53be60066f8a531ccbaea59fa0c2
+lens best-practice findings 7 body 4727 6711a69ccbaa
+lens improvements findings 4 body 4595 bbf3069e5efa
+lens misalignment findings 2 body 3391 2aa7e6a4a4b2
+lens robustness findings 6 security 1,5 body 4656 63be4d539d9b
+lens security findings 4 security 1,2,3,4 body 4347 c77748ea8dc4
+limit 3
+ignored cc3d768c64ef
+head 2d84813325ce834a452c80455432de87e86b6673
+digest a3a565872c53

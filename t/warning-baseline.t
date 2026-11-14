@@ -16,7 +16,10 @@ CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::WarningBaseline', qw(key parse compute apply diff));
 
-my %K = ('off-set' => 'item', 'no-templates' => 'none');
+my %K = ('off-set'      => { subject => 'task', item => 'item' },
+         'no-templates' => { subject => 'task', item => 'none' },
+         'unscanned-x'  => { subject => 'file', item => 'none' },
+         'cfg'          => { subject => 'file', item => 'item' });
 
 sub p { my @r = parse($_[0], $_[1] // \%K); return \@r }
 
@@ -57,8 +60,27 @@ subtest 'TC-16: parse fails closed, with a fixed reason' => sub {
     is($why, 'undeclared kind', 'a kind the caller did not declare is refused');
 };
 
+subtest 'file subjects: the declared key only' => sub {
+    is_deeply(p('{"baseline":[{"kind":"unscanned-x","file":"a/b.md"},{"kind":"cfg","file":"c.json","item":"k"}]}'),
+              [[ { kind => 'unscanned-x', file => 'a/b.md' }, { kind => 'cfg', file => 'c.json', item => 'k' } ]],
+              'a file kind parses with "file"');
+    for my $c ([ '{"baseline":[{"kind":"unscanned-x","task":"a/b.md"}]}', 'unknown key', 'task on a file kind' ],
+               [ '{"baseline":[{"kind":"no-templates","file":"2-b-y"}]}',  'unknown key', 'file on a task kind' ],
+               [ '{"baseline":[{"kind":"unscanned-x"}]}',                 'bad file',    'no subject' ],
+               [ '{"baseline":[{"kind":"unscanned-x","file":"a","task":"a"}]}', 'unknown key', 'both subjects' ]) {
+        is(p($c->[0])->[1], $c->[1], "refused: $c->[2]");
+    }
+    isnt(key({ kind => 'k', task => 'x' }), key({ kind => 'k', file => 'x' }),
+         'a task and a file of the same text have different keys');
+    is_deeply(compute([ { kind => 'unscanned-x', file => 'z.md' }, { kind => 'no-templates', task => 'm' },
+                        { kind => 'unscanned-x', file => 'a.md' }, { kind => 'unscanned-x', task => 'b.md' } ], \%K),
+              [ { kind => 'unscanned-x', file => 'a.md' }, { kind => 'no-templates', task => 'm' },
+                { kind => 'unscanned-x', file => 'z.md' } ],
+              'compute sorts by subject and drops a record keyed on the wrong subject');
+};
+
 subtest 'key, compute, apply: exact match; an undef task is never covered' => sub {
-    is(key({ kind => 'a', task => 't' }), "a\0t\0", 'key without an item');
+    is(key({ kind => 'a', task => 't' }), "a\0t\0\0", 'key without an item');
     isnt(key({ kind => 'off-set', task => 't', item => 'x' }),
          key({ kind => 'off-set', task => 't', item => 'y' }), 'the item is part of the key');
 
@@ -102,7 +124,7 @@ subtest 'diff' => sub {
 };
 
 subtest 'TC-13: a kind validate does not use goes through the whole cycle' => sub {
-    my %k = ('example-kind' => 'item');
+    my %k = ('example-kind' => { subject => 'task', item => 'item' });
     my @rec = ({ kind => 'example-kind', task => '7-x', item => 'thing' });
     my $new = compute(\@rec, \%k);
     my $json = JSON::PP->new->canonical->encode({ baseline => $new });

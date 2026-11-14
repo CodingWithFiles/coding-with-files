@@ -162,6 +162,8 @@ use CWF::TaskState qw(anchor_get latest_end phase_round_records round_shape roun
                       shared_rounds records_windows latest_run migrated_run_keys);
 use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
 use CWF::TaskLayout ();
+use CWF::PhaseBaseline ();
+use CWF::PhaseSetHistory ();
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use File::Basename qw(basename);
 use CWF::ArtefactHelpers qw(begin_review_run);
@@ -707,6 +709,15 @@ my @cap_only_rules = declared_rules('cap', 'declared-cap');
 my %protected = map { $_ => 1 } grep { defined }
     ($phase_file, defined $top ? 'implementation-guide/cwf-project.json' : undef);
 
+# And the two owner-only stores (Task 307, D9), by NAME: a phase baseline can
+# hide an approval, so an approval added and baselined in one commit must reach
+# the reviewer as a diff, not only as a count. The baseline store sits at the
+# fixed implementation-guide/, the approvals store under the task base path, so
+# a name test covers both under any base-path at either end of the window, with
+# no config read. The names come from their definitions, so a rename cannot
+# empty the floor; a same-named file elsewhere only keeps more in the review.
+my %protected_name = map { $_ => 1 } (CWF::PhaseBaseline::store_file(), CWF::PhaseSetHistory::approvals_file());
+
 my @kept;
 for my $r (@rules) {
     my ($matched, $ok) = rule_matches($anchor, $r);
@@ -718,7 +729,7 @@ for my $r (@rules) {
         push @kept, $r;
         next;
     }
-    if (my ($hit) = grep { $protected{$_} } @$matched) {
+    if (my ($hit) = grep { $protected{$_} || $protected_name{ basename($_) } } @$matched) {
         $r->{dropped} = 'floor';
         push @kept, $r;
         next;

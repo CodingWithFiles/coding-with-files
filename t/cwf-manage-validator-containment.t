@@ -170,12 +170,15 @@ subtest 'TC-B7: a contained Security failure is part of the exit-65 report' => s
     ok(internal_error_row($out, 'SECURITY'), 'the SECURITY internal-error row is printed') or diag $out;
 };
 
-subtest 'TC-B8: a failed Workflow validator leaves the baseline unapplied' => sub {
+# Task 307 D5 replaced "Workflow failed, so no baseline" with per-source loss:
+# the Workflow source is dropped (no record, no stale entry), the rest apply.
+subtest 'TC-B8: a failed Workflow validator costs only its own baseline kinds' => sub {
     my $repo = fixture();
     break_sub($repo, 'Workflow', 'validate', q{die "boom\n"});
     my ($exit, $out) = validate($repo);
     ok(internal_error_row($out, 'WORKFLOW'), 'a WORKFLOW internal-error row is reported') or diag $out;
-    like($out, qr/phase baseline not applied/, 'the baseline says it was not applied');
+    unlike($out, qr/phase baseline not applied/, 'the baseline is not reported as failed');
+    unlike($out, qr/is stale/, 'and no entry is called stale');
 };
 
 subtest 'TC-B9: the drift note needs only the hash check, not the install-manifest check' => sub {

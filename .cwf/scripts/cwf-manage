@@ -849,10 +849,11 @@ sub _run_validator {
 sub cmd_validate {
     my ($git_root) = @_;
 
-    # --verbose adds lines, never a violation: the exit status is the same
-    # either way. Parsed as fix-security parses --dry-run.
+    # --verbose and --verbose-baseline add lines, never a violation: the exit
+    # status is the same either way. Parsed as fix-security parses --dry-run.
     my $verbose = grep { $_ eq '--verbose' } @ARGV;
-    my @rest = grep { $_ ne '--verbose' } @ARGV;
+    my $verbose_baseline = grep { $_ eq '--verbose-baseline' } @ARGV;
+    my @rest = grep { $_ ne '--verbose' && $_ ne '--verbose-baseline' } @ARGV;
     die_msg("validate: unknown argument '$rest[0]'") if @rest;
 
     # Security runs FIRST and into its own variable, because the next decision
@@ -861,7 +862,6 @@ sub cmd_validate {
     # every element is evaluated, so appending it naively would report a
     # tampered reader and then run it anyway - the integrity gate executing the
     # artefact it is gating.
-    my $reader = '.cwf/scripts/command-helpers/cwf-markdown-reader';
     my @security = _run_validator(Security => sub { CWF::Validate::Security::validate($git_root) });
     # The under-permissive note reads only what this first call collects, so it
     # needs only this call to have completed — not the fail-sticky pair.
@@ -869,6 +869,36 @@ sub cmd_validate {
     push @security, _run_validator(Security => sub {
         CWF::Validate::Security::validate_install_manifest($git_root);
     });
+    my $gate = _reader_gate($git_root, \@security, $validator_ok{Security});
+
+    # A BROKEN TASK TREE (Task 289.2, S3). Everything after the integrity check
+    # runs trapped, so a breach met anywhere in it still prints the @security
+    # report above, then the banner, and exits 65: the integrity report must not
+    # depend on the task tree, and no task-tree validator's output is printed
+    # over a tree it cannot describe.
+    my $ok = eval {
+        local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+        _validate_tree($git_root, $verbose, \@security, $gate, $hash_check_ok, $verbose_baseline);
+        1;
+    };
+    my $err = $@;
+    return if $ok;
+    die $err unless CWF::TaskPath::is_broken_tree($err);
+    _print_violations(@security);
+    STDOUT->flush;      # the report reads first even where the two streams merge
+    print STDERR "$err";
+    exit 65;
+}
+
+my $READER = '.cwf/scripts/command-helpers/cwf-markdown-reader';
+
+# _reader_gate($git_root, \@security, $security_ok) -> { verified, flagged, why }
+# Whether SectionRefs may run the reader, from Security's own results: validate
+# passes the ones it printed, the update command the ones it just collected.
+# why is undef when verified.
+sub _reader_gate {
+    my ($git_root, $security, $security_ok) = @_;
+    my $reader = $READER;
     # AFFIRMATIVE pass, not absence of badness. "No violation names the reader"
     # is true in every case where Security could not check it at all: a missing,
     # unreadable or unparseable script-hashes.json returns a single violation
@@ -886,28 +916,13 @@ sub cmd_validate {
     # its failure must close the gate too (Task 295). The lookup runs only after
     # Security loaded, so the module it requires cannot fail to load there.
     my $reader_abs = "$git_root/$reader";
-    my $reader_recorded = $validator_ok{Security} && _manifest_records($git_root, $reader);
-    my $reader_flagged  = grep { ($_->{file} // '') eq $reader_abs } @security;
-    my $reader_verified = $reader_recorded && !$reader_flagged;
-
-    # A BROKEN TASK TREE (Task 289.2, S3). Everything after the integrity check
-    # runs trapped, so a breach met anywhere in it still prints the @security
-    # report above, then the banner, and exits 65: the integrity report must not
-    # depend on the task tree, and no task-tree validator's output is printed
-    # over a tree it cannot describe.
-    my $ok = eval {
-        local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
-        _validate_tree($git_root, $verbose, \@security, $reader, $reader_verified, $reader_flagged,
-                       $hash_check_ok);
-        1;
-    };
-    my $err = $@;
-    return if $ok;
-    die $err unless CWF::TaskPath::is_broken_tree($err);
-    _print_violations(@security);
-    STDOUT->flush;      # the report reads first even where the two streams merge
-    print STDERR "$err";
-    exit 65;
+    my $recorded = $security_ok && _manifest_records($git_root, $reader);
+    my $flagged  = grep { ($_->{file} // '') eq $reader_abs } @$security;
+    my $why = $flagged      ? "'$reader' failed its integrity check"
+            : !$security_ok ? "the Security validator failed, so '$reader' could not be verified"
+            : !$recorded    ? "'$reader' has no verified entry in the hash manifest"
+            :                 undef;
+    return { verified => defined $why ? 0 : 1, flagged => $flagged ? 1 : 0, why => $why };
 }
 
 # Print violations as validate always has.
@@ -924,9 +939,10 @@ sub _print_violations {
 
 # cmd_validate's body after the integrity check; runs under the broken-tree trap.
 sub _validate_tree {
-    my ($git_root, $verbose, $security, $reader, $reader_verified, $reader_flagged,
-        $hash_check_ok) = @_;
+    my ($git_root, $verbose, $security, $gate, $hash_check_ok, $verbose_baseline) = @_;
     my @security = @$security;
+    my $reader = $READER;
+    my $reader_verified = $gate->{verified};
 
     # Consistency skips an unreadable directory, the root included, and reports
     # nothing for it; Workflow, run beside it here, is the one reporter of each
@@ -974,48 +990,88 @@ sub _validate_tree {
         $internal_error->($@);
     }
 
-    # THE PHASE BASELINE (Task 287): the owner's committed acknowledgement of
-    # known off-set and history warnings. ONE eval, after the history one, holds
-    # everything the baseline does here: report(), every coverage decision, and
-    # its own report lines. Nothing is filtered until all three have succeeded,
-    # so a fault anywhere leaves every warning printing as it did before the
-    # baseline existed, with the "not applied" line saying so. It never touches
-    # a violation or the exit status. cwf-manage calls no baseline function but
-    # report(): the decisions are its covered_list, which --verbose never applies.
-    my (%covered, @pb_lines);
-    # The baseline reads Workflow's off-set rows and scan, so it does not run on
-    # the state of a Workflow validator that failed part-way (Task 295).
-    my $baseline_err;
-    if (!$validator_ok{Workflow}) {
-        $baseline_err = 'the Workflow validator did not run';
-    }
-    elsif (!eval {
+    # Hoisted out of @all_violations, and back into it at the same positions:
+    # the phase baseline below reads every baselinable source (Task 307, D5).
+    my @config = _run_validator(Config => sub { CWF::Validate::Config::validate($git_root) });
+    my @section_refs = $reader_verified
+        ? _run_validator(SectionRefs => sub { CWF::Validate::SectionRefs::validate($git_root) })
+        : ();
+
+    # THE PHASE BASELINE (Task 287, Task 307): the owner's committed
+    # acknowledgement of known reported warnings. ONE eval holds report() and
+    # the baseline's own lines; nothing is filtered unless both succeed, so a
+    # fault leaves every warning printing as it did before the baseline
+    # existed, with the "not applied" line saying so. It never touches a
+    # violation or the exit status. --verbose applies nothing.
+    #
+    # Each source is passed only when its validator ran to completion; a
+    # missing one costs only its own kinds (NFR5).
+    # $pb_fault: report() failed, so nothing is applied. $pb_partial: a lookup
+    # failed part-way, so lookups stop there and the baseline is only partly
+    # applied. Each line says which, so neither claim is ever false.
+    my (%covered, @pb_lines, $pb_fault, $pb_partial);
+    # Every baseline trap reports through this, so a broken tree is passed on
+    # in one place, never swallowed.
+    my $pb_rethrow_or_warn = sub {
+        my ($err) = @_;
+        CWF::TaskPath::rethrow_if_broken($err);
+        print STDERR '[CWF] validate: phase baseline failed: ', CWF::TaskPath::error_line($err), "\n";
+    };
+    unless (eval {
         require CWF::PhaseBaseline;
-        my $pb = CWF::PhaseBaseline::report($git_root, base_rel => 'implementation-guide',
-            off_set => [ CWF::Validate::Workflow::off_set_files() ],
-            scan    => CWF::Validate::Workflow::off_set_scan(),
-            history => $h);
+        require CWF::WarningBaseline;
+        my $src = CWF::PhaseBaseline::sources(
+            workflow_ok => $validator_ok{Workflow}, history => $h,
+            config_ok => $validator_ok{Config}, config_violations => \@config,
+            section_refs_ok => $reader_verified && $validator_ok{SectionRefs},
+            section_refs_violations => \@section_refs);
+        my $pb = CWF::PhaseBaseline::report($git_root, base_rel => 'implementation-guide', sources => $src);
         my %c = $verbose ? ()
-              : map { _cov_key($_->{kind}, $_->{task}, $_->{item}) => 1 } @{ $pb->{covered_list} };
-        my @lines = _phase_baseline_lines($pb, $verbose);
+              : map { CWF::WarningBaseline::key($_) => 1 } @{ $pb->{covered_list} };
+        my @lines = _phase_baseline_lines($pb, $verbose, $verbose_baseline);
         %covered  = %c;
         @pb_lines = @lines;
         1;
     }) {
-        $baseline_err = $@ // '';
-        CWF::TaskPath::rethrow_if_broken($baseline_err);
-    }
-    if (defined $baseline_err) {
-        my $first = CWF::TaskPath::error_line($baseline_err);
+        my $err = $@ // '';
+        $pb_rethrow_or_warn->($err);
         %covered  = ();
-        @pb_lines = ('validate: WORKFLOW - phase baseline not applied (internal-error); every warning is shown');
-        print STDERR "[CWF] validate: phase baseline failed: $first\n";
+        @pb_lines = ();
+        $pb_fault = 1;
     }
-    # A row with no task is never covered: _cov_key maps undef to '', and this
-    # must not rely on no decision ever carrying an empty task.
+    # THE TRAPPED LOOKUP (D6): takes the validator's own row, builds its record
+    # and key through CWF::PhaseBaseline::record_for — the builder report()
+    # used — and looks it up. A fault returns 0 (uncovered, so the item prints),
+    # and every later lookup returns 0 too; lookups made before it stand, so
+    # the line says "applied only in part", never "not applied".
     my $is_covered = sub {
-        my ($kind, $task, $item) = @_;
-        return defined $task && $covered{ _cov_key($kind, $task, $item) } ? 1 : 0;
+        my ($kind, $row) = @_;
+        return 0 unless %covered && !$pb_partial;
+        my $hit = eval {
+            my $r = CWF::PhaseBaseline::record_for($kind, $row);
+            # A record with no subject is never covered, whatever built it.
+            my $s = $r && CWF::WarningBaseline::subject($r);
+            defined $s && length $s && $covered{ CWF::WarningBaseline::key($r) } ? 1 : 0;
+        };
+        return $hit if defined $hit;
+        $pb_rethrow_or_warn->($@);
+        $pb_partial = 1;
+        return 0;
+    };
+    # The count-only lines' names (FR3), trapped the same way: on a fault the
+    # line prints without them, and coverage is unchanged, so no "applied" line
+    # is needed — only the stderr reason. An item is a task-path, or [ file, target ].
+    my $names = sub {
+        my ($items) = @_;
+        my $s = eval {
+            my $c = sub { CWF::TaskLayout::clamp_task_path($_[0]) // '(withheld)' };
+            my @shown = map { ref $_ ? $c->($_->[0]) . ' (' . $c->($_->[1]) . ')' : $c->($_) } @$items;
+            my $more = @shown > 10 ? @shown - 10 : 0;
+            ': ' . join(', ', @shown[0 .. ($more ? 9 : $#shown)]) . ($more ? ", and $more more" : '');
+        };
+        return $s if defined $s;
+        $pb_rethrow_or_warn->($@);
+        return '';
     };
 
     # The history report lines, trapped as the check is: a die here is still
@@ -1028,7 +1084,7 @@ sub _validate_tree {
     }
 
     my @all_violations = (
-        _run_validator(Config => sub { CWF::Validate::Config::validate($git_root) }),
+        @config,
         @workflow,
         @consistency,
         @phase_set,
@@ -1036,9 +1092,7 @@ sub _validate_tree {
         _run_validator(PerlConventions => sub { CWF::Validate::PerlConventions::validate($git_root) }),
         _run_validator(Templates    => sub { CWF::Validate::Templates::validate($git_root) }),
         _run_validator(TemplateRefs => sub { CWF::Validate::TemplateRefs::validate($git_root) }),
-        $reader_verified
-            ? _run_validator(SectionRefs => sub { CWF::Validate::SectionRefs::validate($git_root) })
-            : (),
+        @section_refs,
         _run_validator(Agents => sub { CWF::Validate::Agents::validate($git_root) }),
         _run_validator(Hooks  => sub { CWF::Validate::Hooks::validate($git_root) }),
     );
@@ -1049,9 +1103,7 @@ sub _validate_tree {
     # green over a security check that did not run. So the skip is also pushed
     # as a violation, which carries it into the exit code.
     if (!$reader_verified) {
-        my $why = $reader_flagged             ? "'$reader' failed its integrity check"
-                : !$validator_ok{Security}    ? "the Security validator failed, so '$reader' could not be verified"
-                :                               "'$reader' has no verified entry in the hash manifest";
+        my $why = $gate->{why};
         log_msg("validate: SECTION_REFS SKIPPED - $why, so it was not run. Section citations are UNCHECKED.");
         push @all_violations, {
             category => 'SECTION_REFS',
@@ -1068,10 +1120,18 @@ sub _validate_tree {
         # Two distinct coverage gaps, reported separately. Collapsing them into
         # one number sent an operator looking for a citation in the cases where
         # the gap was a file that could not be scanned at all.
-        if (my $n = CWF::Validate::SectionRefs::skipped_count()) {
-            log_msg("validate: SECTION_REFS - $n citation(s) name a target that does not resolve in this repository; their headings were not checked.");
+        # A baselined citation or file is dropped (Task 307). Only an `absent`
+        # target and a declared unscanned reason can be covered.
+        my @cites = CWF::Validate::SectionRefs::unresolved_citations();
+        my @open = grep { !$is_covered->('unresolved-citation', $_) } @cites;
+        if (my $n = @open) {
+            log_msg("validate: SECTION_REFS - $n citation(s) name a target that does not resolve in this repository; their headings were not checked."
+                  . (@open < @cites ? $names->([ map { [ $_->{file}, $_->{target} ] } @open ]) : ''));
         }
-        if (my @gaps = CWF::Validate::SectionRefs::unscanned_files()) {
+        my @gaps = map { $_->{file} }
+                   grep { !$is_covered->('unscanned', $_) }
+                   CWF::Validate::SectionRefs::unscanned_detail();
+        if (@gaps) {
             log_msg(sprintf 'validate: SECTION_REFS - %d file(s) were not fully scanned (unreadable, outside the repository or not a regular file, an unclosed fence blanking to EOF, or a skill link with no scanned body): %s',
                 scalar @gaps, join(', ', @gaps));
         }
@@ -1119,7 +1179,7 @@ sub _validate_tree {
     # count remains. A row whose directory was withheld has no path and is never
     # filtered.
     for my $r ($validator_ok{Workflow} ? CWF::Validate::Workflow::off_set_files() : ()) {
-        my @names = grep { !(defined $r->{path} && $is_covered->('off-set', $r->{path}, $_)) }
+        my @names = grep { !(defined $r->{path} && $is_covered->('off-set', { task => $r->{path}, item => $_ })) }
                     @{ $r->{names} };
         next unless @names || $r->{hidden};
         my $detail = join ', ', @names;
@@ -1134,40 +1194,52 @@ sub _validate_tree {
     # (Task 286): reported, never blocking, for the same reason. Counts what the
     # migration would record, top-level only. The wording is the owner's (Task
     # 285 FR15) and is kept verbatim; the migration backfills both halves.
-    if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::unrecorded_count() : 0) {
+    #
+    # Each count is of its uncovered tasks; when any is covered, the line also
+    # names them (FR3), so a delta can be traced.
+    my $uncovered = sub {
+        my ($kind, @tasks) = @_;
+        my @open = grep { !$is_covered->($kind, { task => $_ }) } @tasks;
+        return (scalar @open, @open < @tasks ? $names->(\@open) : '');
+    };
+    my $wf = $validator_ok{Workflow};
+    {
+        my ($n, $named) = $uncovered->('unrecorded', $wf ? CWF::Validate::Workflow::unrecorded_tasks() : ());
         log_msg("validate: WORKFLOW - $n task(s) have no recorded phase set "
               . "(reported, not a violation); run .cwf/scripts/migrations/record-phase-sets "
-              . "if you wish to backfill each task's recorded phase set");
+              . "if you wish to backfill each task's recorded phase set$named") if $n;
     }
     # Unmigrated trees (Task 302.6, D10): reported, never blocking, and only once
     # the pool is newer than the tree.
-    if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::unmigrated_count() : 0) {
+    {
+        my ($n, $named) = $uncovered->('unmigrated', $wf ? CWF::Validate::Workflow::unmigrated_tasks() : ());
         log_msg("validate: WORKFLOW - $n task tree(s) use the deprecated v2.1 format "
               . "(reported, not a violation); run .cwf/scripts/migrations/migrate-v2.1-to-v2.2 "
-              . "(INSTALL.md, Update) to migrate them");
+              . "(INSTALL.md, Update) to migrate them$named") if $n;
     }
-    if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::malformed_type_headers() : 0) {
+    {
+        my ($n, $named) = $uncovered->('malformed-header',
+                                       $wf ? CWF::Validate::Workflow::malformed_type_header_tasks() : ());
         log_msg("validate: WORKFLOW - $n task(s) with an unusable type header "
               . "(reported, not a violation; the directory's type is used): the plan "
               . "file's **Task**: line is malformed, names another task number, or an "
-              . "unsupported type");
+              . "unsupported type$named") if $n;
     }
 
     # The phase-set history lines (Task 286), after the Task-285 lines.
     log_msg($_) for @phase_set_lines;
 
-    # The phase baseline lines (Task 287), after the history lines.
-    log_msg($_) for @pb_lines;
-
     # Retired config keys: reported, never blocking (Task 282), for the same
     # reason. The key path and file only — never the configured value.
     for my $r ($validator_ok{Config} ? CWF::Validate::Config::obsolete_keys() : ()) {
+        next if $is_covered->('config-retired', $r);
         log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which CwF no longer "
               . "reads (reported, not a violation); $r->{fix}");
     }
     # Renamed config keys still read (Task 306): validate is the one place that
     # says so; no helper warns.
     for my $r ($validator_ok{Config} ? CWF::Validate::Config::deprecated_keys() : ()) {
+        next if $is_covered->('config-renamed', $r);
         log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which is renamed "
               . "'$r->{by}' and is read until the next minor release (reported, not a "
               . "violation); "
@@ -1203,6 +1275,16 @@ sub _validate_tree {
               . 'permissions (reported, not a violation): %s',
             scalar @drift, $detail);
     }
+
+    # The phase baseline's own lines, last among the report lines (FR4): the
+    # summary sums every kind filtered above. A lookup fault anywhere above
+    # adds the "not applied" line.
+    log_msg($_) for @pb_lines;
+    log_msg('validate: BASELINE - phase baseline not applied (internal-error); every warning is shown')
+        if $pb_fault;
+    log_msg('validate: BASELINE - phase baseline applied only in part (internal-error); '
+          . 'a baselined warning may be shown or hidden')
+        if $pb_partial;
 
     if (!@all_violations) {
         log_msg("validate: OK");
@@ -1243,12 +1325,16 @@ sub _phase_set_lines {
     for my $tok (@PS_UNVERIFIABLE_REPORTED) {
         my @n = map { $num->($_->{num}) } grep { ($_->{token} // '') eq $tok
                                                  && ($_->{class} // '') eq 'unverifiable'
-                                                 && !$is_covered->($tok, $_->{task}) } @tasks;
+                                                 && !$is_covered->($tok, { task => $_->{task} }) } @tasks;
         push @$lines, sprintf '%s%d task(s) cannot be checked against history (%s): %s',
                               $pfx, scalar @n, $tok, join(', ', @n) if @n;
     }
 
-    my @approved = grep { ($_->{class} // '') eq 'approved' } @tasks;
+    # An applied approval is listed on every run unless the owner baselined it
+    # (Task 307, OD1); the item is the approved set and type, so a re-approval
+    # prints again. The row is built inside the trapped lookup.
+    my @approved = grep { ($_->{class} // '') eq 'approved'
+                          && !$is_covered->('approved', $_) } @tasks;
     push @$lines, sprintf '%s%d task(s) differ from history by owner approval: %s',
                           $pfx, scalar @approved, join(', ', map { $num->($_->{num}) } @approved)
         if @approved;
@@ -1286,35 +1372,31 @@ sub _phase_set_lines {
     return;
 }
 
-# The phase baseline's own lines (Task 287, c- D5, D6), from
+# The phase baseline's own lines (Task 287, c- D5, D6; Task 307 D6), from
 # CWF::PhaseBaseline::report's data. Every value printed is a count, a fixed
-# token, or a live record's clamped task-path and name; a stale entry is named
-# only by the clamped task-path it resolved to, and its item never. The plain
-# count line is the trace every waiver leaves on every run. Called inside
+# token, or a live record's clamped subject and item; a stale entry is named
+# only by the clamped subject it resolved to, and its item never. The summary
+# line is the trace every waiver leaves on every run. Called inside
 # cmd_validate's baseline eval, whose fallback line replaces these on a die.
 sub _phase_baseline_lines {
-    my ($pb, $verbose) = @_;
-    my $pfx = 'validate: WORKFLOW - ';
+    my ($pb, $verbose, $verbose_baseline) = @_;
+    my $pfx = 'validate: BASELINE - ';   # every baseline line in this helper uses it
     my @lines;
     my $store = CWF::TaskLayout::clamp_task_path($pb->{store}{path} // '') // 'the phase baseline file';
     my $remedy = 'run cwf-manage update-phase-baseline';
 
     if (my @c = @{ $pb->{covered_list} }) {
-        if ($verbose) {
-            push @lines, sprintf '%s%d warning(s) baselined in %s: %s', $pfx, scalar @c, $store,
-                join ', ', map { join '', $_->{kind}, ' ',
-                                 CWF::TaskLayout::clamp_task_path($_->{task}) // '(unprintable task path)',
-                                 defined $_->{item}
-                                   ? ' (' . (CWF::TaskLayout::clamp_name($_->{item}) // '(withheld)') . ')' : '' } @c;
+        if ($verbose || $verbose_baseline) {
+            push @lines, _baseline_listing(\@c, $store, $pfx);
         }
-        else {
-            push @lines, sprintf '%s%d warning(s) baselined (reported, not a violation); --verbose lists them',
+        unless ($verbose) {
+            push @lines, sprintf '%s%d item(s) baselined (reported, not a violation); view with --verbose-baseline',
                                  $pfx, scalar @c;
         }
     }
-    push @lines, sprintf '%sphase baseline entry for %s (%s) is stale; %s', $pfx, $_->{task}, $_->{kind}, $remedy
+    push @lines, sprintf '%sphase baseline entry for %s (%s) is stale; %s', $pfx, $_->{subject}, $_->{kind}, $remedy
         for @{ $pb->{stale}{named} };
-    push @lines, sprintf '%s%d phase baseline entr%s name no task (withheld); %s', $pfx,
+    push @lines, sprintf '%s%d phase baseline entr%s name no existing subject (withheld); %s', $pfx,
                          $pb->{stale}{withheld}, ($pb->{stale}{withheld} == 1 ? 'y' : 'ies'), $remedy
         if $pb->{stale}{withheld};
     push @lines, sprintf '%sphase baseline file could not be read (%s); no entries applied; '
@@ -1326,11 +1408,19 @@ sub _phase_baseline_lines {
     return @lines;
 }
 
-# The key of cmd_validate's precomputed coverage decisions: private to it, and
-# built only from values the validators produced.
-sub _cov_key {
-    my ($kind, $task, $item) = @_;
-    return join "\0", map { $_ // '' } $kind, $task, $item;
+# The one listing of what the baseline covers (P1): --verbose and
+# --verbose-baseline both print it. One line per item, clamped; an item that
+# fails its clamp is withheld, never printed.
+sub _baseline_listing {
+    my ($covered, $store, $pfx) = @_;
+    my @lines = (sprintf '%s%d item(s) baselined in %s:', $pfx, scalar @$covered, $store);
+    for my $r (@$covered) {
+        my $subj = CWF::TaskLayout::clamp_task_path(CWF::WarningBaseline::subject($r)) // '(withheld)';
+        my $item = defined $r->{item}
+                 ? ' (' . (CWF::PhaseBaseline::render_item($r->{kind}, $r->{item}) // '(withheld)') . ')' : '';
+        push @lines, "$pfx  $r->{kind} $subj$item";
+    }
+    return @lines;
 }
 
 # The one line a human-only command reports for a caught die. Library dies
@@ -1363,11 +1453,18 @@ sub cmd_update_phase_baseline {
 
 # The testable body, as _approve_phase_set is: CWF::PhaseBaseline::update dies
 # on a refusal or a failure, and this reports it. Returns the exit status.
+#
+# The update runs SectionRefs, which executes cwf-markdown-reader, so it takes
+# validate's integrity gate first: an unverified reader is never run, and its
+# source then counts as partial, so the update refuses (D8).
 sub _update_phase_baseline {
     my ($git_root, $out) = @_;
     return 0 if eval {
+        my @security = _run_validator(Security => sub { CWF::Validate::Security::validate($git_root) });
+        my $gate = _reader_gate($git_root, \@security, $validator_ok{Security});
         require CWF::PhaseBaseline;
-        CWF::PhaseBaseline::update($git_root, $out);
+        CWF::PhaseBaseline::update($git_root, $out, section_refs_allowed => $gate->{verified},
+                                   section_refs_why => $gate->{why});
         1;
     };
     print STDERR '[CWF] ERROR: update-phase-baseline: ' . _error_reason($@) . "\n";
@@ -1379,7 +1476,10 @@ sub _update_phase_baseline {
 # applied. The terminal test is FRICTION, not a control — script(1) can supply
 # a pty — and it is the same inline test cwf-apply-artefacts uses. The control
 # is that an approval counts only once committed, so it is in a reviewable
-# changeset, and every applied approval is listed on every validate run.
+# changeset (the approvals file is in the changeset review's floor), and every
+# applied approval is listed on every validate run unless the owner baselined
+# it (Task 307): then it is counted in the BASELINE summary and listed by
+# --verbose-baseline, and a re-approval to another set prints again.
 sub cmd_approve_phase_set {
     my ($git_root) = @_;
     unless (@ARGV == 1) {
@@ -1709,15 +1809,19 @@ Commands:
   rollback <ref>   Revert to a previous version
   check-merges     Report merge commits on this branch and the subset that
                    originate from old CWF subtree installs (read-only, advisory)
-  validate [--verbose]  Validate config and workflow files; exit non-zero on
-                   violations. --verbose adds report lines, never a violation,
-                   and shows the warnings the phase baseline covers.
+  validate [--verbose] [--verbose-baseline]  Validate config and workflow
+                   files; exit non-zero on violations.
+                   --verbose adds report lines, never a violation, and
+                   shows the warnings the phase baseline covers.
+                   --verbose-baseline keeps the baseline applied and lists
+                   each item it covers.
   approve-phase-set <task-path>  Owner only, in a terminal: approve a task's
                    recorded phase set where it differs from history; commit
                    implementation-guide/phase-set-approvals.json to apply it.
   update-phase-baseline  Owner only, in a terminal: make the phase baseline
-                   match validate's current off-set and history warnings;
-                   commit implementation-guide/phase-baseline.json to apply it.
+                   match validate's current reported warnings (workflow,
+                   history and approvals, CONFIG and SECTION_REFS); commit
+                   implementation-guide/phase-baseline.json to apply it.
   fix-security [--dry-run]  Repair fixable integrity violations (perms when
                    sha256 matches); exit non-zero on tampering or missing files.
                    --dry-run previews the changes without modifying any files.
