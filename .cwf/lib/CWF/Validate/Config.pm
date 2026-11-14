@@ -22,9 +22,14 @@ use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 use CWF::TaskState qw(max_review_rounds_invalid);
 use CWF::Versioning ();
 
-our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys deprecated_keys);
+our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys deprecated_keys config_rel);
 
 my $CONFIG_PATH = 'implementation-guide/cwf-project.json';
+
+# config_rel() -> the one file this validator reads, REPO-RELATIVE (Task 307:
+# the phase baseline keys its CONFIG items on it, and has no git root to hand).
+# Not CWF::Versioning::config_path, which returns the absolute path.
+sub config_rel { return $CONFIG_PATH }
 
 # Top-level keys CwF no longer reads, each with the key that replaces it (undef
 # for none). source-management held only branch-naming-convention, which filled

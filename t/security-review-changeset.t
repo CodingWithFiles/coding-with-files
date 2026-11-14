@@ -2708,6 +2708,65 @@ subtest 'TC22: a rule matching the phase file but not the config is still droppe
          'and the rule is disclosed as dropped');
 };
 
+subtest 'Task 307 TC-12: a rule matching either owner-only store is dropped as floor' => sub {
+    for my $c ([ 'implementation-guide/phase-baseline.json', 'implementation-guide/phase-baseline.json' ],
+               [ 'tasks/**',  'tasks/phase-set-approvals.json' ],
+               [ 'docs/**',   'docs/phase-baseline.json' ]) {
+        my ($glob, $file) = @$c;
+        my ($repo, $main_sha, $branch, $task_dir) = make_synthetic_repo(
+            baseline => '__MAIN__', type => 'feature');
+        seed_templates($repo, $task_dir);
+        put("$repo/implementation-guide/cwf-project.json", cfg_exclude(review => [$glob]));
+        my ($dir) = $file =~ m{\A(.*)/};
+        make_path("$repo/$dir");
+        put("$repo/$file", "{\"x\":1}\n");
+        git_in($repo, 'add', '.');
+        git_in($repo, 'commit', '-q', '-m', 'a store');
+
+        my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
+        is($rc, 0, "$file: exit 0");
+        ok(touches(changeset_of($out), $file), "$file: its diff is in the changeset");
+        like(block_of($out), qr/^# dropped-rule \Q$glob\E declared-review floor$/m,
+             "$file: the rule is disclosed as dropped");
+    }
+
+    # A cap rule only discounts: the store's diff stays in the changeset.
+    my ($repo, $main_sha, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    put("$repo/implementation-guide/cwf-project.json", cfg_exclude(cap => ['implementation-guide/*.json']));
+    put("$repo/implementation-guide/phase-baseline.json", "{\"x\":1}\n");
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'a store, cap-discounted');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
+    is($rc, 0, 'cap rule: exit 0');
+    ok(touches(changeset_of($out), 'implementation-guide/phase-baseline.json'),
+       'cap rule: the store diff is still in the changeset');
+
+    # The approvals store moved to another base path inside the window: both
+    # ends are floored by name.
+    ($repo, $main_sha, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    make_path("$repo/tasks");
+    put("$repo/tasks/phase-set-approvals.json", "{\"approvals\":[]}\n");
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'approvals under tasks/');
+    # The old end must exist at the anchor, so the window holds its deletion.
+    my $at = git_out($repo, 'rev-parse', 'HEAD');
+    CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md", "# Plan\n\n## Task Reference\n"
+        . "- **Branch**: $branch\n- **Baseline Commit**: $at\n- **Template Version**: 2.1\n\n");
+    git_in($repo, 'commit', '-q', '-a', '-m', 'baseline after the store');
+    make_path("$repo/work");
+    git_in($repo, 'mv', 'tasks/phase-set-approvals.json', 'work/phase-set-approvals.json');
+    put("$repo/implementation-guide/cwf-project.json", cfg_exclude(review => ['work/**', 'tasks/**']));
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'base path moved');
+    ($out, $err, $rc) = run_helper($repo, '--phase-stem=design-plan');
+    is($rc, 0, 'moved base path: exit 0');
+    ok(touches(changeset_of($out), 'work/phase-set-approvals.json'), 'moved base path: the store diff is kept');
+    like(block_of($out), qr{^# dropped-rule work/\*\* declared-review floor$}m, 'the new end\'s rule is dropped as floor');
+    like(block_of($out), qr{^# dropped-rule tasks/\*\* declared-review floor$}m, 'and so is the old end\'s');
+};
+
 # ---------------------------------------------------------------------------
 # TC18: the deprecated alias. It is honoured, it warns, and it keeps the
 # construction it shipped with — applying `(top)` to it would silently change

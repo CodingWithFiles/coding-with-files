@@ -2,6 +2,17 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 307: baseline all validate deviation types
+
+### Status: Complete (2026-11-14)
+### Impact: Every cwf-manage validate deviation type, including phase-set approvals, CONFIG and SECTION_REFS, can now be baselined; a plain run prints one BASELINE summary line and --verbose-baseline lists the covered items.
+
+### Changes
+- PhaseBaseline: 15 kinds in one table, one record builder, per-source loss (a failed source prints all its items); WarningBaseline takes file subjects.
+- Validators keep per-item lists; a missing citation that leaves the repository (including any .. after a symlink) is outside and never baselinable.
+- update-phase-baseline covers every kind and refuses on any source gap; the review floor covers both store files by name.
+- 2.4 active hours against 9.5 estimated.
+
 ## Task 306: settle phase vs workflow step terminology
 
 ### Status: Complete (2026-11-13)

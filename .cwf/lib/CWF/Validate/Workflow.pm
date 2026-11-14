@@ -23,7 +23,8 @@ use CWF::Common ();
 use CWF::ArtefactHelpers ();
 
 our @EXPORT_OK = qw(validate off_set_files off_set_scan unrecorded_count malformed_type_headers
-                    unmigrated_count);
+                    unmigrated_count unrecorded_tasks malformed_type_header_tasks unmigrated_tasks
+                    pool_read undetected_format_tasks);
 
 # Off-set phase files seen by the last validate() call: files SHAPED like a
 # workflow phase file that are not in their task type's phase set. A leftover
@@ -64,8 +65,12 @@ sub off_set_scan {
 # Since Task 286 the record has two halves, and a task missing EITHER — its
 # phase set, or its recorded-type header — is counted once, on the same line:
 # the migration backfills both.
-my $UNRECORDED = 0;
-sub unrecorded_count { return $UNRECORDED }
+#
+# Each count is the size of a list of top-level task-paths (Task 307), so the
+# phase baseline can name what the count counts.
+my @UNRECORDED;
+sub unrecorded_count { return scalar @UNRECORDED }
+sub unrecorded_tasks { return @UNRECORDED }
 
 # Tasks whose recorded-type header is present but unusable (malformed, a number
 # not matching the directory, an unsupported type), seen by the last validate()
@@ -73,15 +78,25 @@ sub unrecorded_count { return $UNRECORDED }
 # aside and uses the directory's type, and a real type forgery is the history
 # check's `type-changed` violation. Its own line, because the migration will
 # not overwrite it — a human has to look.
-my $MALFORMED_HEADERS = 0;
-sub malformed_type_headers { return $MALFORMED_HEADERS }
+my @MALFORMED_HEADERS;
+sub malformed_type_headers      { return scalar @MALFORMED_HEADERS }
+sub malformed_type_header_tasks { return @MALFORMED_HEADERS }
 
 # Top-level task trees at a format version older than the pool's, seen by the
 # last validate() call (Task 302.6, D10): an upgrade not yet run, reported and
 # never blocking. Zero while the pool is not newer, so nothing is said before
 # there is anything to migrate to.
-my $UNMIGRATED = 0;
-sub unmigrated_count { return $UNMIGRATED }
+my @UNMIGRATED;
+sub unmigrated_count { return scalar @UNMIGRATED }
+sub unmigrated_tasks { return @UNMIGRATED }
+
+# How complete the unmigrated list is (Task 307): whether the pool version was
+# read, and each top-level task whose format could not be detected. Without
+# both, "not in the list" cannot be told from "not looked at".
+my $POOL_READ = 0;
+my @UNDETECTED;
+sub pool_read               { return $POOL_READ }
+sub undetected_format_tasks { return @UNDETECTED }
 
 # validate($git_root) - scan all workflow files and check status values
 # Returns: list of violation hashrefs
@@ -90,9 +105,11 @@ sub validate {
     my @violations;
     @OFF_SET = ();
     %SCAN = (listed => 0, dirs => {}, unchecked => {});
-    $UNRECORDED = 0;
-    $MALFORMED_HEADERS = 0;
-    $UNMIGRATED = 0;
+    @UNRECORDED = ();
+    @MALFORMED_HEADERS = ();
+    @UNMIGRATED = ();
+    $POOL_READ = 0;
+    @UNDETECTED = ();
 
     my $ig_dir = "$git_root/implementation-guide";
     # lstat and ENOENT, not -d: -d follows links and is also false on EACCES, so
@@ -112,6 +129,7 @@ sub validate {
     # resolved one: record_candidate refuses a symlink anywhere on the path, the
     # base included, as the migration's own run does.
     my $pool = eval { CWF::WorkflowFiles::pool_version() };
+    $POOL_READ = defined $pool ? 1 : 0;
     for my $node (grep { $_->{rel} !~ m{/} } @nodes) {
         $SCAN{dirs}{ $node->{rel} } = 1;
         push @violations, _check_files($node);
@@ -122,8 +140,10 @@ sub validate {
             # anything else is a fault, never a quiet zero.
             my $e = $@;
             die $e unless CWF::TaskPath::is_format_version_refusal($e) || CWF::TaskPath::is_unreadable($e);
+            push @UNDETECTED, $node->{rel};
         }
-        $UNMIGRATED++ if defined $v && $v eq '2.1' && CWF::Common::version_cmp($pool, $v) > 0;
+        push @UNMIGRATED, $node->{rel}
+            if defined $v && $v eq '2.1' && CWF::Common::version_cmp($pool, $v) > 0;
     }
     push @violations, @unreadable;
     push @violations, _check_files($_) for grep { $_->{rel} =~ m{/} } @nodes;
@@ -205,8 +225,8 @@ sub _collect_off_set {
     my $rc = CWF::TaskLayout::record_candidate($task_path, undef,
                                                cmp => $cmp, base => $ig_dir);
     my $type_state = $rc->{type_state} // '';
-    $UNRECORDED++ if $rc->{state} eq 'candidate' || $type_state eq 'absent';
-    $MALFORMED_HEADERS++ if $type_state eq 'malformed';
+    push @UNRECORDED, $task_dir if $rc->{state} eq 'candidate' || $type_state eq 'absent';
+    push @MALFORMED_HEADERS, $task_dir if $type_state eq 'malformed';
 
     $SCAN{unchecked}{$task_dir} = 1 unless $cmp->{determined};
     return unless $cmp->{determined} && @{ $cmp->{off_set} };

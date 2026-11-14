@@ -41,7 +41,8 @@ use CWF::MarkdownParser ();
 
 our @EXPORT_OK = qw(check violations load_approvals write_approval approvable);
 
-our $APPROVALS_FILE = 'phase-set-approvals.json';
+my $APPROVALS_FILE = 'phase-set-approvals.json';
+sub approvals_file { return $APPROVALS_FILE }
 
 # The carrier names a task's plan file has had. plan.md is v1.0's, renamed to
 # a-plan.md by the v2.0 migration (@CWF::WorkflowFiles::WORKFLOW_MAPPINGS), so

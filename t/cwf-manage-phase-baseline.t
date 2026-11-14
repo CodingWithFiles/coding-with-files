@@ -37,6 +37,10 @@ isolate_git(tempdir(CLEANUP => 1));
 
 my @BUG = @{ CWF::WorkflowFiles::V21::get_workflow_files('bugfix') };
 my $PFX = '[CWF] validate: WORKFLOW - ';
+my $BPFX = '[CWF] validate: BASELINE - ';
+my $SUMMARY = qr/^\Q${BPFX}\E(\d+) item\(s\) baselined \(reported, not a violation\); view with --verbose-baseline$/m;
+# The --verbose / --verbose-baseline listing: a head line and one line per item.
+my $LISTING = qr/^\Q${BPFX}\E\d+ item\(s\) baselined in implementation-guide\/phase-baseline\.json:\n(?:\Q${BPFX}\E  .*\n)*/m;
 
 sub git { system('git', '-C', @_) == 0 or die "git @_" }
 
@@ -126,17 +130,31 @@ subtest 'TC-1, TC-2: a committed store squelches; --verbose shows all' => sub {
     is($x, $E0, 'the exit status is unchanged');
     unlike($out, qr/4-bugfix-off holds/, 'the off-set line is squelched');
     unlike($out, qr/no-templates\)/, 'the no-templates line is squelched');
-    like($out, qr/^\Q${PFX}\E3 warning\(s\) baselined \(reported, not a violation\); --verbose lists them$/m,
-         'the count line');
+    my @s = $out =~ /$SUMMARY/g;
+    is_deeply(\@s, [3], 'exactly one summary line, with the total');
+    unlike($out, qr/warning\(s\) baselined/, 'no Task 287 count line');
+    unlike($out, $LISTING, 'no listing on a plain run');
     like($out, qr/validate: OK$/, 'and the run is OK');
 
     my (undef, $vout) = manage($repo, 'validate', '--verbose');
     like($vout, $OFF, '--verbose: the off-set line prints');
     like($vout, $NOTPL, '--verbose: the no-templates line prints in full');
-    like($vout, qr/^\Q${PFX}\E3 warning\(s\) baselined in implementation-guide\/phase-baseline\.json: no-templates 2-bugfix-notpl, no-templates 3-bugfix-notpl, off-set 4-bugfix-off \(h-rollout\.md\)$/m,
-         '--verbose: the listing');
-    (my $strip = $vout) =~ s/^\Q${PFX}\E\d+ warning\(s\) baselined in .*\n//m;
+    my $list = "${BPFX}3 item(s) baselined in implementation-guide/phase-baseline.json:\n"
+             . "${BPFX}  no-templates 2-bugfix-notpl\n${BPFX}  no-templates 3-bugfix-notpl\n"
+             . "${BPFX}  off-set 4-bugfix-off (h-rollout.md)\n";
+    ok(index($vout, $list) >= 0, '--verbose: the listing, one item per line') or diag $vout;
+    unlike($vout, $SUMMARY, '--verbose: no summary (nothing applied)');
+    (my $strip = $vout) =~ s/$LISTING//;
     is($strip, $VOUT0, '--verbose: otherwise byte-identical to a run with no store');
+
+    my (undef, $bout) = manage($repo, 'validate', '--verbose-baseline');
+    ok(index($bout, $list) >= 0, '--verbose-baseline: the listing');
+    like($bout, $SUMMARY, '--verbose-baseline: and the summary');
+    unlike($bout, $OFF, '--verbose-baseline: the baseline is applied');
+    (my $bstrip = $bout) =~ s/$LISTING//;
+    is($bstrip, $out, '--verbose-baseline: otherwise as plain');
+    my (undef, $both) = manage($repo, 'validate', '--verbose', '--verbose-baseline');
+    is($both, $vout, 'both flags: as --verbose alone');
 };
 
 subtest 'TC-3, TC-4, TC-5: violations untouched; new items and rows print' => sub {
@@ -164,17 +182,17 @@ subtest 'TC-3, TC-4, TC-5: violations untouched; new items and rows print' => su
 };
 
 subtest 'TC-7, TC-8, TC-9: store states and stale entries' => sub {
-    store($repo, @COVER, { kind => 'approved', task => '2-bugfix-notpl' });
+    store($repo, @COVER, { kind => 'not-committed', task => '2-bugfix-notpl' });
     commit_all($repo, 'undeclared kind');
     my ($x, $out) = manage($repo, 'validate');
-    like($out, qr/^\Q${PFX}\Ephase baseline file could not be read \(undeclared kind\); no entries applied; fix or remove it, then commit \(implementation-guide\/phase-baseline\.json\)$/m,
+    like($out, qr/^\Q${BPFX}\Ephase baseline file could not be read \(undeclared kind\); no entries applied; fix or remove it, then commit \(implementation-guide\/phase-baseline\.json\)$/m,
          'an undeclared kind: malformed, with its remedy');
     like($out, $OFF, 'and nothing is applied');
     like($out, $NOTPL, 'nothing at all');
 
     store($repo, @COVER);
     ($x, $out) = manage($repo, 'validate');
-    like($out, qr/^\Q${PFX}\Ephase baseline file has uncommitted changes; only the committed copy is applied; commit or discard them \(implementation-guide\/phase-baseline\.json\)$/m,
+    like($out, qr/^\Q${BPFX}\Ephase baseline file has uncommitted changes; only the committed copy is applied; commit or discard them \(implementation-guide\/phase-baseline\.json\)$/m,
          'an uncommitted edit: flagged, not applied');
     like($out, $OFF, 'the committed (malformed) copy still governs');
     commit_all($repo, 'fixed');
@@ -185,9 +203,9 @@ subtest 'TC-7, TC-8, TC-9: store states and stale entries' => sub {
     commit_all($repo, 'stale');
     ($x, $out) = manage($repo, 'validate');
     is($x, $E0, 'stale entries never change the exit status');
-    like($out, qr/^\Q${PFX}\Ephase baseline entry for 4-bugfix-off \(off-set\) is stale; run cwf-manage update-phase-baseline$/m,
+    like($out, qr/^\Q${BPFX}\Ephase baseline entry for 4-bugfix-off \(off-set\) is stale; run cwf-manage update-phase-baseline$/m,
          'a stale entry for a known task is named');
-    like($out, qr/^\Q${PFX}\E2 phase baseline entries name no task \(withheld\); run cwf-manage update-phase-baseline$/m,
+    like($out, qr/^\Q${BPFX}\E2 phase baseline entries name no existing subject \(withheld\); run cwf-manage update-phase-baseline$/m,
          'the others are counted');
     unlike($out, qr/IGNORE|z-gone|9-bugfix/, 'no store text is printed');
     store($repo, @COVER);
@@ -201,11 +219,9 @@ subtest 'TC-7, TC-8, TC-9: store states and stale entries' => sub {
 };
 
 subtest 'TC-12: faults degrade to every line' => sub {
-    my (undef, $ok) = manage($repo, 'validate');
-    (my $plain = $ok) =~ s/^\Q${PFX}\E\d+ warning\(s\) baselined .*\n//m;
-
-    my $nl = qr/^\Q${PFX}\Ephase baseline not applied \(internal-error\); every warning is shown$/m;
+    my $nl = qr/^\Q${BPFX}\Ephase baseline not applied \(internal-error\); every warning is shown$/m;
     my $die = fault(q{$INC{'CWF/PhaseBaseline.pm'} = __FILE__;
+                      sub CWF::PhaseBaseline::sources { {} }
                       sub CWF::PhaseBaseline::report { die "stub boom\nsecond\n" }});
     my ($x, $out, $err) = manage($repo, { preload => $die }, 'validate');
     is($x, $E0, 'report dies: the exit status is unchanged');
@@ -236,6 +252,7 @@ subtest 'TC-12: faults degrade to every line' => sub {
     );
     for my $case (sort keys %bad) {
         my $stub = fault(qq{\$INC{'CWF/PhaseBaseline.pm'} = __FILE__;
+                            sub CWF::PhaseBaseline::sources { {} }
                             sub CWF::PhaseBaseline::report {
                                 return { covered_list => [ { kind => 'off-set', task => '4-bugfix-off', item => 'h-rollout.md' } ],
                                          stale => { named => [], withheld => 0 },
@@ -244,7 +261,7 @@ subtest 'TC-12: faults degrade to every line' => sub {
         is($x, $E0, "$case: the exit status is unchanged");
         like($out, $nl, "$case: the not-applied line");
         like($err, qr/^\[CWF\] validate: phase baseline failed: .*$bad{$case}[1]/m, "$case: the detail on stderr");
-        unlike($out, qr/warning\(s\) baselined/, "$case: no count line");
+        unlike($out, qr/item\(s\) baselined/, "$case: no summary line");
         ($rest = $out) =~ s/$nl\n//;
         is($rest, $OUT0, "$case: every other line prints, as with no store");
     }
@@ -253,6 +270,8 @@ subtest 'TC-12: faults degrade to every line' => sub {
     # empty task: the lookup refuses undef itself.
     my $empty = fault(q{$INC{'CWF/PhaseBaseline.pm'} = __FILE__;
                         $INC{'CWF/PhaseSetHistory.pm'} = __FILE__;
+                        sub CWF::PhaseBaseline::sources { {} }
+                        sub CWF::PhaseBaseline::record_for { my ($k, $r) = @_; { kind => $k, task => $r->{task} } }
                         sub CWF::PhaseBaseline::report {
                             return { covered_list => [ { kind => 'no-templates', task => '' } ],
                                      stale => { named => [], withheld => 0 },
@@ -273,6 +292,154 @@ subtest 'TC-12: faults degrade to every line' => sub {
     is($x, 1, 'a die inside the history lines: exit 1');
     like($out, qr/Actual:\s+internal-error: \S/, 'as the internal-error violation, with its detail');
     like($out, $OFF, 'and the baseline, failed too, shows the off-set line');
+};
+
+#==============================================================================
+# Task 307: every kind, per line; the summary; the trapped lookup; per source
+#==============================================================================
+my $UNMIG = qr/^\Q${PFX}\E(\d+) task tree\(s\) use the deprecated v2\.1 format .*?migrate them(.*)$/m;
+
+subtest 'TC-1, TC-2, TC-3: count-only lines name their uncovered items' => sub {
+    my (undef, $out) = manage($repo, 'validate');
+    my ($n, $tail) = $out =~ $UNMIG;
+    is_deeply([ $n, $tail ], [ 3, '' ], 'no unmigrated entry: the line is exactly today\'s');
+    store($repo, @COVER, { kind => 'unmigrated', task => '2-bugfix-notpl' });
+    commit_all($repo, 'one unmigrated covered');
+    (undef, $out) = manage($repo, 'validate');
+    ($n, $tail) = $out =~ $UNMIG;
+    is_deeply([ $n, $tail ], [ 2, ': 3-bugfix-notpl, 4-bugfix-off' ], 'one covered: the rest named');
+    my @s = $out =~ /$SUMMARY/g;
+    is_deeply(\@s, [4], 'one summary across two kinds');
+    store($repo, @COVER);
+    commit_all($repo, 'restore');
+};
+
+subtest 'TC-2: approvals are baselined per set; a re-approval prints' => sub {
+    my $hist = fault(q{$INC{'CWF/PhaseSetHistory.pm'} = __FILE__;
+        sub CWF::PhaseSetHistory::check { return { repo_wide => [], approvals => {}, tasks => [
+            { task => '2-bugfix-notpl', num => '2', class => 'approved', record => [qw(b.md a.md)] },
+            { task => '3-bugfix-notpl', num => '3', class => 'approved', record => ['c.md'] } ] } }
+        sub CWF::PhaseSetHistory::violations { return () }});
+    my (undef, $out) = manage($repo, { preload => $hist }, 'validate');
+    like($out, qr/^\Q${PFX}\E2 task\(s\) differ from history by owner approval: 2, 3$/m, 'no entry: listed in full');
+    store($repo, @COVER, { kind => 'approved', task => '2-bugfix-notpl', item => 'a.md,b.md' },
+                         { kind => 'approved', task => '3-bugfix-notpl', item => 'd.md' });
+    commit_all($repo, 'approvals baselined');
+    (undef, $out) = manage($repo, { preload => $hist }, 'validate');
+    like($out, qr/^\Q${PFX}\E1 task\(s\) differ from history by owner approval: 3$/m,
+         'the covered one drops; a different set prints');
+    store($repo, @COVER);
+    commit_all($repo, 'restore');
+};
+
+subtest 'TC-9: the trapped lookup fails open' => sub {
+    # The fixture's own modules (manage runs from the fixture root), so the
+    # integrity check still passes and only the lookup is faulted.
+    my $rf = fault(q{use lib '.cwf/lib'; require CWF::PhaseBaseline;
+        no warnings 'redefine';
+        my $real = \&CWF::PhaseBaseline::report;
+        *CWF::PhaseBaseline::report = sub { my $r = $real->(@_); *CWF::PhaseBaseline::record_for = sub { die "rf boom\n" }; $r };});
+    my ($x, $out, $err) = manage($repo, { preload => $rf }, 'validate');
+    is($x, $E0, 'the exit status is unchanged');
+    like($err, qr/^\[CWF\] validate: phase baseline failed: rf boom$/m, 'the trap\'s own reason');
+    is(scalar(() = $err =~ /phase baseline failed/g), 1, 'once');
+    my $part = qr/^\Q${BPFX}\Ephase baseline applied only in part \(internal-error\); a baselined warning may be shown or hidden$/m;
+    like($out, $part, 'applied only in part');
+    unlike($out, qr/not applied/, 'never "not applied" for a lookup fault');
+    like($out, $OFF, 'the off-set line prints');
+    like($out, $NOTPL, 'the history line prints');
+    (my $rest = $out) =~ s/^\Q${BPFX}\E.*\n//mg;
+    is($rest, $OUT0, 'a fault on the first lookup: every other line as with no store');
+
+    # A fault part-way: lookups before it stand, every later one is uncovered.
+    store($repo, @COVER, { kind => 'unmigrated', task => '2-bugfix-notpl' });
+    commit_all($repo, 'an unmigrated entry');
+    my $mid = fault(q{use lib '.cwf/lib'; require CWF::PhaseBaseline;
+        no warnings 'redefine';
+        my $real = \&CWF::PhaseBaseline::record_for;
+        *CWF::PhaseBaseline::record_for = sub { die "mid boom\n" if $_[0] eq 'unmigrated' && (caller)[0] eq 'main'; $real->(@_) };});
+    ($x, $out, $err) = manage($repo, { preload => $mid }, 'validate');
+    like($out, $part, 'part-way: applied only in part');
+    unlike($out, $NOTPL, 'a lookup before the fault still covers');
+    like($out, qr/^\Q${PFX}\E3 task tree\(s\) use the deprecated v2\.1 format .*migrate them$/m,
+         'the faulted line prints in full, without names');
+    is(scalar(() = $err =~ /phase baseline failed: mid boom/g), 1, 'one stderr reason');
+
+    # The naming helper's own trap: the line prints without names, coverage
+    # unchanged, no "applied" line.
+    my $nm = fault(q{use lib '.cwf/lib'; require CWF::TaskLayout;
+        no warnings 'redefine';
+        my $real = \&CWF::TaskLayout::clamp_task_path;
+        *CWF::TaskLayout::clamp_task_path = sub {
+            die "name boom\n" if (caller)[0] eq 'main' && ((caller(1))[3] // '') =~ /__ANON__/;
+            $real->(@_) };});
+    ($x, $out, $err) = manage($repo, { preload => $nm }, 'validate');
+    like($out, qr/^\Q${PFX}\E2 task tree\(s\) use the deprecated v2\.1 format .*migrate them$/m,
+         'naming fault: the count is of uncovered items, without names');
+    unlike($out, qr/applied only in part|not applied/, 'naming fault: no "applied" line');
+    like($err, qr/phase baseline failed: name boom/, 'naming fault: the stderr reason');
+    store($repo, @COVER);
+    commit_all($repo, 'restore');
+};
+
+subtest 'TC-9: a missing source costs only its own kinds' => sub {
+    my $wf = fault(q{use lib '.cwf/lib'; require CWF::Validate::Workflow; no warnings 'redefine';
+                     *CWF::Validate::Workflow::validate = sub { die "wf boom\n" };});
+    store($repo, @COVER, { kind => 'off-set', task => '4-bugfix-off', item => 'z-gone.md' });
+    commit_all($repo, 'a stale off-set entry');
+    my (undef, $out) = manage($repo, { preload => $wf }, 'validate');
+    unlike($out, $NOTPL, 'Workflow failed: history kinds still covered');
+    unlike($out, qr/is stale/, 'and no Workflow entry is stale');
+    unlike($out, qr/not applied/, 'and the baseline still applies');
+
+    my $sr = fault(q{use lib '.cwf/lib'; require CWF::Validate::SectionRefs; no warnings 'redefine';
+        *CWF::Validate::SectionRefs::validate = sub { return { category => 'SECTION_REFS', file => '(scan)',
+            field => 'file enumeration (checker unavailable)', actual => 'x', expected => 'y', fix => 'z' } };});
+    store($repo, @COVER, { kind => 'unscanned-absent', file => '.cwf/gone.md' });
+    commit_all($repo, 'a SectionRefs entry');
+    (undef, $out) = manage($repo, { preload => $sr }, 'validate');
+    unlike($out, qr/is stale|withheld/, 'SectionRefs checker unavailable: none of its entries is stale');
+    unlike($out, $NOTPL, 'other kinds still covered');
+    (undef, $out) = manage($repo, 'validate');
+    like($out, qr/^\Q${BPFX}\E1 phase baseline entry name no existing subject/m, 'a full run: it is stale');
+    store($repo, @COVER);
+    commit_all($repo, 'restore');
+};
+
+subtest 'TC-1, TC-9: a CONFIG item; an unverified reader costs only SECTION_REFS' => sub {
+    my $f = fixture();
+    my $cfg = "$f/implementation-guide/cwf-project.json";
+    my $json = JSON::PP->new->canonical->pretty;
+    my $c = $json->decode(read_file($cfg));
+    $c->{trunk} = 'main';
+    write_file($cfg, $json->encode($c));
+    commit_all($f, 'a retired key');
+    my $line = qr/^\[CWF\] validate: CONFIG - \S+ sets 'trunk', which CwF no longer reads/m;
+    my (undef, $out) = manage($f, 'validate');
+    like($out, $line, 'no entry: the CONFIG line prints');
+    store($f, { kind => 'config-retired', file => 'implementation-guide/cwf-project.json', item => 'trunk' },
+              { kind => 'unscanned-absent', file => '.cwf/gone.md' });
+    commit_all($f, 'store');
+    (undef, $out) = manage($f, 'validate');
+    unlike($out, $line, 'covered: the CONFIG line is gone');
+
+    my $rd = "$f/.cwf/scripts/command-helpers/cwf-markdown-reader";
+    chmod 0700, $rd or die "chmod: $!";
+    write_file($rd, read_file($rd) . "\n", 0700);
+    my $x;
+    ($x, $out) = manage($f, 'validate');
+    is($x, 1, 'a tampered reader: exit 1');
+    like($out, qr/^\[SECURITY\] .*cwf-markdown-reader$/m, 'the SECURITY report');
+    unlike($out, $line, 'the CONFIG item is still covered');
+    unlike($out, qr/is stale|withheld/, 'no SectionRefs entry is stale');
+
+    # The update body takes the same gate and names its reason when it refuses.
+    my $err;
+    ($x, undef, $err) = run_cmd({ chdir => $f }, $^X, "-I$f/.cwf/lib", '-e', $BODY,
+                                "$f/.cwf/scripts/cwf-manage", '_update_phase_baseline', $f);
+    is($x, 1, 'update with a tampered reader: refused');
+    like($err, qr/^\[CWF\] ERROR: update-phase-baseline: section citations were not checked \('\.cwf\/scripts\/command-helpers\/cwf-markdown-reader' failed its integrity check\)$/m,
+         'naming the reader gate\'s reason');
 };
 
 subtest 'TC-11, TC-14: the command and help' => sub {

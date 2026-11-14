@@ -1444,27 +1444,37 @@ the record still carries exactly those names; it is read from `HEAD`, never the
 working tree.
 
 This is detection, not prevention: the control is that an approval is in a
-reviewable commit and that every applied approval is listed on every validate
-run. The terminal check is friction.
+reviewable commit, that every change to the approvals file always reaches the
+changeset review, and that every applied approval is listed on every validate
+run unless the owner has [baselined](#phase-baseline) it — a baselined approval
+is counted in the baseline summary and listed by `--verbose-baseline`, and a
+re-approval to another set or type prints again. The terminal check is friction.
 
 **See**: [recorded phase set](#recorded-phase-set)
 
 ## phase baseline
 
-The owner's acknowledgement of `cwf-manage validate` warnings about a task's
-fixed history, so a plain run stops repeating them: entries in
-`implementation-guide/phase-baseline.json`, each naming a task-path and a kind —
-an [off-set](#off-set) file (with its name), or the history check's
-`no-templates` or `root-commit`. Nothing else can be baselined: not a violation,
-not a security line, and not the [phase-set approval](#phase-set-approval) lines.
-Written by `cwf-manage update-phase-baseline`, which a person runs in their own
-terminal — never an agent — and which makes the file match the current
-warnings. It applies **only once committed**, read from `HEAD`.
+The owner's acknowledgement of `cwf-manage validate`'s reported (non-violation)
+warnings, so a plain run stops repeating them: entries in
+`implementation-guide/phase-baseline.json`, each naming a kind, a subject — a
+task-path, or for CONFIG and SECTION_REFS kinds a repository file — and, for
+some kinds, an item. The kinds: [off-set](#off-set) files, the history check's
+`no-templates` and `root-commit`, applied [phase-set
+approvals](#phase-set-approval) (with the approved set and type), unrecorded
+phase sets, unusable type headers, unmigrated trees, retired and renamed CONFIG
+keys, unresolved citation targets and unscanned files. Nothing else can be
+baselined: not a violation, not a security or integrity line, not a line saying
+a check did not run, and not a file or citation outside the repository. Written
+by `cwf-manage update-phase-baseline`, which a person runs in their own terminal
+— never an agent — and which makes the file match the current warnings, refusing
+if any source ran only partly. It applies **only once committed**, read from
+`HEAD`, and every change to it always reaches the changeset review.
 
-A covered warning is not hidden: a plain run prints how many are baselined, and
-`--verbose` prints every warning and lists the covered ones. An entry that no
-longer matches a warning is reported stale. Unrelated to the **Baseline Commit**
-a task plan records.
+A covered warning is not hidden: a plain run prints one `validate: BASELINE`
+summary line counting every covered item, `--verbose-baseline` adds a listing of
+each, and `--verbose` applies none and lists what would be covered. A new item
+prints as before. An entry that no longer matches a warning is reported stale.
+Unrelated to the **Baseline Commit** a task plan records.
 
 ## missing phase
 

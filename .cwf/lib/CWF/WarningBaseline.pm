@@ -2,19 +2,25 @@ package CWF::WarningBaseline;
 #
 # CWF::WarningBaseline - reported warnings as records, and a baseline of them
 # (Task 287). Generic: it knows no command, no store file and no kind. The
-# caller declares its kinds as { <kind> => 'item' | 'none' } — whether a record
-# of that kind carries an item — and every function takes that declaration.
+# caller declares its kinds as
+#   { <kind> => { subject => 'task' | 'file', item => 'item' | 'none' } }
+# — what a record of that kind is about, and whether it carries an item — and
+# every function takes that declaration (Task 307).
 #
-# A record is { kind, task, item }: task a full task-path, item an optional
-# scalar. Coverage is exact equality on key(), so a new item under a covered
-# task is a new, uncovered record.
+# A record is { kind, task, item } or { kind, file, item }: exactly one subject
+# key, the one its kind declares, holding a task-path or a repository path. The
+# item is an optional scalar. Coverage is exact equality on key(), so a new item
+# under a covered subject is a new, uncovered record.
 #
-# THE CONTRACT A CALLER SIGNS: never declare an integrity, security or approvals
-# kind baselinable. A baseline acknowledges a warning that is not a violation;
-# it must never be a way to silence one. The declaration is the caller's, so
-# this module cannot enforce that — it can only refuse any kind not declared.
+# THE CONTRACT A CALLER SIGNS: never declare an integrity or security kind
+# baselinable — a SECURITY line, either store's own integrity line (unreadable,
+# uncommitted, stale), or a line saying a check did not run. A baseline
+# acknowledges a warning that is not a violation; it must never be a way to
+# silence one. An approvals-store line is integrity; an applied approval is
+# not. The declaration is the caller's, so this module cannot enforce that — it
+# can only refuse any kind not declared.
 #
-# A record whose task is undef (a name withheld as unprintable) is never
+# A record whose subject is undef (a name withheld as unprintable) is never
 # computed and never covered: there is nothing exact to key it on.
 #
 
@@ -25,11 +31,16 @@ use Exporter 'import';
 use JSON::PP ();
 use CWF::IO qw(decode_text);
 
-our @EXPORT_OK = qw(key parse compute apply diff);
+our @EXPORT_OK = qw(key subject parse compute apply diff);
 
+# subject($record) -> its subject's value, the task-path or the file.
+sub subject { return defined $_[0]{task} ? $_[0]{task} : $_[0]{file} }
+
+# Both subject slots are in the key, so a task and a file of the same text
+# never collide.
 sub key {
     my ($r) = @_;
-    return join "\0", $r->{kind}, $r->{task}, $r->{item} // '';
+    return join "\0", $r->{kind}, $r->{task} // '', $r->{file} // '', $r->{item} // '';
 }
 
 # parse($octets, \%kinds) -> (\@entries) or (undef, $reason). Fails closed on
@@ -44,13 +55,16 @@ sub parse {
     my (%seen, @entries);
     for my $e (@{ $data->{baseline} }) {
         return (undef, 'unknown key') unless ref $e eq 'HASH';
-        return (undef, 'unknown key') if grep { !/\A(?:kind|task|item)\z/ } keys %$e;
+        return (undef, 'unknown key') if grep { !/\A(?:kind|task|file|item)\z/ } keys %$e;
         my $rule = (defined $e->{kind} && !ref $e->{kind}) ? $kinds->{ $e->{kind} } : undef;
         return (undef, 'undeclared kind') unless defined $rule;
-        return (undef, 'bad task') unless _plain($e->{task});
-        if ($rule eq 'item') { return (undef, 'bad item') unless _plain($e->{item}) }
-        else                 { return (undef, 'bad item') if exists $e->{item} }
-        my $entry = { kind => $e->{kind}, task => $e->{task},
+        my $s = $rule->{subject};
+        # The other subject key is not this kind's: refused, never reinterpreted.
+        return (undef, 'unknown key') if exists $e->{ $s eq 'task' ? 'file' : 'task' };
+        return (undef, "bad $s") unless _plain($e->{$s});
+        if ($rule->{item} eq 'item') { return (undef, 'bad item') unless _plain($e->{item}) }
+        else                         { return (undef, 'bad item') if exists $e->{item} }
+        my $entry = { kind => $e->{kind}, $s => $e->{$s},
                       (exists $e->{item} ? (item => $e->{item}) : ()) };
         return (undef, 'duplicate entry') if $seen{ key($entry) }++;
         push @entries, $entry;
@@ -61,17 +75,19 @@ sub parse {
 sub _plain { return defined $_[0] && !ref $_[0] && length $_[0] }
 
 # compute(\@records, \%kinds) -> the entries a baseline of these records holds:
-# declared kinds and a defined task only, sorted by (task, kind, item), no
-# duplicates.
+# declared kinds and a defined subject of the declared key only, sorted by
+# (subject, kind, item), no duplicates.
 sub compute {
     my ($records, $kinds) = @_;
     my %seen;
     my @e = grep { !$seen{ key($_) }++ }
-            map  { { kind => $_->{kind}, task => $_->{task},
-                     ($kinds->{ $_->{kind} } eq 'item' ? (item => $_->{item}) : ()) } }
-            grep { defined $_->{task} && $kinds->{ $_->{kind} // '' }
-                   && ($kinds->{ $_->{kind} } ne 'item' || _plain($_->{item})) } @$records;
-    return [ sort { $a->{task} cmp $b->{task} || $a->{kind} cmp $b->{kind}
+            map  { my $rule = $kinds->{ $_->{kind} };
+                   { kind => $_->{kind}, $rule->{subject} => $_->{ $rule->{subject} },
+                     ($rule->{item} eq 'item' ? (item => $_->{item}) : ()) } }
+            grep { my $rule = $kinds->{ $_->{kind} // '' };
+                   $rule && defined $_->{ $rule->{subject} }
+                   && ($rule->{item} ne 'item' || _plain($_->{item})) } @$records;
+    return [ sort { subject($a) cmp subject($b) || $a->{kind} cmp $b->{kind}
                     || ($a->{item} // '') cmp ($b->{item} // '') } @e ];
 }
 
@@ -83,8 +99,9 @@ sub compute {
 sub apply {
     my ($records, $entries, $is_stale_candidate) = @_;
     my %entry = map { key($_) => 1 } @$entries;
-    my @covered = grep { defined $_->{task} && $entry{ key($_) } } @$records;
-    my %live = map { key($_) => 1 } grep { defined $_->{task} } @$records;
+    my @live = grep { defined subject($_) } @$records;
+    my @covered = grep { $entry{ key($_) } } @live;
+    my %live = map { key($_) => 1 } @live;
     my @stale = grep { !$live{ key($_) } && $is_stale_candidate->($_) } @$entries;
     return { covered => \@covered, stale_candidates => \@stale };
 }

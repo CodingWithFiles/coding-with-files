@@ -11716,3 +11716,14 @@ Found in Task 306. The owner waived f-'s over-cap window, and the waiver recorde
 - Related wording gap: the over-cap routes table in `.cwf/docs/skills/security-review.md` says the Review route "advances" the anchor, but `--clear` says it "does not change where the next review starts".
 
 Expected: g-'s window starts where f-'s last discharge (round end or waiver end) left off, or the docs say plainly that it does not and why.
+
+## Task: Remove the validators' unused count accessors
+
+### UID: SaDG6htX5nEHYXCPgxby6Q
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 307 implementation-exec review (improvements-6)
+
+Since Task 307, cwf-manage reads the validators' list accessors, so five count accessors have no production caller: `CWF::Validate::SectionRefs::skipped_count` and `unscanned_files`, and `CWF::Validate::Workflow::unrecorded_count`, `malformed_type_headers` and `unmigrated_count`. Only `t/` and `t/lib/CWFTest/ValidateTree.pm` read them.
+
+Remove them and have the tests take `scalar` of the list accessors (`unresolved_citations`, `unscanned_detail`, `unrecorded_tasks`, `malformed_type_header_tasks`, `unmigrated_tasks`), shrinking two module APIs. Task 307's d- plan kept them deliberately as contracts, so this is a separate cleanup.

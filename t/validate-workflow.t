@@ -389,6 +389,30 @@ subtest 'TC-H4/H7: a missing header is counted once; an unusable one has its own
     set_plan_header($c, '**Task**: 4 (bugfix)');
     is(count_for($tmp), 2, 'a wrong-number header is not counted as unrecorded');
     is(CWF::Validate::Workflow::malformed_type_headers(), 1, 'but is reported as unusable');
+    is_deeply([ sort(CWF::Validate::Workflow::unrecorded_tasks()) ], [ '1-bugfix-t1', '2-bugfix-t2' ],
+              'unrecorded_tasks names what the count counts');
+    is_deeply([ CWF::Validate::Workflow::malformed_type_header_tasks() ], [ '3-bugfix-t3' ],
+              'malformed_type_header_tasks likewise');
+};
+
+subtest 'Task 307: unmigrated_tasks, pool_read, undetected_format_tasks' => sub {
+    local $SIG{__WARN__} = sub {};
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    unrecorded_task($ig, 1, 'bugfix');
+    my $mixed = unrecorded_task($ig, 2, 'bugfix');
+    write_md("$mixed/e-testing-plan.md", "# x\n\n## Task Reference\n- **Template Version**: 2.2\n\n"
+                                       . "## Status\n**Status**: Finished\n");
+    validate($tmp);
+    ok(CWF::Validate::Workflow::pool_read(), 'the pool version was read');
+    is(CWF::Validate::Workflow::unmigrated_count(), scalar(CWF::Validate::Workflow::unmigrated_tasks()),
+       'the count is the list size');
+    is_deeply([ CWF::Validate::Workflow::unmigrated_tasks() ], [ '1-bugfix-t1' ], 'a v2.1 tree is listed');
+    is_deeply([ CWF::Validate::Workflow::undetected_format_tasks() ], [ '2-bugfix-t2' ],
+              'a tree whose format is refused is undetected, not unmigrated');
+    validate(tempdir(CLEANUP => 1));
+    is_deeply([ CWF::Validate::Workflow::unmigrated_tasks(), CWF::Validate::Workflow::undetected_format_tasks() ],
+              [], 'reset between runs');
 };
 
 #==============================================================================

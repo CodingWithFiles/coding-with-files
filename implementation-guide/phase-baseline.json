@@ -1,6 +1,101 @@
 {
   "baseline" : [
     {
+      "item" : "a-task-plan.md,d-implementation-plan.md",
+      "kind" : "approved",
+      "task" : "1-chore-rollup/1.1-feature-cig-commands-implementation"
+    },
+    {
+      "item" : "a-task-plan.md,d-implementation-plan.md,e-testing-plan.md",
+      "kind" : "approved",
+      "task" : "1-chore-rollup/1.2-bugfix-cig-command-permissions"
+    },
+    {
+      "item" : "a-task-plan.md,d-implementation-plan.md",
+      "kind" : "approved",
+      "task" : "1-chore-rollup/1.3-chore-documentation-updates-project-status"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "10-bugfix-remove-old-v1.0-templates-and-files"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "11-bugfix-only-pass-needed-args-to-scripts"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "12-bugfix-status-aggregator-glob-pattern-doesnt-match-sub"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "13-bugfix-verify-task-git-branch-at-each-workflow-step"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "14-bugfix-retrospective-suggest-updating-workflow-and-commit"
+    },
+    {
+      "item" : "a-task-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "15-chore-add-backlog-file-to-repo"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "16-discovery-investigate-skills-configuration-and-integration"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "17-feature-new-helper-script-to-setup-templates-for-new-task"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "18-feature-add-workflow-option-to-status-aggregator"
+    },
+    {
+      "item" : "a-task-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "19-chore-clean-up-historic-tasks-and-backlog"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md",
+      "kind" : "approved",
+      "task" : "2-feature-script-based-command-helpers"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "20-bugfix-fix-d-implementation-template-to-reference-e-testing"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "21-feature-retrospective-structure-and-flow-improvments"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "22-bugfix-fix-retrospective-template-default-status"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "23-feature-add-blocked-to-standard-status-values"
+    },
+    {
+      "item" : "a-task-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "24-chore-use-hierarchical-numbering-for-sub-steps-in-workf"
+    },
+    {
       "item" : "h-rollout.md",
       "kind" : "off-set",
       "task" : "24-chore-use-hierarchical-numbering-for-sub-steps-in-workf"
@@ -9,6 +104,31 @@
       "item" : "i-maintenance.md",
       "kind" : "off-set",
       "task" : "24-chore-use-hierarchical-numbering-for-sub-steps-in-workf"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "25-feature-separate-planning-from-execution-phases-with-expli"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,f-implementation-exec.md,g-testing-exec.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "3-feature-hierarchical-workflow-system-with-dynamic-step-transitions"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "4-feature-migration-tools-to-migrate-v1.0-to-v2.0"
+    },
+    {
+      "item" : "a-task-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "5-chore-migrate-old-tasks-to-v2.0"
     },
     {
       "item" : "h-rollout.md",
@@ -16,6 +136,16 @@
       "task" : "5-chore-migrate-old-tasks-to-v2.0"
     },
     {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "6-bugfix-cig-commands-need-reference-to-script-dir"
+    },
+    {
+      "item" : "a-task-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "7-bugfix-fix-task-3-workflow-docs"
+    },
+    {
       "item" : "h-rollout.md",
       "kind" : "off-set",
       "task" : "7-bugfix-fix-task-3-workflow-docs"
@@ -24,6 +154,16 @@
       "item" : "i-maintenance.md",
       "kind" : "off-set",
       "task" : "7-bugfix-fix-task-3-workflow-docs"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "8-feature-improve-scripts-to-avoid-false-positives"
+    },
+    {
+      "item" : "a-task-plan.md,b-requirements-plan.md,c-design-plan.md,d-implementation-plan.md,e-testing-plan.md,h-rollout.md,i-maintenance.md,j-retrospective.md",
+      "kind" : "approved",
+      "task" : "9-feature-add-discovery-workflow"
     }
   ]
 }
