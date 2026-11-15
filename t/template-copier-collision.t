@@ -174,6 +174,17 @@ subtest 'TC-C10: a walk that dies with a false value is not a collision-free tre
     ok(!dirs_matching("$ig/6-*"), 'nothing created');
 };
 
+# Task 308: no phase file is created in a v2.0 task directory.
+subtest 'Task 308: a v2.0 task directory is refused, nothing written' => sub {
+    my ($repo, $ig) = fixture();
+    my $old = CWFTest::Fixtures::create_v20_task("$ig/6-chore-beta");
+    my @before = sort glob("$old/*");
+    my ($rc, undef, $err) = create($repo, '6', 'beta');
+    is($rc, 66, 'exit 66') or diag $err;
+    like($err, qr/uses the old v2\.0 phase-file names/, 'the refusal');
+    is_deeply([ sort glob("$old/*") ], \@before, 'no phase file created');
+};
+
 subtest 'TC-C9: an unused identifier still creates' => sub {
     my ($repo, $ig) = fixture(['5-chore-alpha']);
     my ($rc, undef, $err) = create($repo, '6', 'beta');

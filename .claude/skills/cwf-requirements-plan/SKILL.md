@@ -35,7 +35,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/requirements.md` for detailed requirements phase guidance.
 
 **Step 6 (Execute)**:
-- Open b-requirements-plan.md (v2.1) or b-requirements.md (v2.0) or requirements.md (v1.0)
+- Open b-requirements-plan.md
 - The `## Standing Requirements` block at the top is fixed project text, not yours to edit. Number this task's own requirements from `FR1` beneath it. See `.cwf/docs/conventions/standing-requirements.md`.
 - **Focus on**: Functional requirements (FR), non-functional requirements (NFR), acceptance criteria
 - **Avoid**: Implementation approaches, code structure, deployment details

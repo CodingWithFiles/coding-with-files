@@ -36,7 +36,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/design.md` for detailed design phase guidance.
 
 **Step 6 (Execute)**:
-- Open c-design-plan.md (v2.1) or c-design.md (v2.0) or design.md (v1.0)
+- Open c-design-plan.md
 - **Focus on**: Architecture decisions, component design, API contracts, data models, interface design
 - **Avoid**: Detailed implementation code, specific test cases, deployment procedures
 - Apply design priorities: Testability → Readability → Consistency → Simplicity → Reversibility — subordinate to the standing requirements `R1`–`R4` in the task's `b-requirements-plan.md`, which rank the outcome. See `.cwf/docs/workflow/phases/design.md`.

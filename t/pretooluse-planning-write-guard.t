@@ -304,4 +304,31 @@ subtest 'a corrupt task stack denies a crown write; the repaired stack allows it
     is($decision->(), 'allow', 'repaired: allowed again in the exec phase');
 };
 
+# ----- Task 308: a v2.0 task beside, or on the stack ------------------------
+subtest 'a v2.0 sibling does not stop a v2.2 write; a v2.0 stack top still denies' => sub {
+    plan tests => 2;
+    my ($tmp, $hook) = mkrepo(knob => 'enforce');
+    require lib;
+    lib->import("$REPO/.cwf/lib");
+    require CWF::WorkflowFiles::V21;
+    my $dir = "$tmp/implementation-guide/9-feature-guarded";
+    make_path($dir);
+    for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files('feature') }) {
+        my $status = $f =~ /\A[a-e]-/ ? 'Finished' : $f =~ /\Af-/ ? 'In Progress' : 'Backlog';
+        CWFTest::Fixtures::write_file("$dir/$f", "# x\n\n## Task Reference\n- **Template Version**: 2.2\n\n"
+                                               . "## Status\n**Status**: $status\n");
+    }
+    CWFTest::Fixtures::create_v20_task("$tmp/implementation-guide/8-feature-old", 'In Progress');
+    system('git', '-C', $tmp, 'checkout', '-q', '-b', 'feature/9-guarded') == 0 or die;
+    my $decision = sub {
+        my (undef, $out) = run_guard($tmp, $hook, payload('Edit', "$tmp/.cwf/scripts/x"));
+        my $d = eval { JSON::PP->new->decode($out) } // {};
+        return $d->{hookSpecificOutput}{permissionDecision} // 'allow';
+    };
+    CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", "9-feature-guarded\n");
+    is($decision->(), 'allow', 'v2.0 sibling: the v2.2 exec-phase crown write is allowed');
+    CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", "8-feature-old\n");
+    is($decision->(), 'deny', 'v2.0 task on the stack: the crown write is denied');
+};
+
 done_testing();

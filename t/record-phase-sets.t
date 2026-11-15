@@ -120,6 +120,26 @@ subtest 'TC-29c: existing records stay byte-identical' => sub {
     unlike($out, qr/j-retrospective\.md, g-testing/, 'a malformed record is never quoted');
 };
 
+# Task 308: a complete v2.0 task (its carrier a-plan.md) is never written, and
+# is reported by clamped name.
+subtest 'Task 308: a v2.0 task is reported as unsupported, never written' => sub {
+    my $base = tempdir(CLEANUP => 1);
+    mk_task($base, '1-bugfix-a');
+    require CWF::WorkflowFiles::V20;
+    for my $name ('2-feature-old', "3-feature-\x{e9}vil") {
+        make_path("$base/$name");
+        write_file("$base/$name/$_", "# $_\n\n## Status\n**Status**: Finished\n")
+            for @{ CWF::WorkflowFiles::V20::get_workflow_files('feature') };
+    }
+    my $before = snapshot("$base/2-feature-old");
+    my ($x, $out) = mig($base, '--write');
+    is($x, 0, 'exit 0') or diag $out;
+    is_deeply(snapshot("$base/2-feature-old"), $before, 'the v2.0 task is byte-identical');
+    like($out, qr/^unsupported \(the old v2\.0 phase-file names; not read, nothing written\): 2 task\(s\): 2, 3$/m,
+         'reported by number, as every other line is; no directory name printed');
+    unlike($out, qr/task [23]: candidate/, 'never a candidate');
+};
+
 subtest 'TC-29d: skipped and reported, never written' => sub {
     my $root = tempdir(CLEANUP => 1);
     my $base = "$root/ig";

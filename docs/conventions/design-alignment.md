@@ -54,8 +54,9 @@ update (Step 3 below).
   position; renaming a phase requires updating the letter table in
   `.claude/rules/cwf-workflow-files.md`.
 - **Version suffix `-v<major>.<minor>`** on helper scripts only, and
-  only for genuine version-dispatch (e.g. `status-aggregator-v2.0`
-  vs `-v2.1` for v2.0/v2.1 template formats). **Never on skills.**
+  only for genuine version-dispatch (e.g. `status-aggregator-v2.1`,
+  routed by `CWF::VersionRouter`; a future layout's backend gets its own
+  suffix). **Never on skills.**
   Skill versioning is tracked by the repo's git tag, not the filename.
 - **`<name>.d/` subdirectory pattern** for helper-script subcommand
   dispatch (e.g. `context-manager` + `context-manager.d/location`).
@@ -135,7 +136,10 @@ contract as a `cwf-manage` subcommand, because an installed copy's
 skills, CI or memories can name them. Rename with the old name kept as
 an alias that warns once on stderr naming the new one, through one
 helper (`CWF::Common::resolve_renamed_flag`); remove it in the next
-minor. The Task 306 rows:
+minor. The Task 306 aliases are the exception (owner decision, Task 308):
+they stay for one release past `v2.0.x`, because `v2.0.x` is itself a major
+release whose other breaking change is the dropped v2.0 format. The Task
+306 rows:
 
 | Old | New | Old name, until removed |
 |---|---|---|
@@ -219,9 +223,10 @@ asymmetry should not be hidden.
 Phase-skill ↔ phase-letter table that must stay in sync on rename:
 `.claude/rules/cwf-workflow-files.md`.
 
-Helper scripts using version-suffix dispatch:
-- `.cwf/scripts/command-helpers/status-aggregator-v2.0` / `-v2.1`
-- `.cwf/scripts/command-helpers/context-inheritance-v2.0` / `-v2.1`
+Helper scripts using version-suffix dispatch (one routable layout today, v2.1;
+`CWF::VersionRouter` is where a future one is added):
+- `.cwf/scripts/command-helpers/status-aggregator-v2.1`
+- `.cwf/scripts/command-helpers/context-inheritance-v2.1`
 
 Helper scripts using the `<name>.d/` subcommand pattern:
 - `context-manager` + `context-manager.d/{location,hierarchy,inheritance,version}`

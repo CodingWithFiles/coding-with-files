@@ -156,35 +156,6 @@ was created. A difference is a violation until the owner approves it. See
   at all, since they never pass through the owner where the export list would
   catch them.
 
-- **`status-aggregator-v2.0` is a live, deliberate exception to all of the
-  above.** Task 265 made `CWF::TaskState::state_done` answer `undef` when there
-  is nothing to measure against, and guarded every consumer **except** this one:
-  an owner decision, on the grounds that v2.0 is deprecated and slated for
-  removal, so guarding it would be work spent twice.
-
-  The consequence is that the abstraction's central promise — a consumer reports
-  "could not assess" rather than a confident wrong number — **does not hold on
-  this path**. `:245` warns on an uninitialised value, `:254` renders `- %`, and
-  `:368` emits `"progress": ` with nothing after the colon, which is malformed
-  JSON to a machine consumer.
-
-  **It is bounded by the router, not by the aggregator.** The exposure was
-  briefly reachable from an ordinary v2.1 tree: `detect_version` returned `v2.0`
-  for any invocation with no task argument, so a plain `/cwf-status` routed
-  here, and this aggregator's walk has no format gate. Task 265 changed that
-  default to `v2.1` — the correct default independently, since a whole-tree
-  sweep spans both formats and only the v2.1 helpers ask the format question
-  **per directory**, through `CWF::TaskLayout::resolve`.
-
-  **What remains** is reachable only by *explicitly naming* a v2.0-format task
-  whose type is unsupported. Measured, not assumed: that invocation still emits
-  `{"progress": }`, while the same directory through the default emits
-  `{"progress": null}`. `t/versionrouter.t` pins both halves.
-
-  Recorded here because this section is what a reviewer is handed. The removal
-  is BACKLOG's *Remove the v2.0 workflow-file format and its aggregator*, and
-  the test characterises the defect rather than asserting it away.
-
 - **A refusal is transient; what it cost the task used to be permanent.** The
   warning is printed once, at creation. The refused phase is still counted by
   `template_phase_entries`, so until Task 285 `CWF::TaskLayout` and

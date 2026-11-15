@@ -95,13 +95,16 @@ subtest 'TC-4.4: a leftover phase the type lacks' => sub {
        "Current phase is not a phase of this task's type; cannot name the next phase");
 };
 
-subtest 'TC-4.5: a v2.0 layout names no skill' => sub {
+# Task 308: a v2.0 task is refused (exit 66) and names no skill.
+subtest 'TC-4.5: a v2.0 layout is refused and names no skill' => sub {
     my ($root, $dir) = make_task(type => 'feature', version => '2.0',
                                  files => ['a-plan.md', 'b-requirements.md', 'c-design.md']);
     write_file("$dir/a-plan.md", phase_file('Finished', '2.0'));
-    my (undef, @out) = control($root, 'a-plan');
-    is($out[1], 'Phase set could not be determined; cannot name the next phase');
-    unlike(join("\n", @out), qr{/cwf-}, 'no /cwf- name for a v2.0 stem');
+    local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($root);
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, $CONTROL, '--current-phase=a-plan', '--task-num=1');
+    is($rc, 66, 'exit 66');
+    like($err, qr/uses the old v2\.0 phase-file names/, 'the refusal');
+    unlike($out, qr{/cwf-}, 'no /cwf- name for a v2.0 stem');
 };
 
 subtest 'TC-4.6: no caller text is echoed' => sub {

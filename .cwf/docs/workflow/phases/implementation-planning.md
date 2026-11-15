@@ -2,7 +2,7 @@
 
 > Part of the [Phases](../phases.md) reference.
 
-**File**: `d-implementation-plan.md` (v2.0 and v2.1)
+**File**: `d-implementation-plan.md`
 
 **Purpose**: Plan the implementation approach following approved design, defining steps, files to modify, and validation criteria.
 
@@ -34,7 +34,6 @@
 **Checkpoint Commit**: See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `d-implementation-plan.md`
 
 **Transition Triggers**:
-- **Primary → Implementation Execution** (v2.1): Plan complete, ready to execute `/cwf-implementation-exec`
-- **Primary → Testing** (v2.0): Implementation complete, all tests passing
+- **Primary → Implementation Execution**: Plan complete, ready to execute `/cwf-implementation-exec`
 - **Alternative → Design**: Planning reveals design gaps
 - **Alternative → Decomposition**: Planning shows task too complex, create subtasks

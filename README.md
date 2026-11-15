@@ -216,10 +216,12 @@ CWF uses `v{major}.{minor}.{task_num}` semver tags:
 - **minor**: new user-visible features (new skills, workflow phases, helper scripts)
 - **patch**: CWF task number of the most recently completed task at time of tagging
 
-**Workflow-file format v2.0 is deprecated.** New tasks use format v2.1, the ten phase
-files `a-task-plan.md` … `j-retrospective.md`. CwF still reads task directories in the
-older eight-file v2.0 format (`a-plan.md` … `h-retrospective.md`) in this release, and
-the next release removes that support.
+**Workflow-file formats.** New tasks use format v2.2, the ten phase files
+`a-task-plan.md` … `j-retrospective.md`. Format v2.1 (the same file names) is deprecated:
+migrate it with `.cwf/scripts/migrations/migrate-v2.1-to-v2.2` (see
+[INSTALL.md](INSTALL.md#format-v22-migrating-phase-files)). The older eight-file v2.0
+format (`a-plan.md` … `h-retrospective.md`) is no longer read since `v2.0.x`;
+`v1.1.307` is the last release that reads it.
 
 [Installation Management](COMMANDS.md#installation-management-cwf-manage) covers listing
 and installing upgrades. Run `git describe --tags --always` for the current working-tree version.

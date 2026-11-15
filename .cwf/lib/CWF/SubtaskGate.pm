@@ -7,6 +7,7 @@ use Exporter 'import';
 use CWF::TaskPath qw(resolve find_children);
 use CWF::TaskState qw(state_done status_get status_is_terminal);
 use CWF::TaskLayout ();
+use File::Basename ();
 
 our @EXPORT_OK = qw(
     nonterminal_children
@@ -145,6 +146,13 @@ sub nonterminal_children {
 
     my @blocked;
     for my $child (find_children($task->{num}, $base_dir)) {
+        # A v2.0 child is not read and does not block (Task 308): one notice.
+        if (CWF::TaskPath::is_v20_record($child)) {
+            my $name = CWF::TaskLayout::clamp_name(File::Basename::basename($child->{full_path})) // '(withheld)';
+            warn "[CWF] notice: subtask $name uses $CWF::TaskPath::V20_NAMES; "
+               . "it is not read and does not block this task\n";
+            next;
+        }
         # Out of band, not encoded into the payload. The contract two layers
         # down chose `determined => 0|1` precisely so this fact never has to be
         # read back out of the value's content; signalling it here as a magic

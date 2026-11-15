@@ -4,16 +4,9 @@ Detailed guidance for each phase in the CwF system. Each phase's guide includes 
 
 Per-phase guidance lives in its own file under [`phases/`](phases/) — see the [Phases](#phases) index below. Read the single file for the phase you are in; there is no need to read this whole document.
 
-## Version Differences
+## Formats
 
-**v2.0 Format** (8 phases): a-task-plan, b-requirements-plan, c-design-plan, d-implementation-plan, f-testing-plan, h-rollout, i-maintenance, j-retrospective
-
-**v2.1 Format** (10 phases): v2.0 phases + e-testing-plan (moved from f), f-implementation-exec, g-testing-exec (note: e and f swapped from v2.0 order)
-- Separates planning from execution for implementation and testing
-- Enables clear distinction between "what we'll do" (planning) and "what we did" (execution)
-- Planning phases focus on approach, execution phases focus on actual results
-
-This document covers all phases for both v2.0 and v2.1 formats.
+New tasks use **format v2.2**: ten phase files, `a-task-plan.md` … `j-retrospective.md`, with planning and execution separate for implementation and testing (`d-`/`f-`, `e-`/`g-`). Format v2.1 has the same file names and is deprecated (migrate it with `migrate-v2.1-to-v2.2`). The older eight-file v2.0 names (`a-plan.md` … `h-retrospective.md`) are no longer read since `v2.0.x`; `v1.1.307` is the last release that reads them. See the glossary's [v2.0 phase-file names](../glossary.md#v20-phase-file-names).
 
 ## Status Values
 
@@ -29,10 +22,10 @@ The following status values are defined in the project configuration:
 - **In Progress** (25%): Work actively underway
 - **Testing** (75%): Testing in progress, validation ongoing
 - **Finished** (100%): Fully complete, all criteria met
-- **Cancelled** (0%): Task abandoned or superseded; terminal status, no further work expected. Document cancellation reason separately. Works with both v2.0 and v2.1 formats.
-- **Skipped** (N/A): Phase not applicable to this specific task (may also apply to entire task type) (v2.1 only)
+- **Cancelled** (0%): Task abandoned or superseded; terminal status, no further work expected. Document cancellation reason separately.
+- **Skipped** (N/A): Phase not applicable to this specific task (may also apply to entire task type)
 
-**Using "Skipped" Status** (v2.1 only):
+**Using "Skipped" Status**:
 
 Mark any phase as "Skipped" when it's not applicable. This is typically a **per-task decision** (this specific task doesn't need this phase) but may also be a **task-type pattern** (e.g., most bugfixes skip rollout).
 

@@ -1,6 +1,6 @@
 ---
 name: cwf-status
-description: Show progress across implementation guide hierarchy (v2.0)
+description: Show progress across implementation guide hierarchy
 user-invocable: true
 allowed-tools:
   - Read

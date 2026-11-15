@@ -2,15 +2,11 @@
 
 The CWF hierarchical workflow system guides tasks through structured steps from planning to retrospective. This system enables infinite task nesting while maintaining clarity and preventing scope creep through universal decomposition signals.
 
-## Version Differences
+## Formats
 
-**v2.0 Format** (8 phases): Eight lettered phases (a-h) covering plan, requirements, design, implementation, testing, rollout, maintenance, retrospective.
+New tasks use **format v2.2**, ten phases that separate planning from execution for implementation and testing: distinct phases for "what we'll do" (planning) versus "what we did" (execution). Test planning (e) comes before implementation execution (f), reflecting the philosophy that **test planning is a thinking tool** - it forces you to understand what "working" means before you start implementing. Format v2.1 has the same phases and file names and is deprecated; the older eight-file v2.0 names are no longer read (see the glossary's [v2.0 phase-file names](../glossary.md#v20-phase-file-names)).
 
-**v2.1 Format** (10 phases): Extends v2.0 by separating planning from execution for implementation and testing. This creates distinct phases for "what we'll do" (planning) versus "what we did" (execution). File order was corrected to place test planning (e) before implementation execution (f), reflecting the philosophy that **test planning is a thinking tool** - it forces you to understand what "working" means before you start implementing.
-
-This document describes the v2.1 workflow format.
-
-## Ten Phases (v2.1)
+## Ten Phases
 
 Each task progresses through lettered phases (a-j), each with a dedicated phase file and skill:
 
@@ -32,7 +28,7 @@ Each task progresses through lettered phases (a-j), each with a dedicated phase 
 
 ### Philosophy: Test Planning as Thinking Tool
 
-The v2.1 workflow places test planning (e-testing-plan.md) before implementation execution (f-implementation-exec.md) because **test planning is fundamentally a thinking tool**. By defining what "working" means and how you'll verify it before you start writing implementation code, you:
+The workflow places test planning (e-testing-plan.md) before implementation execution (f-implementation-exec.md) because **test planning is fundamentally a thinking tool**. By defining what "working" means and how you'll verify it before you start writing implementation code, you:
 - Clarify requirements and acceptance criteria
 - Identify edge cases and error conditions early
 - Establish measurable success criteria

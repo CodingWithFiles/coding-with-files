@@ -5,7 +5,7 @@
 # backend, keep the top-level exit, and never echo a refused input; and
 # `context-manager hierarchy --format=json` carries parent_num.
 #
-#   TC-1..TC-3  inheritance forms, v2.1 and v2.0, top-level exit 3
+#   TC-1..TC-3  inheritance forms, v2.0 refused (exit 66), top-level exit 3
 #   TC-4, TC-5  failures distinct from top-level, input never echoed
 #   TC-6        status accepts task-ids and still sweeps with none
 #   TC-11       hierarchy parent_num
@@ -76,14 +76,21 @@ subtest 'TC-1: inheritance accepts the task-ids of a v2.1 subtask' => sub {
     is(scalar(grep { $_ eq $outs[0] } @outs), scalar @outs, 'every form gives the identical map');
 };
 
-subtest 'TC-2: a v2.0 subtask is routed to the v2.0 backend' => sub {
-    plan tests => 4;
-    my ($o1, $e1, $r1) = inh('2.1');
-    my ($o2, $e2, $r2) = inh("$IG/2-feature-old/2.1-bugfix-oldchild");
-    is($r1, 0, 'exit 0 by task-num') or diag $e1;
-    is($r2, 0, 'exit 0 by absolute path') or diag $e2;
-    is($o2, $o1, 'identical output');
-    like($o1, qr/a-plan\.md/, 'v2.0 file names in the parent map');
+# Task 308: a named v2.0 task is refused (exit 66) through both dispatchers,
+# before either routes it to a backend.
+subtest 'TC-2: a named v2.0 task is refused through both dispatchers' => sub {
+    my @cases = (['inheritance', \&inh, '2.1'],
+                 ['inheritance', \&inh, "$IG/2-feature-old/2.1-bugfix-oldchild"],
+                 ['status',      \&st,  '2'],
+                 ['status',      \&st,  '--workflow', '2.1']);
+    plan tests => 3 * @cases;
+    for my $c (@cases) {
+        my ($name, $run, @argv) = @$c;
+        my ($o, $e, $rc) = $run->(@argv);
+        is($rc, 66, "$name @argv: exit 66");
+        like($e, qr/uses the old v2\.0 phase-file names/, "$name @argv: the refusal");
+        is($o, '', "$name @argv: nothing on stdout");
+    }
 };
 
 subtest 'TC-3: a top-level task keeps exit 3, in text and JSON' => sub {
@@ -148,7 +155,7 @@ subtest 'TC-4b: a bare task-num keeps its baseline resolution' => sub {
 };
 
 subtest 'TC-5: the backends refuse unresolved input directly, without echoing it' => sub {
-    my @b = qw(context-inheritance-v2.1 context-inheritance-v2.0);
+    my @b = qw(context-inheritance-v2.1);
     plan tests => 2 * 2 * @b;
     for my $b (@b) {
         for my $in ('9-x-y', '1;touch PWNED') {
@@ -178,9 +185,9 @@ subtest 'TC-6: status accepts task-ids and still sweeps with none' => sub {
     my ($a2, $e2, $r2) = st("$IG/1-chore-parent/1.1-bugfix-child");
     is($r1, 0, '1.1: exit 0') or diag $e1;
     is($a2, $a1, 'task-num and absolute path give identical output');
-    my ($w, $we, $wr) = st('--workflow', "$IG/2-feature-old/2.1-bugfix-oldchild");
+    my ($w, $we, $wr) = st('--workflow', "$IG/1-chore-parent/1.1-bugfix-child");
     is($wr, 0, 'option first, then a path: exit 0') or diag $we;
-    like($w, qr/a-plan\.md/, 'v2.0 phase files shown');
+    like($w, qr/a-task-plan\.md/, 'phase files shown');
     my ($n, $ne, $nr) = st('98-feature-nope');
     is($nr, 2, 'unknown task-id: exit 2');
     unlike($ne, qr/98-feature-nope/, 'not echoed');

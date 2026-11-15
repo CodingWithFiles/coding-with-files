@@ -92,6 +92,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [task level](#task-level)
 - [task-shaped](#task-shaped)
 - [broken task tree](#broken-task-tree)
+- [v2.0 phase-file names](#v20-phase-file-names)
 - [tracker id](#tracker-id)
 - [wf](#wf)
 - [workflow](#workflow)
@@ -789,7 +790,7 @@ is deliberately out of reach of a self-certification.
 
 The owner's `reason:` on a `closure:` item in a v2.1 to v2.2 migration record: it waives
 the refusal the v2.1 [closure gate](#closure-gate) gives a Finished phase, so
-`migrate-v2.1-to-v2.2 --write` can migrate the tree. It counts only as committed, and
+`migrate-v2.1-to-v2.2 --write` can migrate the task's phase files. It counts only as committed, and
 only while the record's `found:` is the refusal the gate reports now; when the refusal
 changes the reason is dropped. Not the [code-review waiver](#code-review-waiver), and not
 the `waived` token of `workflow.closure.refuse-on-states`.
@@ -1076,6 +1077,23 @@ guard denies with `tree:broken`, and `validate` prints its integrity report firs
 
 ---
 
+## v2.0 phase-file names
+
+The eight-file layout of format v2.0 (`a-plan.md` … `h-retrospective.md`). **Unsupported
+since `v2.0.x`**; `v1.1.307` is the last release that reads it, and there is no migration
+from it. A command that names such a task stops with exit 66 and says so: keep the task as
+history, read it with `v1.1.307`, or remove its directory with `git rm -r`. Lookups and
+sweeps do not stop: they skip it, or list it as unsupported (`cwf-manage validate`,
+`workflow-manager status`, the migrations). The refusal shares the
+[broken task tree](#broken-task-tree)'s trap, `$CWF::TaskPath::TRAP_BROKEN_TREE`: under
+it the refusal dies with a `CWF::TaskPath::UnsupportedLayout` object instead of exiting.
+Despite its name, a caller that sets the trap must expect both objects.
+`CWF::TaskPath::dir_is_v20` is the one test of whether a directory is one, and
+`CWF::TaskPath::is_v20_record` the same test on a task record.
+**See**: [broken task tree](#broken-task-tree), [phase set](#phase-set)
+
+---
+
 ## task-id
 
 Any identifier a CwF helper accepts for an existing task: a [task-num](#task-num), a
@@ -1164,15 +1182,6 @@ pedantic: an empty phase set reads as "this task is terminal" to
 `CWF::SubtaskGate`, so conflating the two opened the closure gate on exactly the
 tasks nobody could assess. Consumers report "could not assess" rather than a
 confident zero; `CWF::Validate::PerlConventions` enforces the boundary.
-
-**With one deliberate exception**: `status-aggregator-v2.0` is unguarded, by
-owner decision, because the v2.0 format is slated for removal. On that path an
-unassessable task renders as `- %` and as malformed JSON rather than as "could
-not assess". It is reached only by *explicitly naming* a v2.0-format task — the
-no-argument default routes to the v2.1 helpers, which resolve each directory's
-format individually. See
-[central-template-pool.md](../abstractions/central-template-pool.md)
-§ "Where it leaks".
 
 Consumers do not call a backend directly. `CWF::TaskLayout` is the owner of the
 pair *(task directory, phase set)*: `resolve` gives the set a directory expects,
@@ -1461,7 +1470,7 @@ task-path, or for CONFIG and SECTION_REFS kinds a repository file — and, for
 some kinds, an item. The kinds: [off-set](#off-set) files, the history check's
 `no-templates` and `root-commit`, applied [phase-set
 approvals](#phase-set-approval) (with the approved set and type), unrecorded
-phase sets, unusable type headers, unmigrated trees, retired and renamed CONFIG
+phase sets, unusable type headers, unmigrated phase files, retired and renamed CONFIG
 keys, unresolved citation targets and unscanned files. Nothing else can be
 baselined: not a violation, not a security or integrity line, not a line saying
 a check did not run, and not a file or citation outside the repository. Written

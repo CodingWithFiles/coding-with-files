@@ -33,13 +33,25 @@ our @EXPORT_OK = qw(
     find_first_free next_task_num version_compare walk_task_tree
     diag_path error_line is_task_shaped read_task_level
     check_task_level broken_tree rethrow_if_broken is_broken_tree reroot
+    unsupported_layout is_unsupported_layout dir_is_v20 is_v20_record refuse_if_unsupported
 );
 
 # Set by a caller that must keep its own posture on a broken task tree (a hook,
-# validate, delete's re-check): see broken_tree. NO INITIALISER: the post-checkout
-# part sets it before a runtime require loads this module, and `= 0` here would
-# reset it when the module loads.
+# validate, delete's re-check): see broken_tree. DESPITE THE NAME it also traps
+# the v2.0 refusal (unsupported_layout), so a hook never exits 66: a trapping
+# caller must expect a CWF::TaskPath::UnsupportedLayout as well as a
+# CWF::TaskPath::BrokenTree (is_unsupported_layout). NO INITIALISER: the
+# post-checkout part sets it before a runtime require loads this module, and
+# `= 0` here would reset it when the module loads.
 our $TRAP_BROKEN_TREE;
+
+# The last release that reads the v2.0 phase-file names (Task 308).
+our $LAST_V20_RELEASE = 'v1.1.307';
+# The one wording of the v2.0 refusal: what such a task uses, and what to do.
+our $V20_NAMES  = 'the old v2.0 phase-file names';
+our $V20_UNREAD = 'which this version of CwF no longer reads';
+our $V20_REMEDY = "keep it as history, read it with CwF $LAST_V20_RELEASE, or remove its"
+                . ' directory with `git rm -r`';
 
 # Find the implementation-guide base directory
 # Searches from current directory or script location
@@ -495,6 +507,71 @@ sub is_broken_tree {
     return Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::BrokenTree') ? 1 : 0;
 }
 
+# Refuse a task that uses the v2.0 phase-file names (Task 308, D4). The shape of
+# broken_tree with its own class and code: under $TRAP_BROKEN_TREE it dies with a
+# CWF::TaskPath::UnsupportedLayout; otherwise the message on STDERR, exit 66.
+#
+# Raise sites: only the task a caller was NAMED — the _coalesce result of
+# resolve_arg / resolve_num_first, and the direct resolve_num callers that act on
+# their argument, through refuse_if_unsupported. resolve_num, resolve_any and the
+# find_* walks never raise: they return the record with {format} '2.0', and a
+# caller looking at some OTHER task (a sibling, candidate, parent, stack line or
+# sweep walk) treats that record as "unsupported, skip".
+#
+# Args: $task_path - the task directory (full or relative)
+#
+sub unsupported_layout {
+    my ($task_path) = @_;
+    my $err = CWF::TaskPath::UnsupportedLayout->new($task_path);
+    die $err if $TRAP_BROKEN_TREE;
+    print STDERR "$err";
+    exit 66;
+}
+
+sub is_unsupported_layout {
+    my ($err) = @_;
+    return Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::UnsupportedLayout') ? 1 : 0;
+}
+
+# THE "is this directory a v2.0 task?" predicate: true only when detect_format
+# says '2.0'. A format-version refusal or an unreadable directory is no v2.0
+# evidence (false); a broken tree, or any other error, is rethrown.
+sub dir_is_v20 {
+    my ($dir) = @_;
+    my $format;
+    eval { $format = detect_format($dir); 1 } or do {
+        my $err = $@;
+        rethrow_if_broken($err);
+        return 0 if is_format_version_refusal($err) || is_unreadable($err);
+        die $err;
+    };
+    return defined $format && $format eq '2.0' ? 1 : 0;
+}
+
+# The same test on a full task record (resolve_num, resolve_any, find_*).
+sub is_v20_record {
+    my ($rec) = @_;
+    return ref $rec eq 'HASH' && ($rec->{format} // '') eq '2.0' ? 1 : 0;
+}
+
+# Raise unsupported_layout for a v2.0 task. Takes a full task record (tests its
+# {format}) or a task directory (dir_is_v20). Fails closed: a hash with no
+# `format` key (an enumerate_tasks brief record, a TaskLayout::resolve hash) is a
+# programming error, never a pass.
+sub refuse_if_unsupported {
+    my ($rec_or_dir) = @_;
+    croak 'refuse_if_unsupported: no task given' unless defined $rec_or_dir;
+    if (ref $rec_or_dir eq 'HASH') {
+        croak 'refuse_if_unsupported: a record with no format key (pass a full task record or a directory)'
+            unless exists $rec_or_dir->{format};
+        unsupported_layout($rec_or_dir->{full_path}) if is_v20_record($rec_or_dir);
+        return;
+    }
+    croak 'refuse_if_unsupported: expected a task record or a directory' if ref $rec_or_dir;
+    unsupported_layout($rec_or_dir) if dir_is_v20($rec_or_dir);
+    return;
+}
+
 # A directory that could not be read (Task 290): dies with a
 # CWF::TaskPath::Unreadable, so a trap tells it from any other error by type —
 # never by text, which a filesystem name can carry. Uncaught, it prints as the
@@ -583,6 +660,45 @@ sub reroot {
             '`1-chore-rollup/` (implementation-guide/1-chore-rollup).',
             $rule;
         return join("\n", @lines) . "\n";
+    }
+}
+
+{
+    package CWF::TaskPath::UnsupportedLayout;
+
+    use strict;
+    use warnings;
+    use File::Basename ();
+    use overload '""' => sub { $_[0]->message }, fallback => 1;
+
+    # The label is made here, through the clamp, so no caller can skip it.
+    sub new {
+        my ($class, $task_path) = @_;
+        return bless { label => _label($task_path) }, $class;
+    }
+    sub label { return $_[0]->{label} }
+
+    # The task-path under the task root when the directory is under it, else
+    # its basename; '(withheld)' when the clamp refuses it.
+    sub _label {
+        my ($path) = @_;
+        return '(withheld)' unless defined $path && length $path;
+        $path =~ s{/+\z}{};
+        my $rel;
+        my $base = eval { CWF::TaskPath::find_base_dir() };
+        my $real = defined $path && -d $path ? Cwd::abs_path($path) : undef;
+        if (defined $base && defined $real && index($real, "$base/") == 0) {
+            $rel = substr($real, length($base) + 1);
+        }
+        $rel //= File::Basename::basename($path);
+        require CWF::TaskLayout;
+        return CWF::TaskLayout::clamp_task_path($rel) // '(withheld)';
+    }
+
+    sub message {
+        my ($self) = @_;
+        return "[CWF] Task `$self->{label}` uses $CWF::TaskPath::V20_NAMES, $CWF::TaskPath::V20_UNREAD. "
+             . ucfirst($CWF::TaskPath::V20_REMEDY) . ".\n";
     }
 }
 
@@ -1055,6 +1171,8 @@ sub _coalesce {
         }
     }
 
+    # The named task: the one raise site in this module (see unsupported_layout).
+    refuse_if_unsupported($resolved);
     return ($resolved, undef);
 }
 

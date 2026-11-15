@@ -36,7 +36,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/implementation-planning.md` for detailed implementation phase guidance.
 
 **Step 6 (Execute)**:
-- Open d-implementation-plan.md (v2.1) or d-implementation.md (v2.0) or implementation.md (v1.0)
+- Open d-implementation-plan.md
 - **Focus on**: Files to modify, implementation steps, code changes, test coverage, validation criteria
 - **Avoid**: Design rationale, business requirements, deployment strategies
 - Workflow: Patterns first → Test → Minimal impl → Refactor green → Commit explains "why"

@@ -14,18 +14,17 @@ use File::Basename ();
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use CWFTest::Fixtures qw(create_git_repo write_file run_cmd repo_root);
-require CWF::WorkflowFiles::V20;
 require CWF::WorkflowFiles::V21;
 
 our @EXPORT_OK = qw(VERSIONS new_repo mk_task build_valid guard_matrix agg);
 
-use constant VERSIONS => qw(v2.0 v2.1);
+# v2.0 was dropped at Task 308 (its aggregator is removed).
+use constant VERSIONS => qw(v2.1);
 
 # The phase files of $type in $version's naming.
 sub phase_files {
     my ($version, $type) = @_;
-    my $mod = $version eq 'v2.0' ? 'CWF::WorkflowFiles::V20' : 'CWF::WorkflowFiles::V21';
-    return @{ $mod->can('get_workflow_files')->($type) };
+    return @{ CWF::WorkflowFiles::V21::get_workflow_files($type) };
 }
 
 # A git repository with an empty implementation-guide; returns ($repo, $base).

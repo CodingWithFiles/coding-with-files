@@ -198,6 +198,29 @@ subtest 'FR2/FR3/FR5: cross-version-gap update runs target laydown' => sub {
     is($vrc, 0, 'validate passes post-update (exact perms ≤ ceiling, FR5)') or diag $vout;
 };
 
+# Task 308 NFR5 / AC10: an update over a project holding a v2.0 task succeeds and
+# leaves that task's files byte-identical.
+subtest 'Task 308: update with a v2.0 task leaves it byte-identical' => sub {
+    my $base = tempdir(CLEANUP => 1);
+    my $consumer = "$base/consumer";
+    my $upstream = build_upstream("$base/upstream", 2);
+    my ($irc, $iout) = install_consumer($consumer, $upstream, 'v0.0.1');
+    is($irc, 0, 'install v0.0.1 succeeds') or diag $iout;
+    my $old = "$consumer/implementation-guide/3-feature-old";
+    my %want;
+    for my $f (qw(a-plan.md b-requirements.md c-design.md d-implementation.md)) {
+        $want{$f} = "# $f\n\n## Status\n**Status**: Finished\n";
+        write_file("$old/$f", $want{$f});
+    }
+    git_ok($consumer, 'add', '-A');
+    git_ok($consumer, 'commit', '-q', '-m', 'a v2.0 task');
+    my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.2');
+    is($urc, 0, 'update succeeds') or diag $uout;
+    is(read_file("$old/$_"), $want{$_}, "$_ byte-identical") for sort keys %want;
+    my (undef, $porc) = run(cmd => ['git', '-C', $consumer, 'status', '--porcelain', '--', 'implementation-guide/3-feature-old']);
+    is($porc, '', 'nothing changed or added in its directory');
+};
+
 subtest 'FR6: manifest-SHA pin survives a second update' => sub {
     my $base = tempdir(CLEANUP => 1);
     my $consumer = "$base/consumer";

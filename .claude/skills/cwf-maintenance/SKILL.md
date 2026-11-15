@@ -31,7 +31,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/maintenance.md` for detailed maintenance phase guidance.
 
 **Step 6 (Execute)**:
-- Open i-maintenance.md (v2.1) or g-maintenance.md (v2.0) or maintenance.md (v1.0)
+- Open i-maintenance.md
 - **Focus on**: Monitoring requirements, maintenance tasks, incident response, performance optimisation
 - **Avoid**: Initial implementation details, design decisions, testing procedures
 - Key content: monitoring, alerting, maintenance schedule, common issues, runbooks

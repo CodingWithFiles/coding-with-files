@@ -417,6 +417,7 @@ unless ($task_info && $task_info->{full_path}) {
     warn "$PROG: task '$task_num' not found\n";
     exit 1;
 }
+CWF::TaskPath::refuse_if_unsupported($task_info);
 my $task_dir = $task_info->{full_path};
 
 # The round this phase keeps in this task's format version (Task 302.6), read

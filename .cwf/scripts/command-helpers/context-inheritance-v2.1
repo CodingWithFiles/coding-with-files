@@ -87,7 +87,8 @@ for my $d (1 .. $#path_parts) {
     if ($parent_info) {
         push @parent_tasks, {
             num => $parent_num,
-            dir => $parent_info->{full_path}
+            dir => $parent_info->{full_path},
+            v20 => CWF::TaskPath::is_v20_record($parent_info),
         };
     }
 }
@@ -108,6 +109,22 @@ foreach my $parent (@parent_tasks) {
     my $parent_name = basename($parent_dir);
 
     my @files_data;
+
+    # A v2.0 parent is not read (Task 308): omitted with a notice and a marker,
+    # and the child's context still prints. The name is clamped: it is printed.
+    if ($parent->{v20}) {
+        my $label = CWF::TaskLayout::clamp_name($parent_name) // '(withheld)';
+        print STDERR "[CWF] notice: parent $label uses $CWF::TaskPath::V20_NAMES; "
+                   . "its context is omitted\n";
+        push @parent_data, {
+            name        => $label,
+            num         => $parent->{num},
+            files       => [],
+            unsupported => 1,
+            reason      => "it uses $CWF::TaskPath::V20_NAMES",
+        };
+        next;
+    }
 
     # compare(), not resolve() plus a -f loop. The owner answers both halves
     # in one call — which files the type's phase set expects, and which of
@@ -246,6 +263,10 @@ if ($format eq "json") {
             $record{undeterminable} = JSON::PP::true;
             $record{reason}         = $parent->{reason};
         }
+        if ($parent->{unsupported}) {
+            $record{unsupported} = JSON::PP::true;
+            $record{reason}      = $parent->{reason};
+        }
         push @out, \%record;
     }
 
@@ -262,6 +283,10 @@ if ($format eq "json") {
 
         if ($parent->{undeterminable}) {
             print "Parent could not be read: $parent->{reason}.\n\n";
+            next;
+        }
+        if ($parent->{unsupported}) {
+            print "Parent omitted: $parent->{reason}.\n\n";
             next;
         }
 

@@ -7,6 +7,8 @@ use warnings;
 use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
+use File::Path ();
+use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
@@ -157,6 +159,46 @@ subtest 'generate_context() - returns parent data with files' => sub {
     ok(@ctx == 1, 'returns one parent data entry');
     ok(defined $ctx[0]{files}, 'parent data has files key');
     ok(@{$ctx[0]{files}} >= 0, 'files is an arrayref');
+};
+
+#==============================================================================
+# Task 308: mixed hierarchies through context-inheritance-v2.1
+#==============================================================================
+
+subtest 'Task 308: a v2.0 parent is omitted with a notice and a marker' => sub {
+    my $repo = CWFTest::Fixtures::create_git_repo(tempdir(CLEANUP => 1))
+        or plan skip_all => 'git unavailable';
+    my $ig = "$repo/implementation-guide";
+    my $v20 = sub { CWFTest::Fixtures::create_v20_task($_[0], 'In Progress') };
+    # v2.0 parent over a v2.1 child; and v2.1 > v2.0 > v2.1; and a hostile name.
+    $v20->("$ig/1-feature-old");
+    CWFTest::Fixtures::create_task_chain("$ig/1-feature-old", '1.1-chore-new');
+    CWFTest::Fixtures::create_task_chain($ig, '2-feature-top');
+    $v20->("$ig/2-feature-top/2.1-feature-mid");
+    CWFTest::Fixtures::create_task_chain("$ig/2-feature-top/2.1-feature-mid", '2.1.1-chore-leaf');
+    $v20->("$ig/3-feature-\x{e9}vil");
+    CWFTest::Fixtures::create_task_chain("$ig/3-feature-\x{e9}vil", '3.1-chore-c');
+
+    my $H = "$FindBin::Bin/../.cwf/scripts/command-helpers/context-inheritance-v2.1";
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $H, '1.1');
+    is($rc, 0, 'v2.0 parent: exit 0') or diag $err;
+    like($err, qr/parent 1-feature-old uses the old v2\.0 phase-file names/, 'the notice');
+    like($out, qr/Parent omitted: it uses the old v2\.0 phase-file names/, 'the text marker');
+    ($rc, $out) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $H, '1.1', '--format=json');
+    my $doc = eval { JSON::PP->new->decode($out) } || {};
+    ok($doc->{parent_tasks}[0]{unsupported}, 'the JSON marker');
+
+    ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $H, '2.1.1', '--format=json');
+    is($rc, 0, 'v2.1 > v2.0 > v2.1: exit 0') or diag $err;
+    $doc = eval { JSON::PP->new->decode($out) } || {};
+    my %by = map { ($_->{task_num} => $_) } @{ $doc->{parent_tasks} || [] };
+    ok($by{2} && !$by{2}{unsupported} && @{ $by{2}{files} }, 'the v2.1 grandparent is read');
+    ok($by{'2.1'} && $by{'2.1'}{unsupported}, 'the v2.0 parent is marked');
+
+    ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $H, '3.1', '--format=json');
+    is($rc, 0, 'hostile name: exit 0') or diag $err;
+    unlike($out . $err, qr/\x{e9}vil/, 'the hostile name is never printed');
+    like($err, qr/parent \(withheld\)/, 'it is withheld');
 };
 
 done_testing();

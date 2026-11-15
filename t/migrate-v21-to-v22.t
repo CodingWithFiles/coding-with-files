@@ -151,8 +151,24 @@ subtest 'report mode writes only the migration record' => sub {
     like($out, qr/1-feature-tree: report; \d+ change\(s\), 0 open item/, 'reported');
     is(status_of($repo), "?? implementation-guide/.migrations/\n", 'only the migration record is new');
     my $rec = read_file("$base/.migrations/v2.2/1-feature-tree.md");
-    like($rec, qr/1\.1-chore-old: v2\.0, left untouched/, 'the v2.0 subtask is listed, untouched');
+    like($rec, qr{1-feature-tree/1\.1-chore-old: unsupported: it uses the old v2\.0 phase-file names, which this version of CwF no longer reads, left untouched},
+         'the v2.0 subtask is listed as unsupported, untouched');
     like($rec, qr{c-design-plan\.md: review block converted; header 2\.2}, 'lists the block conversion');
+    done_testing;
+};
+
+# Task 308: a v2.0 tree is named as unsupported, its name clamped.
+subtest 'a v2.0 tree is listed as unsupported' => sub {
+    my ($repo, $base) = fixture(j_header => 1);
+    for my $t ('2-feature-old', "3-feature-\x{e9}vil") {
+        CWFTest::Fixtures::create_v20_task("$base/$t", 'Finished');
+    }
+    commit_all($repo, 'v2.0 trees');
+    my ($rc, $out, $err) = run_m($repo);
+    is($rc, 0, 'exit 0') or diag "$out$err";
+    like($out, qr/^2-feature-old: unsupported: it uses the old v2\.0 phase-file names/m, 'named');
+    like($out, qr/^\(withheld\): unsupported/m, 'a hostile name is withheld');
+    unlike($out, qr/\x{e9}vil/, 'and never printed');
     done_testing;
 };
 

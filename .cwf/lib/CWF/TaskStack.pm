@@ -130,6 +130,9 @@ sub check {
         my $top = _resolve_line($frame[-1], $base)
             or return _corrupt(\%v, scalar @frame, 'the top does not name a task');
         $v{top} = $top;
+        # Task 308: never resolved, so pop still works; push and sync refuse.
+        return _corrupt(\%v, scalar @frame, "the top task uses $CWF::TaskPath::V20_NAMES")
+            if CWF::TaskPath::is_v20_record($top);
         my @chain = _chain($top, $base);
         for my $i (0 .. ($#frame > $#chain ? $#frame : $#chain)) {
             next if defined $frame[$i] && defined $chain[$i] && $frame[$i] eq $chain[$i];
@@ -186,8 +189,10 @@ sub expected_for_head {
     return ([], { head => 'other' }) unless parse_branch($out);
     my $base = _base();
     my ($task) = resolve_any($out, $base);
+    # A v2.0 task's branch is unresolved (Task 308): an empty stack, no refusal.
     return ([], { head => 'unresolved' })
-        unless $task && (format_branch(@$task{qw(num type slug)}) // '') eq $out;
+        unless $task && (format_branch(@$task{qw(num type slug)}) // '') eq $out
+            && !CWF::TaskPath::is_v20_record($task);
 
     my @chain = _chain($task, $base);
     for my $i (reverse 0 .. $#chain) {

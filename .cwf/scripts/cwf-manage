@@ -1213,9 +1213,17 @@ sub _validate_tree {
     # the pool is newer than the tree.
     {
         my ($n, $named) = $uncovered->('unmigrated', $wf ? CWF::Validate::Workflow::unmigrated_tasks() : ());
-        log_msg("validate: WORKFLOW - $n task tree(s) use the deprecated v2.1 format "
+        log_msg("validate: WORKFLOW - $n task(s) use the deprecated v2.1 format "
               . "(reported, not a violation); run .cwf/scripts/migrations/migrate-v2.1-to-v2.2 "
               . "(INSTALL.md, Update) to migrate them$named") if $n;
+    }
+    # v2.0 tasks (Task 308): reported, never blocking, always named.
+    {
+        my @open = grep { !$is_covered->('unsupported', { task => $_ }) }
+                   ($wf ? CWF::Validate::Workflow::unsupported_tasks() : ());
+        log_msg('validate: WORKFLOW - ' . scalar(@open) . " task(s) use $CWF::TaskPath::V20_NAMES, "
+              . "$CWF::TaskPath::V20_UNREAD (reported, not a violation); "
+              . "for each, $CWF::TaskPath::V20_REMEDY" . $names->(\@open)) if @open;
     }
     {
         my ($n, $named) = $uncovered->('malformed-header',

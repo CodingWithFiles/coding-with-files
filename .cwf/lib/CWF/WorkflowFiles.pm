@@ -19,7 +19,8 @@ use CWF::IO qw(read_json read_text);
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
                            headings section_bounds);
 # A load cycle (TaskPath loads this module too), accepted: neither touches the
-# other until run time, by which point both are loaded. list() croaks through it.
+# other until run time. This module no longer calls TaskPath (Task 308 removed
+# list()); the load stays because callers reach CWF::TaskPath:: through it.
 use CWF::TaskPath ();
 
 # THE `## Task Reference` section heading, for every reader of its fields
@@ -58,7 +59,7 @@ my $PHASE_SET_READ_MAX = 1_048_576;
 # qualified, and the house pattern for this module is `use CWF::WorkflowFiles ()`
 # — "imports nothing, deliberately". An export with no importer is surface for
 # nobody.
-our @EXPORT_OK = qw(list get_template_version template_version load_config workflow_file_mappings
+our @EXPORT_OK = qw(get_template_version template_version load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
                     duplicate_phase_letters config_file_present is_supported_type
                     task_reference_locate recorded_phase_set layout_version_of pool_version
@@ -548,46 +549,6 @@ sub pool_linked_names_from_dir {
 #
 sub workflow_file_mappings {
     return \@WORKFLOW_MAPPINGS;
-}
-
-# List workflow files in a task directory
-# Returns files that exist, preferring v2.0 format over v1.0
-#
-# Classified by lstat (Task 289.3): only a regular file counts, so a symlinked
-# phase file is never listed and its target never read. A new name that exists
-# but is not a regular file ends its mapping: falling back to the old name there
-# would let a stale file stand in for the link. Only ENOENT is absent (Task
-# 289.5): any other failure means the file could not be checked, and an
-# unsearchable task must never read as one with no workflow files.
-#
-# Args: $task_dir - path to task directory
-# Returns: arrayref of file paths that exist. Dies with a
-#          CWF::TaskPath::Unreadable when a name could not be checked.
-#
-sub list {
-    my ($task_dir) = @_;
-    my @files;
-
-    MAPPING: for my $mapping (@WORKFLOW_MAPPINGS) {
-        my $file_name;
-        NAME: for my $name (grep { length } $mapping->{new}, $mapping->{old}) {
-            lstat "$task_dir/$name" or do {
-                next NAME if $!{ENOENT};
-                CWF::TaskPath::unreadable("cannot search $task_dir: $!", Carp::shortmess(''));
-            };
-            $file_name = $name if -f _;
-            last NAME;
-        }
-        next MAPPING unless defined $file_name;
-        my $file_path = "$task_dir/$file_name";
-
-        push @files, {
-            path => $file_path,
-            name => $file_name,
-        };
-    }
-
-    return \@files;
 }
 
 # Get template version from a workflow file

@@ -12,7 +12,7 @@ CWF::StatusAggregator::Core - Version-agnostic status aggregation logic
 
 =head1 DESCRIPTION
 
-Core status aggregation algorithm shared across v2.0 and v2.1 workflow versions.
+Core status aggregation algorithm used by status-aggregator-v2.1.
 Accepts a list of workflow files and returns aggregated progress percentage.
 
 =cut
@@ -122,7 +122,7 @@ sub get_workflow_status {
 
 =head2 view_scope($task_id, $depth)
 
-The status view's tree (Task 289.3), for both aggregators: the task root, one
+The status view's tree (Task 289.3), for the aggregator: the task root, one
 walk of the whole tree, the task-id resolved, and the rows in scope.
 
 The walk covers the whole tree whatever the display filter, so a skipped

@@ -58,6 +58,7 @@ unless ($task) {
     print STDERR "ERROR: Task $task_num not found under $git_root/implementation-guide\n";
     exit 1;
 }
+CWF::TaskPath::refuse_if_unsupported($task);
 
 my $task_dir = $task->{full_path};
 unless ($task_dir && -d $task_dir) {

@@ -81,19 +81,12 @@ sub infer_task_context {
             my @task_nums = @candidates;
             my @task_slugs;
             my @phases;
-            my @reasons;
 
             # Get slug and phase for each candidate
             for my $task (@candidates) {
                 my $r = resolve_num($task);
                 push @task_slugs, ($r && $r->{slug}) || 'unknown';
                 push @phases, _infer_phase($r ? $r->{full_path} : undef) || 'unknown';
-            }
-
-            # Determine which signals contributed candidates
-            my @non_null = grep { !$_->{null} } @signals;
-            for my $signal (@non_null) {
-                push @reasons, $signal->{name};
             }
 
             my $context = {
@@ -103,7 +96,9 @@ sub infer_task_context {
                 task_nums => \@task_nums,
                 task_slugs => \@task_slugs,
                 phases => \@phases,
-                reasons => \@reasons,
+                # The signals that counted (Task 308: a deliberate v2.0 vote
+                # is named, marked `(v2.0)`).
+                reasons => $correlation->{reasons},
                 signals => \@signals,
                 correlation => $correlation,
             };
@@ -149,6 +144,26 @@ sub infer_task_context {
     return $result;
 }
 
+# Votes from the heuristic signals: a vote for a v2.0 task from one of these is
+# dropped. Any other signal, a future one included, is deliberate.
+my %HEURISTIC_SIGNAL = (recency => 1, progress => 1);
+
+# Split live votes by the v2.0 rule (Task 308), resolving each task once.
+# Returns (\@kept, \@v20_votes): the votes that count, and the deliberate votes
+# for a v2.0 task, which count against agreement but name no candidate.
+sub _split_v20_votes {
+    my (@live) = @_;
+    my (%is_v20, @kept, @v20_votes);
+    for my $s (@live) {
+        my $top = $s->{top};
+        my $old = defined $top
+            && ($is_v20{$top} //= CWF::TaskPath::is_v20_record(resolve_num($top)));
+        if    (!$old)                                    { push @kept, $s }
+        elsif (!$HEURISTIC_SIGNAL{ $s->{name} // '' })   { push @v20_votes, $s }
+    }
+    return (\@kept, \@v20_votes);
+}
+
 sub get_all_signals {
     my @signals;
 
@@ -167,7 +182,15 @@ sub get_all_signals {
 sub correlate_signals {
     my ($signals) = @_;
 
-    my @non_null = grep { !$_->{null} } @$signals;
+    # A v2.0 task is no candidate (Task 308), so it is never chosen and never
+    # reaches a raise site. From the heuristic signals (recency, progress) its
+    # vote is dropped: an old v2.0 task left In Progress must not block current
+    # work. From a deliberate one (branch, worktree, state) it still counts
+    # against agreement: dropping it would turn "HEAD is on a v2.0 branch,
+    # recency names a v2.1 task" into a confident pick, and the planning-write
+    # guard allows on a confident pick.
+    my ($kept, $v20_votes) = _split_v20_votes(grep { !$_->{null} } @$signals);
+    my @non_null = @$kept;
 
     if (@non_null == 0) {
         return { confidence => 'no_signals' };
@@ -180,6 +203,23 @@ sub correlate_signals {
     my %seen;
     $seen{$_}++ for @top_tasks;
     my @unique = keys %seen;
+
+    # The reasons an uncorrelated result names: every vote that counted, a
+    # deliberate v2.0 vote marked as such, so the result says why.
+    my @reasons = ((map { $_->{name} } @non_null), (map { "$_->{name}(v2.0)" } @$v20_votes));
+    # The one shape of an uncorrelated result; candidates sorted, so the order
+    # does not follow hash order.
+    my $uncorrelated = sub {
+        return {
+            confidence => 'uncorrelated',
+            candidates => [ sort @unique ],
+            signals => $signals,
+            top_tasks => \@top_tasks,
+            reasons => \@reasons,
+        };
+    };
+
+    return $uncorrelated->() if @$v20_votes;
 
     # D3 step 2: single unique → today's path, unchanged.
     if (@unique == 1) {
@@ -200,26 +240,12 @@ sub correlate_signals {
     my @deepest = grep { $depth{$_} == $max_depth } @unique;
 
     # D3 step 4: tied deepest on disjoint branches → uncorrelated.
-    if (@deepest > 1) {
-        return {
-            confidence => 'uncorrelated',
-            candidates => \@unique,
-            signals => $signals,
-            top_tasks => \@top_tasks,
-        };
-    }
+    return $uncorrelated->() if @deepest > 1;
 
     # D3 step 5: stale deepest (resolve_num undef) → uncorrelated.
     my $deepest = $deepest[0];
     my $deepest_resolved = resolve_num($deepest);
-    unless ($deepest_resolved) {
-        return {
-            confidence => 'uncorrelated',
-            candidates => \@unique,
-            signals => $signals,
-            top_tasks => \@top_tasks,
-        };
-    }
+    return $uncorrelated->() unless $deepest_resolved;
 
     # D3 step 6: A = {deepest} ∪ ancestors(deepest) by num.
     my %ancestors_set = ($deepest => 1);
@@ -246,12 +272,7 @@ sub correlate_signals {
     }
 
     # D3 step 8: otherwise uncorrelated.
-    return {
-        confidence => 'uncorrelated',
-        candidates => \@unique,
-        signals => $signals,
-        top_tasks => \@top_tasks,
-    };
+    return $uncorrelated->();
 }
 
 # A slug or step for output (Task 289.4): both come from directory and file
@@ -769,7 +790,11 @@ B<Returns:> Hashref with keys:
 
 =item * chosen_task - Task number if correlated
 
-=item * candidates - Arrayref of candidate tasks if uncorrelated
+=item * candidates - Arrayref of candidate tasks if uncorrelated, sorted
+
+=item * reasons - Arrayref of the names of the signals that counted, if
+uncorrelated; a branch, worktree or state vote for a v2.0 task is named
+C<< <signal>(v2.0) >> and names no candidate
 
 =back
 

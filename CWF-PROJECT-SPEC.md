@@ -60,8 +60,8 @@ file as "nothing to check", not an error.
 
 ### `phase_config` (optional)
 - **Type**: Object keyed by phase stem. Absent ⇒ no check.
-- **Old name**: `wf_step_config`, read until the next minor release; `cwf-manage validate`
-  reports it (not a violation). When both are set they merge per setting, `phase_config`
+- **Old name**: `wf_step_config`, a deprecated alias read for one release past v2.0.x;
+  `cwf-manage validate` reports it (not a violation). When both are set they merge per setting, `phase_config`
   winning.
 - **Rule**: Each phase value must be an object whose every value is a boolean
   (`true`/`false`), except `max_review_rounds`. Used to toggle per-phase behaviour, e.g.:

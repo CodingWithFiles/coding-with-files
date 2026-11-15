@@ -39,6 +39,12 @@ my ($file, $new_status) = @ARGV;
 #
 # task_type_of is the canonical strict sniff (CWF::TaskPath), not a fourth copy
 # of the dirname pattern, and it is a pure string test: no subprocess is added.
+#
+# A v2.0 task is refused (exit 66, Task 308) before the gate and the write; only
+# inside a task directory, since this script is run on non-phase files on purpose.
+CWF::TaskPath::refuse_if_unsupported(dirname($file))
+    if defined task_type_of(dirname($file));
+
 my $letter = phase_letter_of(basename($file));
 if (status_is_terminal($new_status)
     && defined $letter

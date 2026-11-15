@@ -33,7 +33,9 @@ package CWF::TaskLayout;
 # phase set, for aggregation), which a format maps to through
 # CWF::WorkflowFiles::layout_version_of — v2.2 keeps the v2.1 layout. Their
 # file-name rules differ too, and making them agree would change one answer to
-# suit the other.
+# suit the other. The one place this module asks the detector is the fallback's
+# "is this v2.0" question (CWF::TaskPath::dir_is_v20, Task 308), so that a
+# directory the refusal would not refuse is never read with the v2.0 names.
 #
 
 use strict;
@@ -398,24 +400,18 @@ sub resolve {
 
     # No usable record: the type's templates.
     #
-    # v2.1 is the presence of f-implementation-exec.md — the one name the letter
-    # reassignment gave to v2.1 alone — OR of a-task-plan.md, which is v2.1-only
-    # and written at creation. Without the second name a v2.1 task that lost f-
-    # resolved v2.0, and its v2.1 files read as off-set rather than f- as missing.
+    # '2.0' only on the format detector's evidence (Task 308, D3), through the
+    # one predicate the refusal uses too; any other directory (empty, damaged, a
+    # header the names disagree with) is '2.1', the only layout still read, and
+    # compare() then reports what is missing. A broken tree or an unknown
+    # detector error propagates.
     #
-    # `-f` HERE, and compare()'s "PRESENCE IS lstat, NEVER -f" rule below does
-    # NOT bind on this line. The rule is about MEMBERSHIP — is this expected file
-    # really here — where following a symlink is a fail-open. This is a
-    # DISCRIMINATOR, and its failure direction is the opposite: a planted symlink
-    # can only make a v2.0 directory read as v2.1, which selects the LARGER
-    # expected set, and compare() then classifies that same symlinked entry
-    # not-a-regular-file. It widens and then refuses; it cannot open anything.
-    #
-    # Stated because the two lines are thirty apart and the rule below is
-    # absolute in its own scope: copy this `-f` into a membership or gate check
-    # and it stops being safe.
-    my $version = (-f "$task_dir/f-implementation-exec.md"
-                || -f "$task_dir/a-task-plan.md") ? '2.1' : '2.0';
+    # Either v2.1-only name settles it first, without the detector's directory
+    # listing (compare() lists once, NFR1 of Task 265). `-f` is safe here though
+    # compare() below forbids it: this is a discriminator, and a planted symlink
+    # can only select the LARGER v2.1 set, whose entry compare() then refuses.
+    my $version = (-f "$task_dir/f-implementation-exec.md" || -f "$task_dir/a-task-plan.md"
+                   || !CWF::TaskPath::dir_is_v20($task_dir)) ? '2.1' : '2.0';
 
     my $set = _type_set($version, $type);
 

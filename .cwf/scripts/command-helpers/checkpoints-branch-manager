@@ -150,6 +150,7 @@ sub task_in_worktree {
     my $base = CWF::TaskPath::resolve_task_root("$top/implementation-guide");
     my $info = defined $base ? CWF::TaskPath::resolve_num($num, $base) : undef;
     $fail->('has no task directory; nothing can be checked') unless $info;
+    CWF::TaskPath::refuse_if_unsupported($info);
     my $rel = index($info->{full_path}, "$top/") == 0
             ? substr($info->{full_path}, length($top) + 1) : undef;
     $fail->('its directory is outside the repository') unless defined $rel;

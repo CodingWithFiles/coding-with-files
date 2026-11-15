@@ -215,6 +215,8 @@ sub preserved_run_dir {
     }
     return (undef, 'task-unresolved', "no task directory for $marker->{task}")
         unless $task && $task->{full_path};
+    # Outside the eval above, so a trapped refusal is not downgraded (Task 308).
+    CWF::TaskPath::refuse_if_unsupported($task);
     # Resolution follows a symlinked task root (Task 289.2, D5), so its path has
     # no link left in it for the containment walk below to refuse. Re-root it
     # under the task tree's own path, which is what that walk must see.

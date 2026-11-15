@@ -108,6 +108,7 @@ unless (defined $opt{'base-dir'}) {
 my (@unexplained, @explained, @skipped, @malformed, @recorded);
 my (@header_missing, @header_malformed, @header_untyped, @header_no_title);
 my @unreadable;
+my @unsupported;
 # Enumeration resolves a symlinked base (Task 289.2, D5); every decision and the
 # write walk below check the path as given, so each task is re-rooted onto it.
 # Collected before the loop, so the root trap covers the walk and never a task.
@@ -118,6 +119,12 @@ for my $task (@tasks) {
     my $dir = CWF::TaskPath::reroot($task->{full_path}, $base);
     unless (defined $dir) {     # not under the base it was enumerated from
         push @skipped, { num => $task->{num}, rc => { state => 'skip', reason => 'task-dir-symlink' } };
+        next;
+    }
+    # A v2.0 task is never written (Task 308): reported by number, as every
+    # other line of this report names its tasks.
+    if (CWF::TaskPath::dir_is_v20($dir)) {
+        push @unsupported, { num => $task->{num} };
         next;
     }
     my $rc = CWF::TaskLayout::record_candidate($dir, undef, base => $base);
@@ -232,6 +239,8 @@ if (@skipped) {
 printf "malformed (never overwritten): %d task(s): %s\n", scalar @malformed,
        join(', ', map { $_->{num} } @malformed) if @malformed;
 printf "recorded: %d task(s)\n", scalar @recorded;
+printf "unsupported (%s; not read, nothing written): %d task(s): %s\n", $CWF::TaskPath::V20_NAMES,
+       scalar @unsupported, join(', ', map { $_->{num} } @unsupported) if @unsupported;
 if (@header_missing) {
     my @done = grep { $header_written{ $_->{dir} } } @header_missing;
     printf "type header %s: %d task(s): %s\n",

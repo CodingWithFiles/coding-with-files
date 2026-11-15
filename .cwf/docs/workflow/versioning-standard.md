@@ -61,7 +61,7 @@ A task's **format version** is the `Template Version` header its phase files car
 `2.2` for tasks created since Task 302.6); its **layout version** is what its file names and
 phase set follow (`2.2` keeps the v2.1 layout). New tasks take the pool's version, and a
 subtask's parent must be at it. v2.1 is deprecated: `.cwf/scripts/migrations/migrate-v2.1-to-v2.2`
-moves a tree to v2.2 (CwF's `INSTALL.md`, "Format v2.2: migrating task trees").
+moves a task's phase files to v2.2 (CwF's `INSTALL.md`, "Format v2.2: migrating phase files").
 
 `major_minor` must match `/^v\d+\.\d+$/`. `last_released` must match
 `/^v\d+\.\d+\.\d+$/`. The schema validator

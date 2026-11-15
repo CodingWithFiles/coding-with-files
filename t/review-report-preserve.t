@@ -1726,4 +1726,22 @@ subtest 'TC-20: an author response written into the copy does not read as diverg
     is(slurp_raw("$repo/$rel"), $copy, 'and the response is kept');
 };
 
+# Task 308 AC3(b): the marker's task is a v2.0 task: refused (exit 66), nothing
+# preserved.
+subtest 'Task 308: a round for a v2.0 task is refused' => sub {
+    my ($repo, $scratch, $num) = new_repo(
+        family => 'plan', phase => 'design',
+        marker  => { epoch => time - 10, phase => 'design', rev => $REV },
+        reports => { security => report('no findings') },
+    );
+    my $dir = "$repo/implementation-guide/${num}-feature-demo";
+    unlink "$dir/f-implementation-exec.md" or die $!;
+    CWFTest::Fixtures::create_v20_task($dir);
+    my ($o, $e, $rc) = run($repo, {no_record => 1},
+                           '--family=plan', "--task-num=$num", '--expect=security');
+    is($rc, 66, 'exit 66') or diag $e;
+    like($e, qr/uses the old v2\.0 phase-file names/, 'the refusal');
+    ok(!-d "$dir/plan-reviews", 'nothing preserved');
+};
+
 done_testing();

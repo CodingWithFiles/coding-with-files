@@ -29,7 +29,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/planning.md` for detailed planning phase guidance.
 
 **Step 6 (Execute)**:
-- Open a-task-plan.md (v2.1) or a-plan.md (v2.0) or plan.md (v1.0)
+- Open a-task-plan.md
 - **Focus on**: Goals, success criteria, milestones, risks, decomposition signals
 - **Avoid**: Implementation details, code specifics, detailed design decisions
 - Key questions: Does the goal capture **both** the "why" and the user's explicit request (every named deliverable, verbatim)? 3-5 measurable success criteria? Major milestones? Top 3-5 risks? Dependencies? Constraints?

@@ -24,7 +24,7 @@ use CWF::ArtefactHelpers ();
 
 our @EXPORT_OK = qw(validate off_set_files off_set_scan unrecorded_count malformed_type_headers
                     unmigrated_count unrecorded_tasks malformed_type_header_tasks unmigrated_tasks
-                    pool_read undetected_format_tasks);
+                    pool_read undetected_format_tasks unsupported_tasks);
 
 # Off-set phase files seen by the last validate() call: files SHAPED like a
 # workflow phase file that are not in their task type's phase set. A leftover
@@ -98,6 +98,12 @@ my @UNDETECTED;
 sub pool_read               { return $POOL_READ }
 sub undetected_format_tasks { return @UNDETECTED }
 
+# Tasks at any depth in the v2.0 format, which this version no longer reads
+# (Task 308): task-paths, reported and never blocking. Found whether or not the
+# pool version could be read.
+my @UNSUPPORTED;
+sub unsupported_tasks { return @UNSUPPORTED }
+
 # validate($git_root) - scan all workflow files and check status values
 # Returns: list of violation hashrefs
 sub validate {
@@ -110,6 +116,7 @@ sub validate {
     @UNMIGRATED = ();
     $POOL_READ = 0;
     @UNDETECTED = ();
+    @UNSUPPORTED = ();
 
     my $ig_dir = "$git_root/implementation-guide";
     # lstat and ENOENT, not -d: -d follows links and is also false on EACCES, so
@@ -134,20 +141,39 @@ sub validate {
         $SCAN{dirs}{ $node->{rel} } = 1;
         push @violations, _check_files($node);
         _collect_off_set("$ig_dir/$node->{rel}", $node->{rel}, $ig_dir);
-        my $v = defined $pool ? eval { CWF::TaskPath::detect_format("$ig_dir/$node->{rel}") } : undef;
-        if (defined $pool && !defined $v) {
-            # Not counted, and reported where it is checked (history, status);
-            # anything else is a fault, never a quiet zero.
-            my $e = $@;
-            die $e unless CWF::TaskPath::is_format_version_refusal($e) || CWF::TaskPath::is_unreadable($e);
-            push @UNDETECTED, $node->{rel};
-        }
+        my ($v) = _classify_format($ig_dir, $node);
+        push @UNDETECTED, $node->{rel} if defined $pool && !defined $v;
         push @UNMIGRATED, $node->{rel}
-            if defined $v && $v eq '2.1' && CWF::Common::version_cmp($pool, $v) > 0;
+            if defined $pool && defined $v && $v eq '2.1' && CWF::Common::version_cmp($pool, $v) > 0;
     }
     push @violations, @unreadable;
-    push @violations, _check_files($_) for grep { $_->{rel} =~ m{/} } @nodes;
+    for my $node (grep { $_->{rel} =~ m{/} } @nodes) {
+        push @violations, _check_files($node);
+        # A subtask whose phase files disagree is reported beside the top-level
+        # ones. One with nothing to read (format-version-unknown: empty, notes
+        # only, a digit-named folder that is no task) is not: the walk yields
+        # every digit-leading directory, and none of those blocks a baseline.
+        my (undef, $refused) = _classify_format($ig_dir, $node);
+        push @UNDETECTED, $node->{rel} if $refused && $refused ne 'format-version-unknown';
+    }
     return @violations;
+}
+
+# Detect a node's format and record a v2.0 task in @UNSUPPORTED. Returns
+# ($version, undef), or (undef, $refused): the refusal class, or 'unreadable'.
+# Only a format refusal or an unreadable directory is caught: anything else is
+# a fault, never a quiet zero.
+sub _classify_format {
+    my ($ig_dir, $node) = @_;
+    my $v = eval { CWF::TaskPath::detect_format("$ig_dir/$node->{rel}") };
+    unless (defined $v) {
+        my $e = $@ || "detect_format returned no version for $node->{rel}\n";
+        return (undef, 'unreadable') if CWF::TaskPath::is_unreadable($e);
+        my ($class) = CWF::TaskPath::trap_format_version($e);
+        return (undef, $class);
+    }
+    push @UNSUPPORTED, $node->{rel} if $v eq '2.0';
+    return ($v, undef);
 }
 
 # One walk of the tree below $ig_dir. Returns ([$root, @nodes], @unreadable),

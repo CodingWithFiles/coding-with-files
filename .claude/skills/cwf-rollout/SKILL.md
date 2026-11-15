@@ -31,7 +31,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/rollout.md` for detailed rollout phase guidance.
 
 **Step 6 (Execute)**:
-- Open h-rollout.md (v2.1) or f-rollout.md (v2.0) or rollout.md (v1.0)
+- Open h-rollout.md
 - **Focus on**: Deployment strategy, rollout plan, monitoring, rollback plan
 - **Avoid**: Implementation details, test cases, design decisions
 - Key content: deployment strategy, pre-deployment checklist, phased rollout, monitoring, rollback triggers

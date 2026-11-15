@@ -338,4 +338,28 @@ subtest 'A8: two tasks sharing a branch\'s number are a broken tree (Task 289.2)
     File::Path::remove_tree("$BASE/7-chore-one", "$BASE/7-feature-two");
 };
 
+# Task 308: a v2.0 task on the stack is corrupt (not exit 66), pop repairs it,
+# and its branch syncs to an empty stack.
+subtest 'Task 308: a v2.0 task on the stack' => sub {
+    my $old = CWFTest::Fixtures::create_v20_task("$BASE/8-feature-old", 'In Progress');
+    on_branch('master');
+    stack(lines('8-feature-old'));
+    my $v = check();
+    is($v->{verdict}, 'corrupt', 'check: corrupt');
+    like($v->{class}, qr/old v2\.0 phase-file names/, '...with the v2.0 class');
+    like($v->{message}, qr/task-stack sync/, '...and the shared repair message');
+    eval { create_allowed('9') };
+    like($@, qr/the task stack is corrupt/, 'creating a task refuses with the corrupt message');
+    ok(eval { pop_task(); 1 }, 'pop works') or diag $@;
+    is(stack_now(), '', '...and empties it');
+
+    on_branch('feature/8-old');
+    my ($x, undef, $err) = helper('sync');
+    is($x, 0, 'sync on the v2.0 branch succeeds') or diag $err;
+    is(stack_now(), '', '...and leaves an empty stack');
+    is((expected_for_head([]))[1]{head}, 'unresolved', 'the branch is unresolved');
+    on_branch('master');
+    File::Path::remove_tree($old);
+};
+
 done_testing();

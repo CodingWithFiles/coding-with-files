@@ -373,6 +373,42 @@ subtest 'TC-4: disjoint chains {28.2, 20} → uncorrelated' => sub {
     is($result->{confidence}, 'uncorrelated', 'disjoint chains → uncorrelated');
 };
 
+# Task 308: a v2.0 candidate is never chosen and never an error. A heuristic
+# vote for it is dropped; a deliberate one (branch) still disagrees, or the
+# planning-write guard would allow on HEAD of a v2.0 branch.
+subtest 'TC-308: a v2.0 candidate is never chosen; a branch vote for it still disagrees' => sub {
+    plan tests => 6;
+
+    my $tmp = File::Temp::tempdir(CLEANUP => 1);
+    my $saved = Cwd::getcwd();
+    _build_fixture($tmp, ['implementation-guide/20-feature-a', 'implementation-guide/21-feature-old']);
+    CWFTest::Fixtures::create_v20_task("$tmp/implementation-guide/21-feature-old", 'In Progress');
+    chdir $tmp;
+    my @signals = (
+        { name => 'branch',  null => 0, weight => 100, top => '20',
+          candidates => [{ task => '20', score => 100 }] },
+        { name => 'recency', null => 0, weight => 90,  top => '21',
+          candidates => [{ task => '21', score => 80 }] },
+    );
+    my $result = eval { correlate_signals(\@signals) };
+    my $err = $@;
+    my $only = eval { correlate_signals([$signals[1]]) };
+    my $on_old = eval { correlate_signals([
+        { name => 'branch',  null => 0, weight => 100, top => '21',
+          candidates => [{ task => '21', score => 100 }] },
+        { name => 'recency', null => 0, weight => 90,  top => '20',
+          candidates => [{ task => '20', score => 80 }] },
+    ]) };
+    chdir $saved;
+    is($err, '', 'no exception');
+    is($result && $result->{chosen_task}, '20', 'a recency vote for a v2.0 task is dropped');
+    is($on_old && $on_old->{confidence}, 'uncorrelated', 'a branch vote for a v2.0 task still disagrees');
+    is_deeply($on_old && $on_old->{candidates}, ['20'], 'the v2.0 task is no candidate');
+    is_deeply($on_old && $on_old->{reasons}, ['recency', 'branch(v2.0)'],
+              'the reasons name the v2.0 branch vote, so the result says why');
+    is($only && $only->{confidence}, 'no_signals', 'a v2.0-only signal set has no candidate');
+};
+
 subtest 'TC-5: stale deepest (resolve_num undef) → uncorrelated, no exception' => sub {
     plan tests => 1;
 

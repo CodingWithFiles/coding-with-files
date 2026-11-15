@@ -43,6 +43,8 @@ use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 # validate, so the generator and the checker cannot disagree about what the
 # matcher should be — which is the whole point of deriving it.
 use CWF::Validate::Hooks ();
+use CWF::TaskLayout ();
+use File::Basename ();
 use CWF::IO qw(display init_script read_bytes write_bytes);
 init_script();
 
@@ -111,6 +113,10 @@ my @ALLOWED_MANIFEST_PATH_PREFIXES = ('.cwf/scripts/');
 my %ROUTE_SCOPED_GRANT = (
     '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => '--halt',
 );
+
+# The command-helper directory, for the grant writer (partition_manifest) and
+# the dead-grant prune alike, so the two shapes cannot drift (Task 308).
+my $HELPER_DIR = '.cwf/scripts/command-helpers';
 
 # Helpers no agent runs, so none gets a grant. The git hook dispatcher is run
 # by git through a .githooks stub, or by a hook manager's own hook; a grant would
@@ -252,7 +258,7 @@ sub partition_manifest {
         if ($path eq '.cwf/scripts/cwf-manage') {
             push @allow, "Bash($path:*)";
         }
-        elsif ($path =~ m{^\.cwf/scripts/command-helpers/([^/]+)$}) {
+        elsif ($path =~ m{^\Q$HELPER_DIR\E/([^/]+)$}) {
             next if $NO_AGENT_GRANT{$path};
             # ROUTE-SCOPED GRANT where a helper's routes are not equally
             # authorised. See %ROUTE_SCOPED_GRANT.
@@ -413,19 +419,42 @@ sub prune_empty_groups {
 # exists on disk all answer no. Absence of the file is the ONLY trigger, so a
 # hook that is merely not registered this run (an opted-out R3/guard hook) is
 # untouched — it exists, so it is not dead.
+#
+# The pattern only finds the name; CWF::TaskLayout::clamp_name decides whether it
+# may be pruned (Task 308). So every entry a prune reports is printable by
+# construction: a name with a control byte matches the pattern, fails the clamp,
+# and is never pruned or printed.
+my $CWF_SCRIPT_NAME = qr/[^\/\s:()]+/;
+
+# 1 when $path names a CwF script that no longer exists and whose name passes
+# the clamp; 0 otherwise (undef included).
+sub _dead_script {
+    my ($path) = @_;
+    return 0 unless defined $path && defined CWF::TaskLayout::clamp_name(File::Basename::basename($path));
+    return -e $path ? 0 : 1;
+}
+
 sub is_dead_cwf_hook_command {
     my ($cmd) = @_;
     return 0 unless defined $cmd && !ref $cmd;
-    return 0 unless $cmd =~ m{\A\$\{CLAUDE_PROJECT_DIR\}/(\.cwf/scripts/hooks/[^/]+)\z};
-    return -e $1 ? 0 : 1;
+    my ($path) = $cmd =~ m{\A\$\{CLAUDE_PROJECT_DIR\}/(\.cwf/scripts/hooks/$CWF_SCRIPT_NAME)\z};
+    return _dead_script($path);
 }
 
-# The permissions.allow twin: `Bash(.cwf/scripts/hooks/<name>)`, script gone.
+# The permissions.allow twins, script gone: `Bash(.cwf/scripts/hooks/<name>)`,
+# and the two shapes partition_manifest writes for a command helper (Task 308,
+# D6), `Bash(<helper>:*)` and the route-scoped `Bash(<helper> <scope>:*)`, the
+# scope only the one %ROUTE_SCOPED_GRANT names for that path. Any other shape —
+# an adopter's own entry naming the same path — is never matched.
 sub is_dead_cwf_allow_entry {
     my ($e) = @_;
     return 0 unless defined $e && !ref $e;
-    return 0 unless $e =~ m{\ABash\((\.cwf/scripts/hooks/[^/]+)\)\z};
-    return -e $1 ? 0 : 1;
+    if (my ($hook) = $e =~ m{\ABash\((\.cwf/scripts/hooks/$CWF_SCRIPT_NAME)\)\z}) {
+        return _dead_script($hook);
+    }
+    my ($path, $scope) = $e =~ m{\ABash\((\Q$HELPER_DIR\E/$CWF_SCRIPT_NAME)(?: ([^ :()]+))?:\*\)\z};
+    return 0 if defined $scope && ($ROUTE_SCOPED_GRANT{$path // ''} // "\0") ne $scope;
+    return _dead_script($path);
 }
 
 # Remove registrations of CWF hook scripts that no longer exist (Task 239).
@@ -436,10 +465,11 @@ sub is_dead_cwf_allow_entry {
 # grows an entry for a file that will never run again. Both are invisible until
 # something goes looking.
 #
-# Returns the number of entries removed.
+# Returns the removed entries — hook commands and allow entries — in order, so
+# the caller can name each one.
 sub prune_dead_cwf_entries {
     my ($settings) = @_;
-    my $removed = 0;
+    my @removed;
 
     my $hooks = $settings->{hooks};
     if (ref $hooks eq 'HASH') {
@@ -449,13 +479,17 @@ sub prune_dead_cwf_entries {
             my %emptied;
             for my $g (@$groups) {
                 next unless ref($g) eq 'HASH' && ref($g->{hooks}) eq 'ARRAY';
-                my $before = scalar @{ $g->{hooks} };
-                next unless $before;
-                @{ $g->{hooks} } = grep {
-                    !(ref($_) eq 'HASH' && is_dead_cwf_hook_command($_->{command}))
-                } @{ $g->{hooks} };
-                $removed += $before - scalar @{ $g->{hooks} };
-                $emptied{ Scalar::Util::refaddr($g) } = 1 unless @{ $g->{hooks} };
+                next unless @{ $g->{hooks} };
+                my @keep;
+                for my $h (@{ $g->{hooks} }) {
+                    if (ref($h) eq 'HASH' && is_dead_cwf_hook_command($h->{command})) {
+                        push @removed, $h->{command};
+                    } else {
+                        push @keep, $h;
+                    }
+                }
+                @{ $g->{hooks} } = @keep;
+                $emptied{ Scalar::Util::refaddr($g) } = 1 unless @keep;
             }
             prune_empty_groups($groups, \%emptied);
         }
@@ -463,12 +497,14 @@ sub prune_dead_cwf_entries {
 
     my $allow = $settings->{permissions} && $settings->{permissions}{allow};
     if (ref $allow eq 'ARRAY') {
-        my $before = scalar @$allow;
-        @$allow = grep { !is_dead_cwf_allow_entry($_) } @$allow;
-        $removed += $before - scalar @$allow;
+        my @keep;
+        for my $e (@$allow) {
+            if (is_dead_cwf_allow_entry($e)) { push @removed, $e } else { push @keep, $e }
+        }
+        @$allow = @keep;
     }
 
-    return $removed;
+    return @removed;
 }
 
 sub merge_hooks {
@@ -1000,7 +1036,7 @@ push @$hook_entries, {
 # Prune BEFORE merging (Task 239): a renamed hook's old registration must be
 # gone before the new one is placed, or the two coexist and the harness runs a
 # command whose script no longer exists.
-my $dead_pruned = prune_dead_cwf_entries($settings);
+my @dead_pruned = prune_dead_cwf_entries($settings);
 
 my $allow_added = merge_allow($settings, $allow_entries);
 my $hook_added  = merge_hooks($settings, $hook_entries);
@@ -1028,10 +1064,10 @@ my $migrate_note = $pruned
       . ($pruned == 1 ? 'y' : 'ies') . ')'
     : '';
 
-my $dead_note = $dead_pruned
-    ? " (pruned $dead_pruned registration"
-      . ($dead_pruned == 1 ? '' : 's') . ' of removed CWF hook scripts)'
-    : '';
+# One line per removed entry (Task 308), each printable by construction (the
+# prune removes only a name that passes clamp_name: see _dead_script).
+my $dead_verb  = $dry_run ? 'would remove' : 'removed';
+my $dead_lines = join '', map { "[CWF] settings: $dead_verb stale CwF permission: $_\n" } @dead_pruned;
 
 my $relink_note = $pruned_stale
     ? " (re-linked $pruned_stale stale relative CWF hook command"
@@ -1040,12 +1076,14 @@ my $relink_note = $pruned_stale
 
 if ($dry_run) {
     print $blob;
-    print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note$dead_note (dry-run)\n";
+    print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note (dry-run)\n";
+    print $dead_lines;
     print "$sandbox_note (dry-run)\n" if $sandbox_on;
     exit 0;
 }
 
 atomic_write($blob);
-print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note$dead_note\n";
+print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note\n";
+print $dead_lines;
 print "$sandbox_note\n" if $sandbox_on;
 exit 0;

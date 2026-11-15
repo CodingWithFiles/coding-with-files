@@ -1,6 +1,6 @@
 ---
 name: cwf-extract
-description: Extract specific section from implementation guide (v2.0 - task-based)
+description: Extract specific section from implementation guide (task-based)
 user-invocable: true
 allowed-tools:
   - Read
@@ -33,15 +33,14 @@ allowed-tools:
 - Otherwise: resolve via `context-manager hierarchy <task-num>`
 
 ### 2. Map Section to File
-- "goal"/"plan" -> a-task-plan.md / a-plan.md / plan.md
-- "requirements" -> b-requirements-plan.md / b-requirements.md / requirements.md
-- "design" -> c-design-plan.md / c-design.md / design.md
-- "implementation" -> d-implementation-plan.md / d-implementation.md / implementation.md
-- "testing" -> e-testing-plan.md / e-testing.md / testing.md
-- "rollout" -> h-rollout.md / f-rollout.md / rollout.md
-- "maintenance" -> i-maintenance.md / g-maintenance.md / maintenance.md
-- "retrospective" -> j-retrospective.md / h-retrospective.md
-- Use `context-manager version <task-dir> <workflow-file>` to determine format
+- "goal"/"plan" -> a-task-plan.md
+- "requirements" -> b-requirements-plan.md
+- "design" -> c-design-plan.md
+- "implementation" -> d-implementation-plan.md (execution: f-implementation-exec.md)
+- "testing" -> e-testing-plan.md (execution: g-testing-exec.md)
+- "rollout" -> h-rollout.md
+- "maintenance" -> i-maintenance.md
+- "retrospective" -> j-retrospective.md
 
 ### 3. Extract Section
 ```bash

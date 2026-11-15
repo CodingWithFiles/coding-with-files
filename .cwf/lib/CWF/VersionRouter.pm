@@ -19,47 +19,27 @@ our @EXPORT_OK = qw(detect_version route_to_version get_script_dir);
 # Detect version from task argument
 # Args: $task_arg (any task-id, e.g. "41", "1.2.3", "41-feature-x", or empty)
 #       $base_dir (optional; for tests)
-# Returns: "v2.0" or "v2.1"
+# Returns: "v2.1" (the only routable layout today)
 sub detect_version {
     my ($task_arg, $base_dir) = @_;
     $task_arg //= '';
 
-    # A specific task: route by its format. Only the two formats with a backend
-    # are routable; anything else (v1.0, or no match) takes the default, and the
-    # backend then refuses an unresolved task-id itself. A die from the resolver
-    # (an unreadable base) is not trapped: the backend would hit the same one.
-    # resolve_num_first, as the status backends resolve it, so a task-num two
-    # directories share is routed to the backend that then lists it.
+    # A specific task: route by its layout version. A format with no backend
+    # takes the default, and the backend then refuses an unresolved task-id
+    # itself. A v2.0 task never gets here: resolve_num_first refuses it (exit
+    # 66, Task 308). A die from the resolver is not trapped: the backend would
+    # hit the same one. resolve_num_first, as the status backends resolve it, so
+    # a task-num two directories share is routed to the backend that lists it.
+    # A future layout with its own backend is added to the routable set here.
     if (length $task_arg) {
         # Routed by layout version: a v2.2 task keeps the v2.1 file names.
         my ($t) = resolve_num_first(undef, undef, $task_arg, $base_dir);
         my $layout = $t ? CWF::WorkflowFiles::layout_version_of($t->{format}) : undef;
-        return "v$layout" if ($layout // '') =~ /\A2\.[01]\z/;
+        return "v$layout" if ($layout // '') eq '2.1';
     }
 
-    # NO TASK SPECIFIED: v2.1.
-    #
-    # This was 'v2.0' until Task 265, and the default is not a stylistic
-    # preference — it decides which helper runs for every WHOLE-TREE sweep,
-    # because a sweep has no task argument to detect a format from. Two things
-    # make v2.1 the right answer and v2.0 the wrong one:
-    #
-    #   - A whole-tree sweep spans BOTH formats, so the question "which format
-    #     is this?" has no single answer at this level. It has to be asked per
-    #     directory, and only the v2.1 helpers do that: since Task 265 they go
-    #     through CWF::TaskLayout::resolve, which detects each directory's own
-    #     format and picks its backend. status-aggregator-v2.0 has no format
-    #     awareness at all — it walks every `^[0-9.]+-[a-z]+-` directory and
-    #     applies the v2.0 name set to all of them.
-    #   - The v2.0 helpers are deprecated and slated for removal, and were
-    #     deliberately NOT given the undef-handling the v2.1 ones got in Task
-    #     265. Routing the DEFAULT invocation into an unguarded deprecated
-    #     helper is how that accepted exposure reached ordinary use: a plain
-    #     no-argument status call over a v2.1 tree rendered `- %` and emitted
-    #     malformed JSON for any task type outside @SUPPORTED_TYPES.
-    #
-    # An explicit task argument still routes by that task's real format, so
-    # v2.0 directories keep their own helpers when named directly.
+    # No task: a whole-tree sweep has no single format, so it goes to the
+    # helper that resolves each directory's own (CWF::TaskLayout::resolve).
     return 'v2.1';
 }
 
@@ -95,7 +75,7 @@ CWF::VersionRouter - Version detection and routing for CWF command helpers
     use CWF::VersionRouter qw(detect_version route_to_version);
 
     my ($id) = grep { !/\A-/ } @ARGV;
-    my $version = detect_version($id // '');  # "v2.0" or "v2.1"
+    my $version = detect_version($id // '');  # "v2.1"
     route_to_version("status-aggregator", $version, @ARGV);
 
 =head1 DESCRIPTION
@@ -110,13 +90,13 @@ Eliminates 108 lines of duplication across inheritance, status, and create modul
 Detects task format version from a task-id argument.
 
 Args: $task_arg (any task-id, e.g. "41", "1.2.3" or "41-feature-x", or empty)
-Returns: "v2.0" or "v2.1"
+Returns: "v2.1"
 
-If a specific task is provided, resolves the task-id to determine its format.
-If no task is provided or resolution fails, defaults to "v2.1" (Task 265): a
-whole-tree sweep spans both formats, so the format question can only be answered
-per directory, and only the v2.1 helpers ask it. See the reasoning at
-C<detect_version> itself.
+If a specific task is provided, resolves the task-id and routes by its layout
+version; only C<2.1> is routable today, and a future layout's backend is added
+here. A v2.0 task is refused by the resolver (exit 66) before routing. With no
+task, or a task in an unroutable format, returns "v2.1": a whole-tree sweep is
+answered per directory by the v2.1 helpers.
 
 =head2 route_to_version($base_name, $version, @args)
 

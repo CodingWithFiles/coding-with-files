@@ -2,7 +2,7 @@
 
 > Part of the [Phases](../phases.md) reference.
 
-**File**: `e-testing-plan.md` (v2.1) OR `e-testing.md` (v2.0)
+**File**: `e-testing-plan.md`
 
 **Purpose**: Define test strategy and validate both functional and non-functional requirements through comprehensive test coverage.
 
@@ -35,7 +35,6 @@
 **Checkpoint Commit**: See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `e-testing-plan.md`
 
 **Transition Triggers**:
-- **Primary → Testing Execution** (v2.1): Test plan complete, ready to execute `/cwf-testing-exec`
-- **Primary → Rollout** (v2.0): All tests passing, coverage targets met
+- **Primary → Testing Execution**: Test plan complete, ready to execute `/cwf-testing-exec`
 - **Alternative → Implementation**: Planning reveals implementation gaps
 - **Alternative → Requirements**: Test plan reveals missing acceptance criteria
