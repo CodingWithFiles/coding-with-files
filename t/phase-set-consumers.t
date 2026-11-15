@@ -219,14 +219,13 @@ subtest 'TC-19c: the healthy path is unchanged' => sub {
 # security reviewer and demonstrated by execution rather than inferred. `task`
 # is a task-directory BASENAME carried unfiltered into the status map an agent
 # reads, and the emitter put it between literal quotes — so the directory name
-# below forged a top-level key. Both aggregator backends are asserted: the
-# defect is in the emitter, which they share line for line.
+# below forged a top-level key.
 subtest 'TC-19d: a task-directory name cannot inject keys into the status map'
     => sub {
-    plan tests => 6;
+    plan tests => 3;
 
     my $payload = 'a", "injected": "yes';
-    for my $backend (qw(status-aggregator-v2.1 status-aggregator-v2.0)) {
+    for my $backend (qw(status-aggregator-v2.1)) {
         my $root = tempdir(CLEANUP => 1);
         my $dir  = "$root/implementation-guide/1-feature-$payload";
         make_path($dir);
@@ -402,68 +401,6 @@ subtest 'TC-20d: a heading cannot inject structure into the JSON map' => sub {
          map { @{ $_->{sections} } }
          @{ $doc->{parent_tasks}[0]{files} }),
        'and injected no key of its own into any section');
-};
-
-# TC-20e: BOTH of TC-20c's and TC-20d's holes, in the v2.0 backend.
-#
-# It is here because "the v2.1 backend is safe" is not the property that
-# matters: v2.0 is still routed to for a v2.0 project, it feeds the SAME
-# extract_headers sink, and it reaches it through a `-f` loop of its own —
-# v2.1's was removed by delegating to the owner, v2.0 resolves from
-# workflow_file_mappings and so kept a loop. A fix that holds in one backend and
-# not its sibling is not a fix; that is the finding that produced Pass 2.
-subtest 'TC-20e: the v2.0 backend classifies symlinks and encodes its JSON'
-    => sub {
-    # Plan after the symlink probe -- see TC-20c above.
-    my $root = tempdir(CLEANUP => 1);
-    my $base = "$root/implementation-guide";
-    my $parent = "$base/1-feature-parent";
-    my $child  = "$parent/1.1-chore-child";
-    make_path($child);
-
-    # A v2.0 tree, built from the same mapping table the backend reads so the
-    # fixture cannot drift from what the code looks for. `{new}` is the v2.0
-    # column of that table — `{old}` is v1.0 (`plan.md`), one format older
-    # still. Named explicitly because "v2.0" and "new" read as opposites.
-    require CWF::WorkflowFiles;
-    my @v20 = map { $_->{new} } @{ CWF::WorkflowFiles::workflow_file_mappings() };
-    my $payload = '", "injected": "yes", "x": "back\\slash';
-    for my $name (@v20) {
-        write_file("$parent/$name", "# $name\n\n## Status\n**Status**: Finished\n");
-    }
-    write_file("$child/a-plan.md", "# child\n\n## Status\n**Status**: In Progress\n");
-
-    # The injection heading goes in a real parent file...
-    write_file("$parent/c-design.md", "# $payload\n\n## Status\n**Status**: Finished\n");
-
-    # ...and a planted symlink replaces another.
-    my $secret = "$root/not-a-task-file.md";
-    write_file($secret, "# INJECTEDSECRETHEADING\n\ncontent\n");
-    unlink "$parent/b-requirements.md" or die $!;
-    symlink($secret, "$parent/b-requirements.md")
-        or plan skip_all => 'filesystem does not support symlinks';
-    plan tests => 5;
-
-    run_ok(cwd => $root, argv => ['git', 'init', '-q']);
-
-    my ($status, $out) = run_child(
-        cwd  => $root,
-        argv => ["$HELPERS/context-inheritance-v2.0", '1.1', '--format=json'],
-    );
-    is($status, 0, 'exit status unchanged');
-
-    require JSON::PP;
-    my $doc = eval { JSON::PP->new->decode($out) };
-    ok(defined $doc, 'the emitted document is parseable JSON at all')
-        or diag("decode failed: $@\noutput was:\n$out");
-
-    my @sections = map { @{ $_->{sections} } } @{ $doc->{parent_tasks}[0]{files} };
-    ok((grep { $_->{title} eq $payload } @sections),
-       'the heading round-trips as a title value, unmangled');
-    ok(!(grep { exists $_->{injected} } @sections),
-       'and injected no key of its own');
-    unlike($out, qr/INJECTEDSECRETHEADING/,
-       'while the symlinked phase name was classified, not followed');
 };
 
 #==============================================================================

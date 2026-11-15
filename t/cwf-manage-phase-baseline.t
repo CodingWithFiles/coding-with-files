@@ -297,7 +297,7 @@ subtest 'TC-12: faults degrade to every line' => sub {
 #==============================================================================
 # Task 307: every kind, per line; the summary; the trapped lookup; per source
 #==============================================================================
-my $UNMIG = qr/^\Q${PFX}\E(\d+) task tree\(s\) use the deprecated v2\.1 format .*?migrate them(.*)$/m;
+my $UNMIG = qr/^\Q${PFX}\E(\d+) task\(s\) use the deprecated v2\.1 format .*?migrate them(.*)$/m;
 
 subtest 'TC-1, TC-2, TC-3: count-only lines name their uncovered items' => sub {
     my (undef, $out) = manage($repo, 'validate');
@@ -361,7 +361,7 @@ subtest 'TC-9: the trapped lookup fails open' => sub {
     ($x, $out, $err) = manage($repo, { preload => $mid }, 'validate');
     like($out, $part, 'part-way: applied only in part');
     unlike($out, $NOTPL, 'a lookup before the fault still covers');
-    like($out, qr/^\Q${PFX}\E3 task tree\(s\) use the deprecated v2\.1 format .*migrate them$/m,
+    like($out, qr/^\Q${PFX}\E3 task\(s\) use the deprecated v2\.1 format .*migrate them$/m,
          'the faulted line prints in full, without names');
     is(scalar(() = $err =~ /phase baseline failed: mid boom/g), 1, 'one stderr reason');
 
@@ -374,7 +374,7 @@ subtest 'TC-9: the trapped lookup fails open' => sub {
             die "name boom\n" if (caller)[0] eq 'main' && ((caller(1))[3] // '') =~ /__ANON__/;
             $real->(@_) };});
     ($x, $out, $err) = manage($repo, { preload => $nm }, 'validate');
-    like($out, qr/^\Q${PFX}\E2 task tree\(s\) use the deprecated v2\.1 format .*migrate them$/m,
+    like($out, qr/^\Q${PFX}\E2 task\(s\) use the deprecated v2\.1 format .*migrate them$/m,
          'naming fault: the count is of uncovered items, without names');
     unlike($out, qr/applied only in part|not applied/, 'naming fault: no "applied" line');
     like($err, qr/phase baseline failed: name boom/, 'naming fault: the stderr reason');
@@ -473,6 +473,29 @@ subtest 'TC-11, TC-14: the command and help' => sub {
     like($out, qr/^  update-phase-baseline  Owner only, in a terminal/m, 'help lists the command');
     like($out, qr/shows the warnings the phase baseline covers/, 'and validate\'s line mentions it');
     like(read_file("$REPO/.cwf/docs/glossary.md"), qr/^## phase baseline$/m, 'the glossary entry');
+};
+
+# Task 308: a v2.0 task is named on its own line, outside the exit code, and can
+# be baselined.
+subtest 'Task 308: the unsupported line, and its baseline' => sub {
+    my $r = fixture();
+    for my $rel ('5-feature-old', "6-feature-\x{e9}vil") {
+        CWFTest::Fixtures::create_v20_task("$r/implementation-guide/$rel");
+    }
+    store($r, @COVER);
+    commit_all($r, 'v2.0 tasks');
+    my $LINE = qr/^\Q${PFX}\E(\d+) task\(s\) use the old v2\.0 phase-file names, which this version of CwF no longer reads \(reported, not a violation\); for each, keep it as history, read it with CwF v1\.1\.307, or remove its directory with `git rm -r`(.*)$/m;
+    my ($x, $out) = manage($r, 'validate');
+    is($x, 0, 'exit 0: not a violation') or diag $out;
+    my ($n, $tail) = $out =~ $LINE;
+    is($n, 2, 'both counted');
+    is($tail, ': 5-feature-old, (withheld)', 'named, the hostile one withheld');
+    store($r, @COVER, { kind => 'unsupported', task => '5-feature-old' });
+    commit_all($r, 'baseline one');
+    (undef, $out) = manage($r, 'validate');
+    ($n, $tail) = $out =~ $LINE;
+    is($n, 1, 'a baselined task is not counted');
+    unlike($tail // '', qr/5-feature-old/, 'nor named');
 };
 
 done_testing();

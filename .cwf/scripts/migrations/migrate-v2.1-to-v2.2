@@ -43,6 +43,7 @@ use CWF::Common qw(find_git_root pinned_git);
 use CWF::IO qw(decode_text display encode_text init_script pod_usage read_stdin_line);
 use CWF::TaskPath qw(enumerate_tasks find_base_dir);
 use CWF::TaskState ();
+use CWF::TaskLayout ();
 use CWF::WorkflowFiles ();
 use CWF::DirWalk ();
 
@@ -155,6 +156,10 @@ for my $tree (sort keys %tasks_of) {
     }
 
     my $plan = plan_tree($tree, $tasks_of{$tree});
+    if ($plan->{state} eq 'unsupported') {
+        print unsupported_label("$base_rel/$tree") . ': ' . unsupported_text() . "\n";
+        next;
+    }
     if ($plan->{state} ne 'migrate') { print "$tree: $plan->{state}\n"; next }
     # A --write starts from HEAD exactly, so the closure gate read what HEAD holds.
     if ($opt{write}) {
@@ -282,10 +287,15 @@ sub plan_tree {
     # Written by an earlier run, committed or not.
     my $disk = eval { CWF::TaskPath::detect_format("$real_top/$top_task->{rel}") } // '';
     return { state => 'already v2.2' } if $top_ver eq $TARGET || ($disk eq $TARGET && !$undoing);
+    return { state => 'unsupported' } if $top_ver eq '2.0';
     return { state => "not v2.1 ($top_ver)" } unless $top_ver eq '2.1';
 
     for my $t (@$tasks) {
         my $v = tree_version($t);
+        if ($v eq '2.0') {
+            push @{ $p{untouched} }, unsupported_label($t->{rel}) . ': ' . unsupported_text() . ', left untouched';
+            next;
+        }
         if ($v ne '2.1') {
             push @{ $p{untouched} }, "$t->{rel}: " . ($v =~ /\A\d/ ? "v$v" : $v) . ', left untouched';
             next;
@@ -295,7 +305,7 @@ sub plan_tree {
         eval { plan_task(\%p, $t, $undoing); 1 }
             or push @{ $p{items} }, { id => "error:$t->{rel}", kind => 'the migration cannot plan this task',
                    file => $t->{rel}, state => 'open', found => CWF::TaskPath::error_line($@),
-                   options => 'fix what it names under v2.1, or --exclude the tree' };
+                   options => 'fix what it names under v2.1, or --exclude the task' };
     }
     my $working = record_state($tree);
     my $old = $working->{reasons};
@@ -336,6 +346,17 @@ sub plan_tree {
     return \%p;
 }
 
+# A v2.0 task, in the listing (Task 308): its task-path below the task root,
+# clamped, `(withheld)` when it would not print safely.
+sub unsupported_text {
+    return "unsupported: it uses $CWF::TaskPath::V20_NAMES, $CWF::TaskPath::V20_UNREAD";
+}
+sub unsupported_label {
+    my ($rel) = @_;
+    (my $path = $rel) =~ s{\A\Q$base_rel\E/}{};
+    return CWF::TaskLayout::clamp_task_path($path) // '(withheld)';
+}
+
 # A task's format version from its phase files at HEAD, by detect_format's own
 # rule, or the class it refuses with.
 sub tree_version {
@@ -366,7 +387,7 @@ sub plan_task {
         unless (defined $text) {
             push @{ $p->{items} }, { id => "encoding:$path", kind => 'a phase file is not valid UTF-8',
                 file => $path, state => 'open', found => CWF::TaskPath::error_line($@),
-                options => 'fix the bytes under v2.1 and commit, or --exclude the tree' };
+                options => 'fix the bytes under v2.1 and commit, or --exclude the task' };
             next;
         }
         push @{ $p->{items} }, { id => "header-less:$path", kind => 'header-less phase file',
@@ -384,7 +405,7 @@ sub plan_task {
                          || (CWF::TaskState::status_percent($st) // 1) > 0;
             push @{ $p->{items} }, { id => "phase-open:$path", kind => 'reviewed phase not finished',
                 file => $path, state => 'open', found => "Status: $st",
-                options => 'finish the phase under v2.1 through its skill, or --exclude the tree' }
+                options => 'finish the phase under v2.1 through its skill, or --exclude the task' }
                 if !$terminal && $started;
             # The v2.1 gate, on the tree as HEAD holds it: a --write starts only
             # from that, a stopped run having been undone first.
@@ -394,7 +415,7 @@ sub plan_task {
                     file => $path, by_reason => 1, waiver => 1, state => 'open', found => $class,
                     options => 'the owner gives a reason to waive it (the agent never fills it),'
                              . ' commits the record, and re-runs; or resolve it under v2.1'
-                             . ' (the refusal names the route), or --exclude the tree' }
+                             . ' (the refusal names the route), or --exclude the task' }
                     if defined $class;
             }
             plan_records($p, $rel, $num, $letter, \%head, $st, \@lines);
@@ -667,7 +688,7 @@ migration record with its reasons), then the mechanical commit: everything
 C<--write> wrote, in one commit. C<cwf-manage validate> accepts a migrated or
 blank record only from the commit that first gives the tree's plan file a 2.2
 header, and only unchanged since. See C<INSTALL.md>, "Format v2.2: migrating
-task trees".
+phase files".
 
 =head1 OPTIONS
 
@@ -678,7 +699,7 @@ task trees".
 Write the trees that have no open item. A tree with a waived closure refusal is
 written only once the owner types the confirmation it asks for at a terminal.
 
-=item B<--exclude>=I<tree>[,I<tree>...]
+=item B<--exclude>=I<task>[,I<task>...]
 
 Top-level task directory names to leave as they are.
 

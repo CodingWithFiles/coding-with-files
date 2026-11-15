@@ -90,6 +90,7 @@ refuse('not in a git repository') unless defined $root && length $root;
 chdir $root or refuse("cannot change to $root: $!");
 my $task = resolve_num($num);
 refuse("task $num not found") unless $task && $task->{full_path};
+CWF::TaskPath::refuse_if_unsupported($task);
 my $task_dir = $task->{full_path};
 
 # The round: the phase's latest, from the one enumerator, with a verified record

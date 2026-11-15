@@ -102,20 +102,4 @@ subtest 'phase_set() - C4: an unsupported type is undeterminable here too' => su
        'and it carps rather than answering silently — C4 had no diagnostic at all');
 };
 
-subtest 'list() - a linked phase file is not listed, and not shadowed (Task 289.3)' => sub {
-    require CWF::WorkflowFiles;
-    require File::Temp;
-    my $dir = File::Temp::tempdir(CLEANUP => 1);
-    for my $f (qw(a-plan.md target.md)) {
-        CWFTest::Fixtures::write_file("$dir/$f", "## Status\n**Status**: Finished\n");
-    }
-    symlink("$dir/target.md", "$dir/b-requirements.md") or die $!;
-    my $names = sub { [ map { $_->{name} } @{ CWF::WorkflowFiles::list($dir) } ] };
-    is_deeply($names->(), ['a-plan.md'], 'the linked new name is not listed');
-
-    CWFTest::Fixtures::write_file("$dir/requirements.md", '');
-    is_deeply($names->(), ['a-plan.md'],
-              'beside a regular old name, neither is listed: no fallback past a link');
-};
-
 done_testing();

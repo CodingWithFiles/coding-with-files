@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Status
 
 The Coding with Files (CWF) system is **implemented and operational** (released under
-`v1.1.x` tags; workflow-file format v2.1). `## Architecture Overview` covers the core
-mechanisms.
+`v{major}.{minor}.{task_num}` tags; new tasks use workflow-file format v2.2).
+`## Architecture Overview` covers the core mechanisms.
 
 ## Development Commands
 

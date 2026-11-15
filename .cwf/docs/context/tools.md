@@ -23,7 +23,7 @@ including a full or last-element [task-path](../glossary.md#task-path).
 **Returns**:
 - Full directory path to task
 - Task number, type, and slug
-- Template format version (1.0, 2.0 or 2.1)
+- Template format version (2.1 or 2.2; a task in the v2.0 phase-file names is refused)
 - Parent task-num (if subtask; `parent_num` in JSON)
 - Task depth in hierarchy
 

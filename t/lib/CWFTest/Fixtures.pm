@@ -27,7 +27,7 @@ use Encode ();
 use CWF::IO ();
 use CWF::Common ();
 
-our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_config
+our @EXPORT_OK = qw(create_task_dir create_task_chain create_v20_task create_git_repo create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
@@ -605,6 +605,21 @@ sub create_task_chain {
         push @dirs, $dir;
     }
     return @dirs;
+}
+
+# create_v20_task($dir, $status)
+#
+# A task directory in the v2.0 phase-file names, which CwF no longer reads (Task
+# 308): enough for detect_format to say '2.0'. Every file is at $status
+# (default 'Backlog').
+#
+# Returns: $dir
+sub create_v20_task {
+    my ($dir, $status) = @_;
+    $status //= 'Backlog';
+    make_path($dir);
+    write_file("$dir/$_", "# x\n\n## Status\n**Status**: $status\n") for qw(a-plan.md d-implementation.md);
+    return $dir;
 }
 
 # create_templates_tree($base_dir, $type, %opts)

@@ -926,6 +926,8 @@ sub main {
     my $templates_dir = find_templates_directory();
     my $config = validate_task_type($params{task_type});
     settle_destination(\%params);
+    # No phase file is created in a v2.0 task (Task 308): exit 66, before anything.
+    CWF::TaskPath::refuse_if_unsupported($params{destination}) if -d $params{destination};
     refuse_identifier_collision(\%params);
     my @templates = discover_templates($templates_dir, $params{task_type});
     # The floor. Before this, a type directory whose entries were every one of

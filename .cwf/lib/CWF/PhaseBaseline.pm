@@ -49,6 +49,7 @@ my %KINDS = (
     'unrecorded'               => { subject => 'task', item => 'none', source => 'workflow' },
     'malformed-header'         => { subject => 'task', item => 'none', source => 'workflow' },
     'unmigrated'               => { subject => 'task', item => 'none', source => 'workflow' },
+    'unsupported'              => { subject => 'task', item => 'none', source => 'workflow' },
     'no-templates'             => { subject => 'task', item => 'none', source => 'history' },
     'root-commit'              => { subject => 'task', item => 'none', source => 'history' },
     'approved'                 => { subject => 'task', item => 'item', source => 'history' },
@@ -179,6 +180,7 @@ sub sources {
             unrecorded => [ CWF::Validate::Workflow::unrecorded_tasks() ],
             malformed  => [ CWF::Validate::Workflow::malformed_type_header_tasks() ],
             unmigrated => [ CWF::Validate::Workflow::unmigrated_tasks() ],
+            unsupported => [ CWF::Validate::Workflow::unsupported_tasks() ],
             pool_read  => CWF::Validate::Workflow::pool_read(),
             undetected => [ CWF::Validate::Workflow::undetected_format_tasks() ],
         };
@@ -222,6 +224,7 @@ sub rows_of {
     return $w ? map { { task => $_ } } @{ $w->{unrecorded} } : () if $kind eq 'unrecorded';
     return $w ? map { { task => $_ } } @{ $w->{malformed} }  : () if $kind eq 'malformed-header';
     return $w ? map { { task => $_ } } @{ $w->{unmigrated} } : () if $kind eq 'unmigrated';
+    return $w ? map { { task => $_ } } @{ $w->{unsupported} } : () if $kind eq 'unsupported';
     if ($HISTORY_KIND{$kind}) {
         return () unless $h;
         return grep { ($_->{class} // '') eq 'unverifiable' && ($_->{token} // '') eq $kind } @{ $h->{tasks} };
@@ -318,6 +321,7 @@ sub _complete {
     if ($src eq 'workflow') {
         return 0 if $g->{workflow} || $g->{unchecked}{ $e->{task} };
         return !($g->{pool} || $g->{undetected}{ $e->{task} }) if $e->{kind} eq 'unmigrated';
+        return !$g->{undetected}{ $e->{task} } if $e->{kind} eq 'unsupported';
         return 1;
     }
     if ($src eq 'history') {

@@ -415,6 +415,38 @@ subtest 'Task 307: unmigrated_tasks, pool_read, undetected_format_tasks' => sub 
               [], 'reset between runs');
 };
 
+subtest 'Task 308: unsupported_tasks' => sub {
+    local $SIG{__WARN__} = sub {};
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    my $v20 = \&CWFTest::Fixtures::create_v20_task;
+    unrecorded_task($ig, 1, 'bugfix');
+    $v20->("$ig/3-feature-old");
+    my $parent = unrecorded_task($ig, 4, 'bugfix');
+    $v20->("$parent/4.1-feature-oldsub");
+    my $mixedsub = "$parent/4.2-bugfix-mixed";
+    make_path($mixedsub);
+    write_md("$mixedsub/a-task-plan.md", "# x\n\n## Task Reference\n- **Template Version**: 2.1\n\n## Status\n**Status**: Backlog\n");
+    write_md("$mixedsub/f-implementation-exec.md", "# x\n\n## Task Reference\n- **Template Version**: 2.2\n\n## Status\n**Status**: Backlog\n");
+    make_path("$parent/4.3-bugfix-empty");
+    write_md("$parent/4.4-bugfix-notes/notes.md", "# notes\n");
+    validate($tmp);
+    is_deeply([ sort(CWF::Validate::Workflow::unsupported_tasks()) ],
+              [ '3-feature-old', '4-bugfix-t4/4.1-feature-oldsub' ], 'top-level and nested v2.0 tasks');
+    my @undetected = CWF::Validate::Workflow::undetected_format_tasks();
+    ok((grep { $_ eq '4-bugfix-t4/4.2-bugfix-mixed' } @undetected),
+       'a subtask format refusal is undetected');
+    ok(!(grep { m{/4\.[34]-} } @undetected),
+       'an empty or notes-only subtask directory is not undetected');
+    {
+        no warnings 'redefine';
+        local *CWF::WorkflowFiles::pool_version = sub { die "no pool\n" };
+        validate($tmp);
+    }
+    ok(!CWF::Validate::Workflow::pool_read(), 'the pool read failed');
+    is(scalar(CWF::Validate::Workflow::unsupported_tasks()), 2, 'and the count is not zeroed');
+};
+
 #==============================================================================
 # Subtask recursion, unreadable directories, clamped labels - Task 288
 #==============================================================================

@@ -64,9 +64,9 @@ the library function; a Bash deploy script invoking a Perl helper; a
 Makefile rule referencing a script that consumes the library; a CI
 workflow YAML calling a wrapper.
 
-*Task 51 case*: `workflow_file_mappings()` was used by
-`context-inheritance-v2.0` (a script, not a library). A library-only
-grep missed it.
+*Task 51 case*: `workflow_file_mappings()` was used by the v2.0
+context-inheritance helper (a script, not a library; removed in Task 308).
+A library-only grep missed it.
 
 ### 3. Same-file private callers
 The function is called only from another function in the same file.

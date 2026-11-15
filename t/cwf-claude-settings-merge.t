@@ -1499,6 +1499,45 @@ subtest 'TC-18: dead CWF hook registrations pruned from hooks AND allow' => sub 
        'allow entry for a CWF hook that still exists is untouched');
 };
 
+# ----- Task 308 D6: dead command-helper grants pruned, each one named --------
+subtest 'Task 308: dead helper grants pruned and reported, nothing else' => sub {
+    my $disp = '.cwf/scripts/command-helpers/cwf-record-code-review-disposition';
+    my $tmp  = build_fixture(manifest => { %{ standard_manifest() },
+                                          'cwf-record-code-review-disposition' => mk_entry($disp) });
+    my $H = '.cwf/scripts/command-helpers';
+    my @dead = ("Bash($H/context-inheritance-v2.0:*)", "Bash($H/status-aggregator-v2.0:*)");
+    my @keep = (
+        "Bash($H/status-aggregator-v2.0)",          # an adopter's other shape
+        "Bash(./$H/status-aggregator-v2.0:*)",      # and another
+        "Bash($disp --halt:*)",                     # live, route-scoped
+        "Bash($H/gone --waive:*)",                  # a scope the table does not name
+        "Bash($H/gone helper:*)",                   # a name with a space
+        "Bash($H/go\e[31mne:*)",                    # a control byte: helper grant
+        "Bash(.cwf/scripts/hooks/ba\e[31md)",       # ...hook allow
+    );
+    my $hostile_cmd = "\${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/ba\e[31md";
+    write_settings($tmp, {
+        hooks => { SubagentStop => [ { matcher => 'm',
+                    hooks => [ { type => 'command', command => $hostile_cmd } ] } ] },
+        permissions => { allow => [ @dead, @keep ] },
+    });
+    my ($exit, $out) = run_helper($tmp);
+    is($exit, 0, 'exit 0');
+    my %allow = map { $_ => 1 } @{ read_settings($tmp)->{permissions}{allow} };
+    ok(!$allow{$_}, "removed: $_") for @dead;
+    ok($allow{$_}, 'kept: ' . ($_ =~ s/\e/<ESC>/gr)) for @keep;
+    my $cmds = join "\n", map { $_->{command} // '' }
+               map { @{ $_->{hooks} || [] } } @{ read_settings($tmp)->{hooks}{SubagentStop} || [] };
+    like($cmds, qr/\Q$hostile_cmd\E/, 'a hostile hook command is not matched');
+    my @lines = $out =~ /^\[CWF\] settings: removed stale CwF permission: (.*)$/mg;
+    is_deeply([ sort @lines ], [ sort @dead ], 'one line per removed entry');
+    unlike($out, qr/pruned \d+ registration/, 'no count line');
+    unlike($out, qr/\e/, 'no control byte printed');
+
+    ($exit, $out) = run_helper($tmp);
+    unlike($out, qr/removed stale/, 'a second run: nothing reported');
+};
+
 # ----- TC-ROUTE-SCOPE: a helper whose routes are not equally authorised ------
 #
 # `cwf-record-code-review-disposition` records a bar with --halt and DISCHARGES

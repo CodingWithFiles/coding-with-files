@@ -94,6 +94,25 @@ subtest 'TC-1: no children => permitted' => sub {
     is(scalar @blocked, 0, 'a childless parent is never blocked');
 };
 
+# Task 308: a non-terminal v2.0 child does not block its v2.1 parent; one
+# notice names it, its name clamped.
+subtest 'Task 308: a v2.0 child does not block, with one notice' => sub {
+    my ($root, $base) = new_base();
+    my $p = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'In Progress'));
+    for my $name ('1.1-feature-old', "1.2-feature-\x{e9}vil") {
+        CWFTest::Fixtures::create_v20_task("$p/$name", 'In Progress');
+    }
+    my @warn;
+    my @blocked = do {
+        local $SIG{__WARN__} = sub { push @warn, $_[0] };
+        nonterminal_children('1', $base);
+    };
+    is(scalar @blocked, 0, 'not blocked');
+    is(scalar(grep { /1\.1-feature-old uses the old v2\.0 phase-file names/ } @warn), 1,
+       'one notice for the v2.0 child');
+    ok(!(grep { /\x{e9}vil/ } @warn), 'a name clamp_name refuses is never printed');
+};
+
 subtest 'TC-2/3/4: a child wholly at one terminal status => permitted' => sub {
     for my $status (qw(Finished Skipped Cancelled)) {
         my ($root, $base) = new_base();

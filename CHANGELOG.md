@@ -2,6 +2,242 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 308: release prep for v20
+
+### Status: Complete (2026-11-15)
+### Impact: Removes workflow-file format v2.0 support for the v2.0.x release: a v2.0 task is refused with exit 66 naming CwF v1.1.307, and the docs state v2.2 current, v2.1 deprecated, v2.0 unsupported.
+
+### Changes
+- `CWF::TaskPath::UnsupportedLayout` (exit 66) raised by every single-task helper on a v2.0 task; walkers and `cwf-manage validate` report v2.0 tasks without failing.
+- VersionRouter loses its v2.0 route; v2.0 helpers, migration scripts and tests removed; `cwf-claude-settings-merge` prunes dead script entries.
+- Task inference no longer resolves to a v2.0 task: a deliberate signal for one gives `uncorrelated`.
+- Docs sweep against Tasks 301–308 (format statements, "phase files" terminology, names). Task 306 aliases kept one more release.
+- 4.0 active hours against 5.1 estimated.
+
+### Retired Backlog Items
+#### Remove the v2.0 workflow-file format and its aggregator
+
+<!-- UID: wjbrX3aeiMeN70GBnotvZA -->
+
+Remove the v2.0 workflow-file format and its aggregator. The owner recorded during
+Task 265 that v2.0 is deprecated and should go "soonish"; this entry carries the decision
+and the debt Task 265 knowingly left behind it.
+
+##### The debt Task 265 accepted
+Task 265 makes `CWF::TaskState::state_done` answer `undef` when there is no denominator
+to measure against, and guards every consumer **except** `status-aggregator-v2.0` — an
+explicit owner decision, on the grounds that guarding a component slated for removal is
+work spent twice.
+
+That leaves four unguarded sites in `.cwf/scripts/command-helpers/status-aggregator-v2.0`:
+
+- `:93` the `state_done` call
+- `:245` `$progress >= 100` — uninitialised-value warning, silently false
+- `:254` the `"${progress}%"` interpolation — renders `- %`
+- `:368` the JSON emit — prints `"progress": ` with nothing after the colon, i.e.
+  **malformed JSON for a machine consumer**
+
+The path is unreachable before Task 265 (`state_done` always returned a number) and
+becomes reachable after it.
+
+**CORRECTED during Task 265's implementation-exec review — the first version of this
+paragraph understated the blast radius in both of its conjuncts, and the owner decision
+not to guard was taken while it read that way.** It said the defect "needs a
+**v2.0-format task directory** *and* an undeterminable phase set … It cannot fire on the
+v2.1 tree." Neither half holds:
+
+- **The v2.0 aggregator is not selected by a directory's format.**
+  `CWF::VersionRouter::detect_version` (`.cwf/lib/CWF/VersionRouter.pm:30-31`) returns
+  `v2.0` whenever no task argument parses as a task number, and
+  `workflow-manager.d/status:17` passes `$ARGV[0] || ''` — so a **no-argument
+  `/cwf-status`, the ordinary invocation**, routes here. `status-aggregator-v2.0`'s
+  `build_tree` (`:236-241`) then walks every directory matching
+  `^([0-9.]+)-([a-z]+)-(.+)$` with **no format gate at all**, and calls
+  `calculate_progress` → `state_done` on each. The v2.0 aggregator runs over the v2.1
+  tree on the default path.
+- **`undef` does not require an undeterminable phase set.** `state_done` has three
+  `undef` returns: row 1 (undeterminable), row 3 (files present, nothing parseable) and
+  the fourth zero-return (statuses parse, none maps to a percentage). Rows 3 and the
+  fourth arrive with a *determined* set and a *supported* type.
+
+So the reachable population was the one C4 was written for: an installed **v2.1** project
+holding a task type outside the hardcoded `@SUPPORTED_TYPES` — `spike`, `docs`, anything
+matching `[a-z]+`. **Reproduced**: a v2.1 fixture typed `spike` rendered `- 1 (spike):
+unsupported - %` and emitted `{"progress": }`.
+
+**RESOLVED, in Task 265, by the owner's choice of remedy.** Rather than guard the four
+sites or accept the wide radius, the owner directed that `detect_version`'s no-task
+fallback be changed from `v2.0` to `v2.1`. That removes the reachability instead of the
+symptom, and it is the right default on its own merits: a whole-tree sweep spans both
+formats, so the format question has no single answer at that level and must be asked per
+directory — which only the v2.1 helpers do, through `CWF::TaskLayout::resolve`.
+`status-aggregator-v2.0` has no format awareness at all.
+
+**The residual exposure, measured rather than assumed.** The v2.0 aggregator is still
+unguarded, so it is still reachable — by **explicitly naming a v2.0-format task whose
+type is unsupported**. Verified: `workflow-manager status 1 --format=json` against a
+v2.0-format `1-spike-old-format` still emits `{"progress": }`, while the same directory
+through the no-argument default emits `{"progress": null}`.
+
+So the original wording of this paragraph — "it needs a v2.0-format task directory *and*
+an undeterminable phase set" — is now **true**, where before the router change it was
+not. It also needs an explicit task argument. `t/versionrouter.t` pins both halves: the
+default path emits valid JSON, and the residual is characterised.
+
+The defect is characterised rather than asserted away, in `t/versionrouter.t`'s
+*residual* subtest. It **passes while the defect is present**; guarding v2.0 makes it
+**fail**, and that failure is the signal to check whether someone guarded rather than
+removed. Removing v2.0 is what should delete it, by deleting its subject.
+
+##### Scope
+- `.cwf/scripts/command-helpers/status-aggregator-v2.0` and `CWF::WorkflowFiles::V20`.
+- The version dispatch that selects between them (`CWF::VersionRouter`,
+  `CWF::TaskState`'s format detection, `CWF::TaskLayout`'s `version` field after 265).
+- `CWF::Validate::Workflow`'s `%V1_NAMES` and the v1.0 bare names are a *separate*
+  question — v1.0 predates v2.0 and this entry does not cover it.
+- The three task directories with a v2.0 header and v2.1 files (27, 28, 29) need a
+  migration decision before the format can be dropped, not after.
+
+##### Sequencing
+After Task 265, which is what makes the v2.0 branch's remaining behaviour legible: 265
+retires `CWF::TaskState::phase_set`, so by then V20 is reached through one owner rather
+than three call sites. Doing this first would mean removing a format while its consumers
+are still hand-rolled.
+
+<!-- Note: Done in Task 308: status-aggregator-v2.0, context-inheritance-v2.0 and WorkflowFiles::list removed; a named v2.0 task now exits 66 (CWF::TaskPath::UnsupportedLayout), and sweeps list it as unsupported. CWF::VersionRouter is kept (owner decision): only its v2.0 route is removed. CWF::WorkflowFiles::V20 stays, as the vocabulary the refusal detects with. The residual subtest in t/versionrouter.t is deleted with its subject. -->
+
+#### Status sweep picks one aggregator version for the whole tree, defaulting to v2.0
+
+<!-- UID: EZwjHeAwexMG-BKOGvBMFg -->
+
+A status sweep picks **one** aggregator version for the whole run, and picks the wrong
+one by default. It should pick per task, from that task's own wf step docs, and reduce.
+
+`CWF::VersionRouter::detect_version` (`VersionRouter.pm:21-32`) resolves a task number to
+its format — but with **no task argument it returns `'v2.0'`** unconditionally
+(`:30-31`). `workflow-manager.d/status:18` then execs `status-aggregator-v2.0`. So the
+everyday whole-tree sweep — `workflow-manager status` with no task num — runs the v2.0
+aggregator over a tree that is now almost entirely v2.1. The same defaulting applies to
+`context-manager.d/inheritance:18`.
+
+That default was never intended. A sweep has no single version to detect: the tree is
+mixed by construction, because the format is a property of each task directory.
+
+##### The per-task dispatch already exists one layer down
+`CWF::TaskState::expected_files` (`TaskState.pm:308-314`) probes
+`-f "$task_dir/f-implementation-exec.md"` and calls `WorkflowFiles::V21` or
+`::V20` accordingly, per task. So the percentages a v2.0 sweep prints are mostly right —
+`calculate_progress` → `state_done` → `expected_files` re-detects underneath the script.
+
+What does not re-detect is everything the script does with its own version's file list.
+`status-aggregator-v2.0:96` calls `CWF::WorkflowFiles::list($dir)`, which walks
+`@WORKFLOW_MAPPINGS` (`WorkflowFiles.pm:185-210`) and knows only v1.0 and v2.0 names; the
+v2.1 script uses its own `list_v21` (`status-aggregator-v2.1:85`) instead. On a v2.1 task
+reached through the v2.0 sweep, that list comes back short or empty, so the unknown-status
+warning loop silently inspects nothing.
+
+The result is a sweep whose numbers are computed on one version's file set and whose
+diagnostics are computed on another's.
+
+##### What it should do
+Dispatch per task, then reduce:
+
+- **Map** — for each task directory, detect its format from its own wf step docs and use
+  that version's aggregation for that task.
+- **Reduce** — combine the per-task results into the one tree, sort, `--limit` bucketing
+  and output pass that exists today.
+
+The detection rule should be the one already in use, not a third one: `expected_files`
+deliberately does not use `CWF::TaskPath::detect_format`, whose file-based rule is broader
+(it also accepts `e-testing-plan.md`) and would disagree with the aggregation — see the POD
+at `TaskState.pm:300-305`. Whatever the map step uses must agree with what `state_done`
+uses, or the percentage and the file list diverge again in a new place.
+
+##### Shape of the fix
+The two aggregators are near-duplicates — 409 and 432 lines, five subs each, four of them
+same-named. The version-specific part is small: `list_v21` versus `WorkflowFiles::list`,
+plus whatever `build_tree` does with the result. So the likely end state is **one**
+aggregator that asks the library for a task's file list and lets the library dispatch,
+retiring `status-aggregator-v2.0`/`-v2.1` as a pair — the same collapse the
+`CWF::WorkflowFiles::list` / `list_v21` split is asking for.
+
+That is a design decision for the task, not a foregone conclusion; the minimum that closes
+the defect is the map/reduce above.
+
+##### Also decide what a bare `detect_version` should mean
+Once the sweep no longer needs a whole-run version, `detect_version`'s no-task default has
+no correct answer to give. Either it stops being called on the sweep path, or it fails
+rather than guessing. Leaving it returning `'v2.0'` re-arms the same bug for the next
+caller that forgets to pass a task.
+
+`context-manager.d/inheritance` shares the defaulting and should be settled at the same
+time.
+
+<!-- Note: Closed by Task 308: with the v2.0 aggregator removed there is one aggregator, which resolves each directory's own layout through CWF::TaskLayout, so a sweep can no longer pick the wrong version. The bare detect_version default is v2.1 (Task 265); CWF::VersionRouter is kept as where a future layout's route is added. -->
+
+#### Implement Interface-Based Version Dispatch for status-aggregator
+
+<!-- UID: -ZkhVosudqDclSbkT_Ml4w -->
+
+##### Problem
+`status-aggregator --workflow` does not show the per-task workflow breakdown for all tasks in mixed-version (v2.0 + v2.1) projects. The trampoline detects a version globally and routes to a single version-specific aggregator; that aggregator then fails to find the wf-files of any task in the other version. TC-F11 from Task 26's testing plan captures the failure mode and is currently marked "KNOWN LIMITATION".
+
+##### Approach
+Move version detection per-task rather than per-process. Define a small interface (list_wf_steps, get_task_progress, format_output) and a dispatch table keyed by version. Each `CWF::WorkflowFiles::V20` / `V21` module implements the interface; a single unified `status-aggregator` script iterates tasks, looks up the per-task version, and calls through the dispatch. The trampoline simplifies or goes away.
+
+##### Success Criteria
+- [ ] TC-F11 passes: `status-aggregator --workflow` shows workflow files for every task on a mixed-version corpus
+- [ ] All existing tests continue passing
+- [ ] One unified status-aggregator script; no v2.0 / v2.1 split
+- [ ] Interface compliance validated at module-load time
+- [ ] Net code reduction relative to baseline
+
+##### Files affected
+- Create: `.cwf/lib/CWF/WorkflowFiles/Dispatch.pm`
+- Modify: `.cwf/lib/CWF/WorkflowFiles/V20.pm`, `V21.pm` (implement the interface)
+- Modify or unify: `.cwf/scripts/command-helpers/status-aggregator{,-v2.0,-v2.1}`
+
+##### Scope note
+Significant refactor touching the status-aggregation core. Workaround exists (task-specific queries via `/cwf-status <num>`); the gap is only the workflow-overview path. Detailed dispatch-table and Perl code design belongs in the eventual task's c-design / d-implementation phases, not in BACKLOG.
+
+##### Update (2026-08-29, from Task 258 clustering)
+The duplication half has its own entry: "Versioned status-aggregator carries its logic
+twice". It was filed against three families; since then Task 282 deleted the
+template-copier copies and Task 275 converged context-inheritance, so `status-aggregator`
+is the one family left with the Core-plus-two-copies shape.
+
+**These two entries are not duplicates and neither retires the other.** This one carries
+a correctness bug — TC-F11, per-process rather than per-task version detection, which
+makes `--workflow` wrong on a mixed-version corpus — that is independent of the code
+duplication. Taking the duplication entry does not fix TC-F11; taking this one does not remove
+the second copy. Sequence them: this entry establishes the dispatch shape, the
+duplication entry applies it.
+
+<!-- Note: Closed by Task 308: the mixed v2.0/v2.1 corpus this entry needs no longer exists. A v2.0 task is listed as unsupported in a sweep and refused by name (exit 66), so TC-F11's failure mode cannot occur; the one remaining aggregator reads every v2.1/v2.2 task's phase files. -->
+
+#### Versioned status-aggregator carries its logic twice
+
+<!-- UID: NFYnN4ugeKAttycRguRkWQ -->
+
+`status-aggregator-v2.0` (362 lines) and `status-aggregator-v2.1` (582) each carry a full implementation of the same logic, rather than being thin trampolines over one: `calculate_progress`, `get_workflow_status`, `get_task_timestamps`, `task_row` and `_git_line` exist in both. A fix applied to one version does not reach the other.
+
+**What changed since this entry was filed.** It first named three families, each with a Core module beside two versioned scripts:
+
+- template-copier is gone: Task 282 deleted `CWF::TemplateCopier::Core`, `t/templatecopier.t` and `template-copier-v2.0`, leaving `template-copier-v2.1` as the one implementation.
+- context-inheritance converged: Task 275 moved both versioned scripts onto `CWF::ContextInheritance::Core::extract_headers` and `calculate_boundaries`.
+- `CWF::StatusAggregator::Core` (242 lines) is now shared, but only for `view_scope`, `unreadable_text` and `EX_UNREADABLE` (Task 289.3). Its own `aggregate` and `get_workflow_status` are dead; deleting them is "Delete the never-used aggregate and get_workflow_status from CWF::StatusAggregator::Core", not this entry.
+
+**How it was found.** Task 258 clustered every Perl sub in the repository with HDBSCAN over all-MiniLM-L6-v2 embeddings. The `aggregate` / `calculate_progress` cluster measured mean cosine 0.867 and shingle Jaccard 0.436. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`. The figures predate Tasks 275, 282 and 289.
+
+**Relationship to existing entries.** "Implement Interface-Based Version Dispatch for status-aggregator" carries a real correctness bug (TC-F11, mixed-version dispatch) that is *not* duplication; it is not subsumed by this entry and must not be retired against it. "Remove the v2.0 workflow-file format and its aggregator" would remove one of the two copies outright, which is the cheapest resolution of this entry.
+
+**Not in scope here**: which version becomes canonical, or whether the version-router mechanism should survive at all. This entry records the duplication and its measured extent.
+
+**But settle that question before doing the trampoline work, because it can invalidate it.** If the router does not survive — and a mechanism whose interface has one real implementation is a candidate for inlining rather than generalising — then thinning the versioned files into trampolines over a Core module is work paid for and then discarded. The deferral above is deliberate; the sequencing is the part that is easy to get wrong.
+
+<!-- Note: Closed by Task 308, by the cheapest resolution this entry names: status-aggregator-v2.0 is removed, so the logic exists once. CWF::VersionRouter is kept (owner decision), so the router question it defers is settled as "the router stays". -->
+
 ## Task 307: baseline all validate deviation types
 
 ### Status: Complete (2026-11-14)

@@ -235,17 +235,18 @@ prefixes and re-lay the new trees with no merge commit, leaving them — and the
 Claude Code's sandboxed Bash tool (see above). Review the CWF CHANGELOG for
 breaking changes before upgrading.
 
-#### Format v2.2: migrating task trees
+#### Format v2.2: migrating phase files
 
 From the version that introduces task-file format v2.2, `cwf-manage validate` reports how
-many task trees still use the deprecated v2.1 format. Ask the agent to migrate them, in steps:
+many top-level tasks still have phase files in the deprecated v2.1 format. Ask the agent to
+migrate them, in steps; each top-level task is migrated with its subtasks:
 
-1. **Report.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2` writes, per tree, a migration
-   record (`implementation-guide/.migrations/v2.2/<tree>.md`) listing what will change and
+1. **Report.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2` writes, per top-level task, a migration
+   record (`implementation-guide/.migrations/v2.2/<task>.md`) listing what will change and
    every judgement item, each with an empty `reason:` line. It changes nothing else.
 2. **Judgement.** The agent resolves each item (finishes a phase that is still open under
    v2.1, or edits only the text the converter cannot classify, or gives a reason) and fills
-   its `reason:`, or you exclude the tree (`--exclude=<tree>`). Commit these edits and the
+   its `reason:`, or you exclude the task (`--exclude=<task>`). Commit these edits and the
    records: the judgement commit. A `closure:` item is settled only by your own committed
    reason, never the agent's: see the glossary's
    [closure waiver](.cwf/docs/glossary.md#closure-waiver-migration).
@@ -253,16 +254,25 @@ many task trees still use the deprecated v2.1 format. Ask the agent to migrate t
    allowlist entry for it, so its permission prompt is your confirmation; allowing it in your
    own settings, or running in auto mode, removes that confirmation. When any `closure:`
    reason is present, run it yourself in a terminal of your own: it asks you to type a
-   confirmation there, and refuses that tree when it has no terminal to ask at, as in
-   Claude Code's shell (a leading `!` included). It refuses a tree with an open item or
+   confirmation there, and refuses that task when it has no terminal to ask at, as in
+   Claude Code's shell (a leading `!` included). It refuses a task with an open item or
    with uncommitted changes, converts review blocks and records, and writes the `2.2`
    headers last. An interrupted run resumes when re-run with `--write`, before anything
    is committed. Commit all its changes in one commit: the mechanical commit.
    `cwf-manage validate` accepts a migrated or blank review record only from that
    commit, unchanged since.
 
-Finished trees are migrated too. Subtasks still at v1.0 or v2.0 are left as they are and
-listed.
+Finished tasks are migrated too. Subtasks still at v1.0 are left as they are and listed;
+a task with the old v2.0 phase-file names is listed as unsupported and left as it is (see
+[Format v2.0 is no longer read](#format-v20-is-no-longer-read)).
+
+#### Format v2.0 is no longer read
+
+From `v2.0.x`, CwF does not read a task with the old v2.0 phase-file names (`a-plan.md` …
+`h-retrospective.md`). A command naming one stops with exit 66 and says so; sweeps such as
+`cwf-manage validate` and `workflow-manager status` list it and carry on. There is no
+migration from v2.0. Keep such a task as history, read it with CwF `v1.1.307` (the last
+release that reads it), or remove its directory with `git rm -r`.
 
 ### Remove
 
@@ -325,8 +335,8 @@ This copies:
 Run the symlink check from [Install](#install-1) against the newer source first; if it
 passes, run [Remove](#remove-1), then the rest of Install. Removing first would leave no
 working install if the new source fails the check. Review the CWF CHANGELOG for breaking
-changes before upgrading. Then migrate any v2.1 task trees as in
-[Format v2.2: migrating task trees](#format-v22-migrating-task-trees).
+changes before upgrading. Then migrate any v2.1 phase files as in
+[Format v2.2: migrating phase files](#format-v22-migrating-phase-files).
 
 ### Remove
 

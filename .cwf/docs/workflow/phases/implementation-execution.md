@@ -2,7 +2,7 @@
 
 > Part of the [Phases](../phases.md) reference.
 
-**File**: `f-implementation-exec.md` (v2.1 only)
+**File**: `f-implementation-exec.md`
 
 **Purpose**: Execute the implementation following the approved plan, recording actual results and deviations.
 

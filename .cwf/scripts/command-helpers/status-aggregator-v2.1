@@ -457,8 +457,12 @@ sub task_row {
     my ($t, $level) = @_;
     my ($dir, $num, $type) = @{$t}{qw(full_path num type)};
 
+    # A v2.0 task is listed and never read (Task 308): no measure, no phase
+    # files, and nothing a parent's progress could count.
+    my $unsupported = CWF::TaskPath::dir_is_v20($dir);
+
     # Calculate progress
-    my $progress = calculate_progress($dir, $num);
+    my $progress = $unsupported ? undef : calculate_progress($dir, $num);
 
     # Determine status indicator (single-width ASCII)
     my $indicator;
@@ -483,7 +487,8 @@ sub task_row {
     # operator to .cwf/templates/<type>/ for a fault that is not there. The
     # specific cause is already on stderr, keyed per directory; this column
     # is one cell wide and says only that there is no number to print.
-    my $measure = defined $progress ? "${progress}%" : 'not measurable';
+    my $measure = $unsupported       ? "not read ($CWF::TaskPath::V20_NAMES)"
+                : defined $progress ? "${progress}%" : 'not measurable';
 
     # The slug and the basename are directory names off the disk (FR4): shown
     # when clamp_name passes them, withheld otherwise. The raw slug stays in the
@@ -497,11 +502,12 @@ sub task_row {
         slug => $t->{slug},
         progress => $progress,
         dir => $dir,
+        ($unsupported ? (unsupported => 1) : ()),
     };
 }
 
 # Main execution: the rows in scope and the skipped subtrees, from the view
-# both aggregators share (CWF::StatusAggregator::Core::view_scope).
+# (CWF::StatusAggregator::Core::view_scope).
 my ($scope, $exit, $message) = view_scope($task_id, $opts->{depth});
 unless ($scope) {
     print STDERR "$message\n";
@@ -512,7 +518,7 @@ my $partial = @{ $scope->{skipped} };
 
 # Enrich with workflow file details if --workflow flag set (and NOT suppressed by --no-workflow)
 if ($opts->{workflow} && !$opts->{'no-workflow'}) {
-    for my $task (@tree) {
+    for my $task (grep { !$_->{unsupported} } @tree) {
         $task->{workflow_files} = get_workflow_status($task->{dir});
     }
 }
@@ -589,6 +595,7 @@ if ($format eq "json") {
             num      => $t->{num},
             type     => $t->{type},
             progress => defined $t->{progress} ? $t->{progress} + 0 : undef,
+            ($t->{unsupported} ? (unsupported => JSON::PP::true) : ()),
         );
         if ($t->{workflow_files}) {
             $record{workflow_files} = [ map { +{

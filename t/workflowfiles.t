@@ -16,7 +16,7 @@ use CWFTest::Fixtures qw(create_task_dir);
 
 CWFTest::Fixtures::tap_utf8();
 
-BEGIN { use_ok('CWF::WorkflowFiles', qw(list get_template_version load_config workflow_file_mappings)) }
+BEGIN { use_ok('CWF::WorkflowFiles', qw(get_template_version load_config workflow_file_mappings)) }
 
 #==============================================================================
 # workflow_file_mappings()
@@ -82,49 +82,6 @@ subtest 'get_template_version() - missing file defaults to 1.0' => sub {
     plan tests => 1;
 
     is(get_template_version('/nonexistent.md'), '1.0', 'missing file defaults to 1.0');
-};
-
-#==============================================================================
-# list()
-#==============================================================================
-
-subtest 'list() - returns existing v2.0 files' => sub {
-    plan tests => 2;
-
-    my $tmp = tempdir(CLEANUP => 1);
-    my $dir = "$tmp/1-feature-test";
-    make_path($dir);
-    CWFTest::Fixtures::write_file("$dir/a-plan.md", "# Plan\n");
-
-    my $files = list($dir);
-    ok(ref($files) eq 'ARRAY', 'returns arrayref');
-    ok((grep { $_->{name} eq 'a-plan.md' } @$files), 'finds a-plan.md');
-};
-
-subtest 'list() - empty directory returns empty list' => sub {
-    plan tests => 1;
-
-    my $tmp = tempdir(CLEANUP => 1);
-    my $files = list($tmp);
-    is(scalar @$files, 0, 'empty dir returns empty list');
-};
-
-# Task 289.5 TC-3: a file that could not be checked is not a file that is absent.
-subtest 'list() - an unsearchable task directory croaks, never reads as empty' => sub {
-    plan skip_all => 'modes do not bind root' if $> == 0;
-    plan tests => 3;
-    require CWF::TaskPath;
-    my $tmp = tempdir(CLEANUP => 1);
-    my $dir = "$tmp/1-feature-locked";
-    make_path($dir);
-    CWFTest::Fixtures::write_file("$dir/a-task-plan.md", '');
-    chmod 0400, $dir or die "chmod: $!";
-    my $files = eval { list($dir) };
-    my $err = $@;
-    chmod 0700, $dir;
-    ok(!defined $files, 'no list returned');
-    is(index($err, '[CWF] TaskPath: unreadable directory'), 0, 'the error starts with the unreadable prefix');
-    like($err, qr/cannot search \Q$dir\E: /, 'names the directory, through diag_path');
 };
 
 # Task 286: the recorded-type header, read in the same pass as the phase set.

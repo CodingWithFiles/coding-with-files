@@ -65,6 +65,7 @@ refuse('invalid task number') unless CWF::TaskPath::validate($num);
 
 my $root = find_git_root() // refuse('not inside a git repository');
 my $task = CWF::TaskPath::resolve_num($num) // refuse("task $num not found");
+CWF::TaskPath::refuse_if_unsupported($task);
 my $layout = CWF::TaskLayout::resolve($task->{full_path});
 refuse("task $num: phase set undeterminable") unless $layout->{determined};
 

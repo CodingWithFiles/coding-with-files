@@ -12,7 +12,7 @@ CWF::ContextInheritance::Core - Version-agnostic context inheritance logic
 
 =head1 DESCRIPTION
 
-Core context inheritance logic shared across v2.0 and v2.1 workflow versions.
+Core context inheritance logic used by context-inheritance-v2.1.
 Generates structural maps of parent task content with headers and line ranges.
 
 =cut

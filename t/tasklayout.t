@@ -117,6 +117,53 @@ subtest 'resolve() - v2.0 detected by the absence of f-implementation-exec.md' =
        'and the v2.0 backend supplied the names');
 };
 
+# Task 308 D3: the fallback is '2.0' only on detector evidence
+# (CWF::TaskPath::dir_is_v20); every other directory is '2.1'.
+subtest 'resolve() - D3: v2.0 only on detector evidence' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $hdr  = sub { "# x\n\n## Task Reference\n- **Template Version**: $_[0]\n\n## Status\n**Status**: Backlog\n" };
+    my %case = (
+        'empty'          => [ '2.1', sub { } ],
+        'plan.md only'   => [ '2.1', sub { CWFTest::Fixtures::write_file("$_[0]/plan.md", "# p\n") } ],
+        'damaged v2.1'   => [ '2.1', sub { CWFTest::Fixtures::write_file("$_[0]/c-design-plan.md", "# c\n") } ],
+        'v2.0 names'     => [ '2.0', sub { CWFTest::Fixtures::write_file("$_[0]/$_", "# n\n") for qw(a-plan.md d-implementation.md) } ],
+        'both name sets' => [ '2.1', sub { CWFTest::Fixtures::write_file("$_[0]/$_", "# n\n") for qw(a-plan.md c-design-plan.md) } ],
+        'v2.0 names, disagreeing header' =>
+            [ '2.1', sub { CWFTest::Fixtures::write_file("$_[0]/$_", $hdr->('2.1')) for qw(a-plan.md d-implementation.md) } ],
+        'v2.0 names, mixed headers' =>
+            [ '2.1', sub { CWFTest::Fixtures::write_file("$_[0]/a-plan.md", $hdr->('2.0'));
+                           CWFTest::Fixtures::write_file("$_[0]/d-implementation.md", $hdr->('2.1')) } ],
+    );
+    my $n = 0;
+    for my $name (sort keys %case) {
+        my ($want, $build) = @{ $case{$name} };
+        my $dir = "$root/" . (910 + $n++) . '-feature-d3';
+        make_path($dir);
+        $build->($dir);
+        my $l = eval { CWF::TaskLayout::resolve($dir) };
+        is($l && $l->{version}, $want, "$name -> $want") or diag $@;
+        if ($name =~ /header/) {
+            local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+            ok(eval { CWF::TaskPath::refuse_if_unsupported($dir); 1 },
+               "$name: refuse_if_unsupported passes");
+        }
+    }
+
+    my $dir = make_task_dir($root, '930-feature-err', 'a-plan.md');
+    no warnings 'redefine';
+    {
+        local *CWF::TaskPath::detect_format = sub { die CWF::TaskPath::BrokenTree->new([]) };
+        ok(!eval { CWF::TaskLayout::resolve($dir); 1 } && CWF::TaskPath::is_broken_tree($@),
+           'a BrokenTree from the detector propagates');
+    }
+    {
+        local *CWF::TaskPath::detect_format = sub { die "boom\n" };
+        ok(!eval { CWF::TaskLayout::resolve($dir); 1 } && $@ eq "boom\n",
+           'an unknown detector error propagates');
+    }
+    done_testing;
+};
+
 subtest 'resolve() - an unparseable dirname is undeterminable, not "feature"' => sub {
     plan tests => 5;
 

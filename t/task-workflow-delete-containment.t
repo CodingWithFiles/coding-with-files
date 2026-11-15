@@ -199,10 +199,12 @@ subtest 'TC-18: a rerun without the plan file refuses, and does not crash' => su
     git($repo, 'checkout', '-q', '--detach');
     git($repo, 'branch', '-q', '-D', $BRANCH);
     unlink glob("$dir/*.md");
-    write_file("$dir/e-testing-plan.md", "x\n");      # a v2.1 name; v2.0 is resolved
+    # Not a phase file. (A v2.1 phase name here no longer blocks: with no plan
+    # file the directory resolves as damaged v2.1, Task 308 D3, so it is a member.)
+    write_file("$dir/notes.md", "x\n");
     my $before = snapshot($repo, $dir);
     my ($rc, undef, $err) = delete_task($repo);
-    refused_unchanged('plan file gone', $repo, $dir, $before, $rc, $err, qr/e-testing-plan\.md/);
+    refused_unchanged('plan file gone', $repo, $dir, $before, $rc, $err, qr/notes\.md/);
     like($err, qr/Remove an untracked .* by hand/, 'gives the remedy');
 };
 

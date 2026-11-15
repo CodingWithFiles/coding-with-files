@@ -1,6 +1,6 @@
 ---
 name: cwf-new-subtask
-description: Create sub-implementation task within existing task (v2.0)
+description: Create sub-implementation task within existing task
 user-invocable: true
 allowed-tools:
   - Read

@@ -1,6 +1,6 @@
 ---
 name: cwf-new-task
-description: Create categorised implementation guide (v2.0 - hierarchical)
+description: Create categorised implementation guide (hierarchical)
 user-invocable: true
 allowed-tools:
   - Read

@@ -29,7 +29,7 @@ allowed-tools:
 **Step 5**: Read `.cwf/docs/workflow/phases/testing-planning.md` for detailed testing phase guidance.
 
 **Step 6 (Execute)**:
-- Open e-testing-plan.md (v2.1) or e-testing.md (v2.0) or testing.md (v1.0)
+- Open e-testing-plan.md
 - **Focus on**: Test strategy, test cases, test environment, validation criteria
 - **Avoid**: Implementation details, design rationale, deployment procedures
 - Key content: test levels, coverage targets, functional/non-functional test cases, environment setup

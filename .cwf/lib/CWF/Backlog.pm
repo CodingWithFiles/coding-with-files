@@ -1203,6 +1203,7 @@ sub resolve_task_title_from_dir {
         die "[CWF] ERROR: backlog-manager: cannot bootstrap CHANGELOG entry for Task "
           . "$task_num: cannot read the task tree " . CWF::TaskPath::diag_path("$base/") . "\n";
     }
+    CWF::TaskPath::refuse_if_unsupported($hit) if $hit;
     unless ($hit && CWF::WorkflowFiles::is_supported_type($hit->{type})) {
         die "[CWF] ERROR: backlog-manager: cannot bootstrap CHANGELOG entry "
           . "for Task $task_num: no directory matching "

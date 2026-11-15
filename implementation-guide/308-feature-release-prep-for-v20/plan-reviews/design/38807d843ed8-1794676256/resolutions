@@ -1,0 +1,13 @@
+task 308 phase c run 38807d843ed8-1794676256
+finding security 264337e2d92a applied
+finding security 373c83951bb7 applied
+finding improvements d3fa2fee6544 applied
+finding improvements 1c3b5df1bd76 applied
+finding misalignment 0bf32acf5a95 applied
+finding robustness cf6c6df52920 applied
+finding robustness cc0de2f0fee9 applied
+finding best-practice 7045d23bd4d9 applied
+finding best-practice 9f0b37893c2f applied
+security security 264337e2d92a
+security security 373c83951bb7
+digest 4598ef51889d

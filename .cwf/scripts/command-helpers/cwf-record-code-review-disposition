@@ -172,6 +172,8 @@ my $basename = basename($file);
 my $layout = CWF::TaskLayout::resolve($task_dir);
 usage_exit("--file is not inside a CwF task directory: $task_dir")
     unless $layout->{determined};
+# The task directory, never the layout hash (Task 308): a v2.0 task exits 66.
+CWF::TaskPath::refuse_if_unsupported($task_dir);
 usage_exit("--file is not a member of this task's phase set: $basename")
     unless grep { $_ eq $basename } @{ $layout->{files} };
 

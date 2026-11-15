@@ -108,7 +108,6 @@
     "allow" : [
       "Bash(.cwf/scripts/command-helpers/backlog-manager:*)",
       "Bash(.cwf/scripts/command-helpers/checkpoints-branch-manager:*)",
-      "Bash(.cwf/scripts/command-helpers/context-inheritance-v2.0:*)",
       "Bash(.cwf/scripts/command-helpers/context-inheritance-v2.1:*)",
       "Bash(.cwf/scripts/command-helpers/context-manager:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-apply-artefacts:*)",
@@ -127,7 +126,6 @@
       "Bash(.cwf/scripts/command-helpers/security-review-changeset:*)",
       "Bash(.cwf/scripts/command-helpers/security-review-classify:*)",
       "Bash(.cwf/scripts/command-helpers/review-report-preserve:*)",
-      "Bash(.cwf/scripts/command-helpers/status-aggregator-v2.0:*)",
       "Bash(.cwf/scripts/command-helpers/status-aggregator-v2.1:*)",
       "Bash(.cwf/scripts/hooks/stop-stale-status-detector)",
       "Bash(.cwf/scripts/hooks/stop-uncommitted-changes-warning)",

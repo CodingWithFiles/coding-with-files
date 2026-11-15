@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 #
 # status-aggregator-walker.t - the status view on the task-tree walker (Task
-# 289.3), both aggregators run as processes against temp repositories: exit
+# 289.3), the v2.1 aggregator run as a process against temp repositories: exit
 # codes, stdout and stderr checked separately.
 #
 # The guards (AC6, AC3, AC4) pass on the pre-289.3 aggregators. AC6 compares
@@ -108,23 +108,6 @@ subtest 'TC-3 (AC4, v2.1): a linked phase file is not read' => sub {
         is_deeply(nums_of($out), $sort eq 'date' ? [2, 1] : [1, 2], "$sort: order by the regular files");
         (undef, $out, $err) = agg($repo, 'v2.1', '--workflow', "--sort=$sort", '--format=json');
         unlike($out . $err, qr/MARKER-QX7/, "$sort json: the target never appears");
-    }
-};
-
-subtest 'TC-4 (AC4, timestamps, v2.0): a linked phase file does not date a task' => sub {
-    my $repo = link_fixture('v2.0', 'b-requirements.md');
-    for my $sort (qw(date modified)) {
-        my ($x, $out) = agg($repo, 'v2.0', "--sort=$sort");
-        is_deeply(nums_of($out), $sort eq 'date' ? [2, 1] : [1, 2], "$sort: order by the regular files");
-    }
-};
-
-subtest 'TC-7 (AC4, v2.0 --workflow): a linked phase file is not read' => sub {
-    my $repo = link_fixture('v2.0', 'b-requirements.md');
-    for my $fmt ([], ['--format=json']) {
-        my ($x, $out, $err) = agg($repo, 'v2.0', '--workflow', @$fmt);
-        unlike($out . $err, qr/MARKER-QX7/, "@$fmt: the target never appears");
-        unlike($out, qr/b-requirements\.md/, "@$fmt: the linked file is not listed");
     }
 };
 
@@ -539,6 +522,32 @@ subtest 'TC-S3: keepalive refs counted per task, listed once per walk' => sub {
     unlike($out, qr/keepalive refs: (?:none|\d)/, 'a failed listing: no per-task line');
     like($out, qr/^keepalive refs: not listed$/m, '...one walk-level line');
     is($x, 0, '...and the exit status is unchanged');
+};
+
+# Task 308: a v2.0 task in a sweep is listed, never read, and clamped.
+subtest 'Task 308: v2.0 tasks in a mixed tree' => sub {
+    my ($repo, $base) = repo_or_skip();
+    build_valid('v2.1', $base);
+    my $v20 = sub { CWFTest::Fixtures::create_v20_task("$base/$_[0]", 'Finished') };
+    $v20->('3-feature-old');
+    $v20->('2-feature-b/2.2-chore-oldsub');
+    $v20->("4-feature-\x{e9}vil");
+    my ($x, $out, $err) = agg($repo, 'v2.1', '--depth=-1', '--workflow');
+    is($x, 0, 'exit 0') or diag $err;
+    like($out, qr/^\? 3 \(feature\): old - not read \(the old v2\.0 phase-file names\)$/m, 'top-level line');
+    like($out, qr/^  \? 2\.2 \(chore\): oldsub - not read/m, 'nested line');
+    like($out, qr/^\? 4 \(feature\): \(withheld\) - not read/m, 'a hostile slug is withheld');
+    unlike($out, qr/a-plan\.md|\x{e9}vil/, 'no phase file listed, nothing hostile printed');
+    like($out, qr/^\+ 2 \(feature\): b - 25%$/m, 'the parent\'s progress is unchanged');
+
+    ($x, $out) = agg($repo, 'v2.1', '--depth=-1', '--workflow', '--format=json');
+    my $doc = eval { JSON::PP->new->decode($out) } || {};
+    my %by = map { ($_->{num} => $_) } @{ $doc->{tasks} || [] };
+    ok($by{3} && $by{3}{unsupported}, 'JSON marks it');
+    ok(!exists $by{3}{workflow_files}, 'with no workflow_files');
+    is($by{3} && $by{3}{progress}, undef, 'and no progress');
+    is($by{4} && $by{4}{task}, undef, 'a hostile name is null');
+    is($by{2} && $by{2}{progress}, 25, 'the parent is not changed');
 };
 
 done_testing();

@@ -2,12 +2,12 @@
 
 > Part of the [Phases](../phases.md) reference.
 
-**File**: `g-testing-exec.md` (v2.1 only)
+**File**: `g-testing-exec.md`
 
 **Purpose**: Execute the test plan, record test results, and document failures with reproduction steps.
 
 **Focus on**:
-- Executing test cases from testing plan file (e-testing-plan.md for v2.1, e-testing.md for v2.0) sequentially
+- Executing test cases from testing plan file (e-testing-plan.md) sequentially
 - Setting up test environment as specified
 - Recording PASS/FAIL status for each test case
 - Documenting test failures with reproduction steps
