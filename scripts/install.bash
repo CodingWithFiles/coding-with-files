@@ -297,6 +297,12 @@ install_copy() {
     [[ -x "$guard" ]] || die "symlink-escape guard missing from source tree ($guard); cannot safely copy"
     "$guard" "${roots[@]}" || die "refusing to install: source tree contains an out-of-tree symlink"
 
+    # Keep the release commit in this repository, as read-tree does, so an
+    # upgrade task's review can match the laid-down files against it. Soft: copy
+    # needs no object, and without it those files are simply reviewed in full.
+    git fetch --no-tags "$clone_dir" HEAD >/dev/null 2>&1 \
+        || log "NOTE: could not keep the release commit; an upgrade review will review CwF's files in full"
+
     # Remove existing if force
     if [[ "$CWF_FORCE" == "1" ]]; then
         rm -rf .cwf .cwf-skills .cwf-rules .cwf-agents
@@ -315,6 +321,28 @@ install_copy() {
 }
 
 # --- Post-install setup -------------------------------------------------------
+
+# keep_release <sha> - keep the release just laid down, and the one it replaced,
+# reachable under two fixed refs, so gc cannot prune the commits an upgrade
+# task's review matches the laydown against (Task 309). Fixed names outside
+# refs/cwf/checkpoints/, so no per-task sweep removes them. A keepalive: every
+# failure logs and the install goes on, and no hook runs.
+keep_release() {
+    local sha="$1" prev
+    local -a git_nh=(git -c core.hooksPath=/dev/null)
+    if [[ ! $sha =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$sha" 2>/dev/null)" != commit ]]; then
+        log "NOTE: release commit not in this repository; an upgrade review will review CwF's files in full"
+        return 0
+    fi
+    if prev="$(git rev-parse -q --verify 'refs/cwf/install/release^{commit}' 2>/dev/null)" \
+            && [[ $prev != "$sha" ]]; then
+        "${git_nh[@]}" update-ref refs/cwf/install/previous "$prev" \
+            || log "NOTE: could not keep the previous release under refs/cwf/install/previous"
+    fi
+    "${git_nh[@]}" update-ref refs/cwf/install/release "$sha" \
+        || log "NOTE: could not keep the release under refs/cwf/install/release"
+    return 0
+}
 
 post_install() {
     local ref="$1"
@@ -400,6 +428,8 @@ cwf_installed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 cwf_source=$CWF_SOURCE
 VEOF
     log "Post-install: wrote .cwf/version"
+
+    keep_release "$resolved_sha"
 
     # The remove-then-add laydown left .cwf/version staged-deleted; stage the new
     # one. -f: a consumer may have it in .gitignore.

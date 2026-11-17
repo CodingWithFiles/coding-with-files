@@ -232,8 +232,8 @@ and not only on an expectation:
 
 ### Exclusions
 
-Two declared glob lists in `cwf-project.json`, one class the helper derives, and
-one list CwF ships built in:
+Two declared glob lists in `cwf-project.json`, two classes the helper derives,
+and one list CwF ships built in:
 
 ```
 security.review.exclude-paths.review    # not handed to reviewers
@@ -276,10 +276,41 @@ so configuring the key cannot switch the built-ins off.
   the anchor. An *edited* later-lettered file is excluded too, and is reviewed in
   full one phase later when it becomes the current step. **If `--phase-stem` is
   absent or unrecognised the class is empty and everything is supplied.**
+- **The derived-upstream class** (Task 309): in an upgrade task, the CwF-owned
+  files (`.cwf/`, `.cwf-skills/`, `.cwf-rules/`, `.cwf-agents/`) that are exactly
+  what the installed release lays down. `CWF::Upstream` compares each changed
+  path's mode and object id, from the end tree before any exclusion, with the
+  entry at its source path in the commit `.cwf/version`'s `cwf_sha` names. One
+  rule per path, disclosed as `# excluded 1 files (<pct>%) <path> derived-upstream`.
+  - **Only an install that predates the task**: the task's Baseline Commit, read
+    from `a-task-plan.md` in the window's anchor, must be a 40-hex ancestor of
+    HEAD whose `.cwf/version` names a 40-hex `cwf_sha`. Otherwise the class is
+    empty and silent, so a source repository and a first install are reviewed
+    exactly as before.
+  - **A deletion** is set aside only for a file the release dropped: the new
+    release has no entry there, and the release the Baseline's record names had
+    the same mode and id the anchor did.
+  - **Never set aside**: `.cwf/version`, `.cwf/security/script-hashes.json` and
+    `.cwf/install-manifest.json`, so the record naming the release and the
+    records vouching for it are always reviewed. A path outside the rule charset
+    stays in review.
+  - **The release shares no history with HEAD.** A release comes from CwF's
+    history, never the repository's own, so a commit sharing history with HEAD
+    (a plain `git commit` on any branch) is refused as `release-in-history`.
+  - **Residual**: an orphan commit made locally and named by the record is
+    trusted. It needs no plumbing: `git checkout --orphan` then an ordinary
+    `git commit` makes one, as does `git commit-tree`. `note upstream-residual`
+    says so on every set-aside. Files outside the four trees (`.githooks/`, `.claude/settings.json`,
+    `CLAUDE.md`) are always reviewed.
+  - Fails closed: each cause sets nothing aside and prints one
+    `note upstream-unavailable <cause>`; the causes and their remedies are listed
+    under [The changeset context block](#the-changeset-context-block).
 - **Fail-safe directions are opposite, deliberately.** An unmatched or malformed
   value means *count it* for the cap and *review it* for membership.
-- **Git owns every match.** These are git pathspec globs applied by git's own
-  `:(glob,exclude)` engine; the helper performs no path classification.
+- **Git owns every match.** The declared lists are git pathspec globs applied by
+  git's own `:(glob,exclude)` engine. The one classification the helper makes is
+  derived-upstream's, and it compares object ids and modes git computed, never a
+  name or a glob.
 
 #### The floor the review list cannot cross
 
@@ -347,10 +378,14 @@ enumerates the record types:
 # verdict design robustness no-findings <report-path>
 # excluded 214 files (37%) vendor/** declared-review
 # excluded 4 files (1%) <later-lettered wf> derived-stub
+# excluded 1 files (0%) .cwf/scripts/cwf-manage derived-upstream
 # dropped-rule ** declared-review floor
 # window-record window <40-hex anchor> phase f production 412 cap 1000 files 31 end <40-hex tree>
 # unrepresentable .bashrc 1 paths
 # note keepalive-failed
+# note upstream-ref v2.0.309
+# note upstream-release <40-hex release commit>
+# note upstream-residual forged-local-commit-undetected
 # cap production 412 cap 1000 breach no
 # changeset-context: end
 ```
@@ -385,6 +420,34 @@ file, with excluded paths reset to the anchor — built in the private index by
   fixes first.
   `note agent-closed undetermined <phase>` means the close could not be worked out
   from the records: treat every fix in that phase as unreviewed.
+- **`note upstream-ref <ref>`**, **`note upstream-release <sha>`**, **`note
+  upstream-residual forged-local-commit-undetected`** — printed together when
+  derived-upstream set at least one file aside ([Exclusions](#exclusions)), and
+  not otherwise: the release's recorded ref (left out unless it is a release tag,
+  `v<major>.<minor>.<patch>`, since the record is author-editable), the release
+  commit the files were matched against, and the residual. The word after each
+  token is that value, not a path.
+- **`note upstream-unavailable <cause>`** — an upgrade task's install record
+  could not be trusted, so nothing was set aside and every CwF file is in the
+  diff. One cause, with its remedy:
+  - `record-absent`, `record-unreadable`, `sha-malformed` — `.cwf/version` is
+    missing, not `key=value` lines, or its `cwf_sha` is not 40 lower-case hex;
+    `commit-absent` — the release commit is not in this repository;
+    `release-unreadable` — it lists nothing under the source trees. Re-run
+    `cwf-manage update`, which rewrites the record and fetches the commit.
+  - `release-in-history` — the commit the record names shares history with
+    HEAD, so it is not a CwF release. Restore `.cwf/version` to what the update
+    wrote, or re-run `cwf-manage update`. A repository whose own history contains
+    CwF's commits (a fork of CwF, or CwF merged in unsquashed) always gets this,
+    and nothing about the install can change that: accept the full review. A
+    squashed subtree install does not share that history and is unaffected.
+  - `partial-clone` — the repository is a partial clone, and reading the release
+    could fetch over the network. Fetch the release commit in full, or accept
+    the full review. On a git older than `--no-lazy-fetch` (2.44) the
+    install-record check itself cannot be read without that risk, so a partial
+    clone there is reviewed in full with no note.
+  - `git-failed-<step>` — the named git step failed. Re-run it by hand to see
+    its error: the helper discards git's stderr here.
 
 **What this exposes.** Every non-ignored untracked file is written into
 `.git/objects` on each run and kept reachable by `refs/cwf/<task>/*`.
@@ -537,7 +600,7 @@ round.
 
 ### Production-weighted review cap
 
-The full changeset is always written to the `.out` file for the subagent. Independently, the helper enforces a review cap on a **production-weighted** line count rather than the raw diff. The effective cap resolves by precedence: the `--max-lines` CLI flag > the `security.review.max-lines` key in `cwf-project.json` > the built-in default (`1000`). The exec SKILLs no longer pass `--max-lines`, so a project raises its cap by setting `security.review.max-lines` (a positive integer) rather than editing the vendored helper. A malformed value (non-positive-integer, or a non-scalar JSON type) is **fail-safe**: the helper warns (naming the key only) and degrades to `1000`, never a larger or disabled cap; a missing key or JSON `null` degrades silently. By contrast an invalid `--max-lines` CLI value stays fatal (exit 1). The production count is the sum of added+deleted lines (`git diff --numstat`) over all changed files, **minus** any path matching the effective cap list of § "Exclusions" — `security.review.exclude-paths.cap`, unioned with the whole of `security.review.exclude-paths.review`. Those patterns are gitignore/git pathspec globs declared in `cwf-project.json`; git's own `:(glob,exclude)` engine does the matching — the helper performs no path classification of its own and the count excludes diff context/hunk-header lines by construction. A path excluded by the **cap** list only is still **reviewed** (emitted in the changeset) — it is merely discounted from the count (tests, generated code, the repo's own process docs, etc.). The former key names `max-lines-exclude-paths` and, before it, `test-paths` are deprecated but still honoured (with a warning) when the new key is absent.
+The full changeset is always written to the `.out` file for the subagent. Independently, the helper enforces a review cap on a **production-weighted** line count rather than the raw diff. The effective cap resolves by precedence: the `--max-lines` CLI flag > the `security.review.max-lines` key in `cwf-project.json` > the built-in default (`1000`). The exec SKILLs no longer pass `--max-lines`, so a project raises its cap by setting `security.review.max-lines` (a positive integer) rather than editing the vendored helper. A malformed value (non-positive-integer, or a non-scalar JSON type) is **fail-safe**: the helper warns (naming the key only) and degrades to `1000`, never a larger or disabled cap; a missing key or JSON `null` degrades silently. By contrast an invalid `--max-lines` CLI value stays fatal (exit 1). The production count is the sum of added+deleted lines (`git diff --numstat`) over all changed files, **minus** any path matching the effective cap list of § "Exclusions" — `security.review.exclude-paths.cap`, unioned with the whole of `security.review.exclude-paths.review`. Those patterns are gitignore/git pathspec globs declared in `cwf-project.json`; git's own `:(glob,exclude)` engine does the matching — the helper's one classification is the derived-upstream class (§ "Exclusions"), which compares git object ids and modes, not names — and the count excludes diff context/hunk-header lines by construction. A path excluded by the **cap** list only is still **reviewed** (emitted in the changeset) — it is merely discounted from the count (tests, generated code, the repo's own process docs, etc.). The former key names `max-lines-exclude-paths` and, before it, `test-paths` are deprecated but still honoured (with a warning) when the new key is absent.
 
 **Two discount layers.** On top of that *configurable* `max-lines-exclude-paths` list, the helper **always** discounts task-doc markdown under `directory-structure.base-path` (the `<base-path>/**/*.md` glob), independent of any configuration (Task 223). The rationale: CWF authors the a–j workflow markdown, and a consumer's cap must never be billed for CWF-authored process prose. The discount is **markdown-only** — a code file under the task-doc tree still counts (it is not a doc), which is what stops a `base-path` from becoming a whole-tree cap-bypass. The derivation is fail-safe toward *counting*: an absent, empty, or adversarial `base-path` (wildcards, `..`, absolute, `.cwf`, a trailing `/`, or a value carrying pathspec-magic) yields **no** discount, so ambiguity never widens the exclusion. A present-but-malformed value emits a one-line diagnostic (naming the key and that markdown will count as production); an absent one is silent.
 

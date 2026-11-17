@@ -89,6 +89,23 @@ After install, use the management script for ongoing operations:
 After an update or rollback, restart Claude Code (or start a new session) so it loads the
 updated skills, agents, hooks and rules.
 
+**Reviewing an update.** When you run an update as a CwF task, the changeset review sets aside
+each CwF file (under `.cwf/`, `.cwf-skills/`, `.cwf-rules/`, `.cwf-agents/`) that is exactly what
+the release lays down, matched by object id against the release commit `.cwf/version` names. The
+review then covers what you changed, and what the update changed outside those trees, without the
+laydown breaching the review cap. This needs an install that was already in place when the task
+started, and the release commit in your repository: the installer keeps it under
+`refs/cwf/install/release`. `.cwf/version` and the two hash records are always reviewed.
+
+The match trusts the release commit in your repository. A commit that shares history with your
+branch is refused, but an orphan commit made locally (`git checkout --orphan` and an ordinary
+commit are enough) and named by `.cwf/version` would be trusted, and the review says so on every
+run that sets files aside. If the review prints
+`note upstream-unavailable <cause>`, nothing was set aside and every CwF file is reviewed in full;
+the remedy for each cause is in
+[The changeset context block](.cwf/docs/skills/security-review.md#the-changeset-context-block)
+(usually: re-run `cwf-manage update`).
+
 ### Recovering an install stuck on an old `cwf-manage`
 
 **An update that stops part-way is finished by re-running it.** Before

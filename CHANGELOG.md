@@ -2,6 +2,29 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 309: review vendored cwf trees by manifest match
+
+### Status: Complete (2026-11-17)
+### Impact: An upgrade's vendored CwF files that match the installed release commit are set aside from the changeset review, so an upgrade no longer breaches the cap or needs a path exclusion; any failed check gives the full review.
+
+### Changes
+- New `CWF::Upstream`: classifies a window's CwF paths against the release commit named in `.cwf/version`; refuses a release in HEAD's history, partial clones and malformed records, each with a named cause.
+- `security-review-changeset` sets matching paths aside as `derived-upstream` and prints `upstream-*` notes; hooks, settings and the install records are always reviewed.
+- `install.bash` keeps the release commit under `refs/cwf/install/release` (and `previous`), both methods.
+- A real v1.1.257 upgrade: 50,831 production lines to 606. 1.9 active hours against 7.1 estimated.
+
+### Retired Backlog Items
+#### An upgrade's vendored laydown always breaches the changeset review cap, and path exclusion leaves added files unreviewed
+
+<!-- UID: GyDxSWqrwOGkndAR4T6Nnw -->
+
+Both v2.0.308 upgrades halted over-cap at f- (60,330 and 68,641 production lines against a cap of 1,000). Both owners excluded the four CwF trees (`.cwf/**`, `.cwf-skills/**`, `.cwf-rules/**`, `.cwf-agents/**`) through `security.review.exclude-paths.review`. Two costs followed:
+
+- The exclusion must last until the final exec round. A round's credited end tree resets excluded paths to the anchor, so every later window picks the laydown up again. One install kept the exclusion out of main by removing it in j-, by convention only.
+- The exclusion is by path, not by what CwF shipped. A probe showed an added, unmanifested file under `.cwf/scripts/command-helpers/` passes both `fix-security --dry-run` and `validate` (both check only manifest files) and is skipped by review. One install built a pre-commit check of the four trees' git tree hashes to cover this, took five review rounds over it, then removed it in the next task.
+
+Proposal: review treats a file under a CwF-owned tree as upstream only when its content matches the installed release's manifest, and keeps every other file there (added, or not in the manifest) in the changeset and the cap. That makes the upgrade reviewable without an owner exclusion, and puts an unexpected file in front of a reviewer instead of hiding it. Related: "Contract/skill prose is deferred by the review cap every round and has never been reviewed".
+
 ## Task 308: release prep for v20
 
 ### Status: Complete (2026-11-15)

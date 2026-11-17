@@ -534,6 +534,13 @@ ref to a missing object) is neither listed nor swept.
 The status walk's `keepalive refs:` line counts the refs that still stand, `none` or `N kept`.
 It is a count of what stands, not a record that a sweep ran.
 
+**The install refs.** `install.bash` writes `refs/cwf/install/release`, naming the release
+commit it laid down, and `refs/cwf/install/previous`, naming the one that commit replaced. They
+keep both commits reachable, so an upgrade task's review can match the laid-down files against
+them ([Exclusions](skills/security-review.md#exclusions), the derived-upstream class). Their
+first segment is not a task number, so neither the sweep nor the status walk touches them; each
+install replaces them.
+
 **See**: [The changeset context block](skills/security-review.md#the-changeset-context-block)
 ("What this exposes"),
 [Create Checkpoints Branch](skills/retrospective-extras.md#101-create-checkpoints-branch)

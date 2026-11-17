@@ -22,6 +22,7 @@ use POSIX ();
 use JSON::PP;
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::IO ();
+use CWF::Upstream ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures ();
 CWFTest::Fixtures::tap_utf8();
@@ -4568,6 +4569,192 @@ subtest 'g- third-round stop: exit 3 at two rounds, cleared by a Re-review; 4 on
     ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
     chmod 0700, "$task_dir/changeset-reviews/testing-exec";
     is($rc, 4, 'a count that fails: exit 4, never proceed');
+};
+
+# ---------------------------------------------------------------------------
+# Task 309: the derived-upstream class, end to end (d- Step 2.4; e- TC-1, TC-7,
+# TC-15, TC-16). A source repository holds releases R1 and R2 in the source
+# layout. The task's Baseline C0 holds R1 laid down with its install record;
+# the f- anchor is C1, which records C0 as the Baseline. R2 is then laid down
+# in the worktree, uncommitted, as `cwf-manage update` leaves it.
+# ---------------------------------------------------------------------------
+my $UP_SRC;
+my %UP_REL;
+my %UP_R1 = ('.cwf/a' => "a1\n", '.cwf/drop' => "d\n",
+             '.cwf/security/script-hashes.json' => "h1\n",
+             '.claude/skills/cwf-s/SKILL.md' => "s1\n");
+# .cwf/a is long enough that, reviewed, it alone breaches the default cap.
+my %UP_R2 = ('.cwf/a' => join('', map { "a2 line $_\n" } 1 .. 1500), '.cwf/new' => "n\n",
+             '.cwf/security/script-hashes.json' => "h2\n",
+             '.claude/skills/cwf-s/SKILL.md' => "s1\n",
+             '.cwf/odd name' => "x\n");
+
+sub up_lay {
+    my ($repo, $files, $sha) = @_;
+    my %map = map { @$_ } CWF::Upstream::source_pairs();
+    File::Path::remove_tree(map { "$repo/$_" } values %map);
+    for my $src (keys %$files) {
+        my ($pfx) = grep { index($src, "$_/") == 0 } keys %map;
+        put("$repo/$map{$pfx}" . substr($src, length $pfx), $files->{$src});
+    }
+    put("$repo/.cwf/version", "cwf_version=v2.0.2\ncwf_method=read-tree\ncwf_ref=v2.0.2\ncwf_sha=$sha\n")
+        if defined $sha;
+}
+
+# Its own root, sharing no history with any install fixture: a real release
+# never does, and the classifier refuses one that does.
+sub up_source {
+    return $UP_SRC if $UP_SRC;
+    $UP_SRC = tempdir(CLEANUP => 1);
+    git_in($UP_SRC, 'init', '-q');
+    git_in($UP_SRC, 'config', 'user.email', 'src@example.com');
+    git_in($UP_SRC, 'config', 'user.name', 'Src');
+    for my $name ('R1', 'R2') {
+        File::Path::remove_tree("$UP_SRC/.cwf", "$UP_SRC/.claude");
+        my $files = $name eq 'R1' ? \%UP_R1 : \%UP_R2;
+        put("$UP_SRC/$_", $files->{$_}) for keys %$files;
+        git_in($UP_SRC, 'add', '-A');
+        git_in($UP_SRC, 'commit', '-q', '-m', $name);
+        $UP_REL{$name} = git_out($UP_SRC, 'rev-parse', 'HEAD');
+    }
+    return $UP_SRC;
+}
+
+# (repo, task_dir). install => 0 gives a source repository: the same files,
+# with no install record at the Baseline.
+sub upstream_repo {
+    my (%o) = @_;
+    my $src = up_source();
+    my ($repo, undef, undef, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    git_in($repo, 'fetch', '-q', $src, '+refs/heads/*:refs/remotes/src/*');
+    up_lay($repo, \%UP_R1, ($o{install} // 1) ? $UP_REL{R1} : undef);
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', 'install R1');
+    my $c0 = git_out($repo, 'rev-parse', 'HEAD');
+    my $plan = CWFTest::Fixtures::must_read_text("$task_dir/a-task-plan.md");
+    $plan =~ s/^- \*\*Baseline Commit\*\*: \S+$/- **Baseline Commit**: $c0/m;
+    put("$task_dir/a-task-plan.md", $plan);
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', 'baseline');
+    set_anchor($task_dir, 'f-implementation-exec.md', git_out($repo, 'rev-parse', 'HEAD'));
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', 'anchor');
+    up_lay($repo, \%UP_R2, ($o{install} // 1) ? ($o{names} // $UP_REL{R2}) : undef);
+    put("$repo/.claude/settings.json", "{}\n");
+    return ($repo, $task_dir);
+}
+
+sub up_excluded {
+    my ($block) = @_;
+    return [ sort $block =~ /^# excluded 1 files \(\d+%\) (\S+) derived-upstream$/mg ];
+}
+
+subtest 'Task 309 TC-1/TC-7: an upgrade laydown is set aside, disclosed and uncounted' => sub {
+    my ($repo) = upstream_repo();
+    my ($out, $err, $rc) = run_helper($repo, '--task-num=1');
+    is($rc, 0, 'exit 0: the 1500-line release file does not breach the default cap') or diag $err;
+    my $block = block_of($out);
+    my $cs = changeset_of($out);
+    is_deeply(up_excluded($block), ['.cwf/a', '.cwf/drop', '.cwf/new'], 'one excluded line per upstream path');
+    ok(!touches($cs, $_), "$_ is not in the diff") for '.cwf/a', '.cwf/new';
+    ok(!touches($cs, '.cwf/drop'), 'nor is the dropped file');
+    ok(touches($cs, $_), "$_ is reviewed")
+        for '.cwf/version', '.cwf/security/script-hashes.json', '.claude/settings.json';
+    ok(touches($cs, '.cwf/odd name') || $cs =~ m{\.cwf/odd name}, 'TC-16: an out-of-charset path stays in the diff');
+    unlike($block, qr/odd.name derived-upstream/, 'TC-16: and has no excluded line');
+    like($block, qr/^# note upstream-ref v2\.0\.2$/m, 'the ref');
+    like($block, qr/^# note upstream-release $UP_REL{R2}$/m, 'the release');
+    like($block, qr/^# note upstream-residual forged-local-commit-undetected$/m, 'the residual');
+    is(scalar(() = $block =~ /^# note upstream-/mg), 3, 'NFR2: three lines beyond the path list');
+};
+
+subtest 'Task 309: a record naming another release sets nothing aside and prints no note' => sub {
+    up_source();
+    my ($repo) = upstream_repo(names => $UP_REL{R1});
+    my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--max-lines=100000');
+    is($rc, 0, 'exit 0');
+    my $block = block_of($out);
+    unlike($block, qr/derived-upstream/, 'no derived-upstream rule');
+    unlike($block, qr/^# note upstream-/m, 'no upstream note: there is no set-aside to qualify');
+};
+
+subtest 'Task 309: a source repository touching .cwf/ is unchanged' => sub {
+    my ($repo) = upstream_repo(install => 0);
+    my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--max-lines=100000');
+    is($rc, 0, 'exit 0');
+    my $block = block_of($out);
+    unlike($block, qr/derived-upstream/, 'no derived-upstream rule');
+    unlike($block, qr/^# note upstream-/m, 'no upstream note');
+    ok(touches(changeset_of($out), '.cwf/a'), '.cwf/a reviewed');
+};
+
+# FR6 (e- TC-9): the stated residual, measured. An orphan commit made locally
+# and named by the record is trusted, so the planted CwF file is set aside, and
+# the residual note says so; the hook and settings files beside it are not CwF
+# trees and are reviewed.
+subtest 'Task 309 TC-9: a forged orphan release sets its file aside, and only that' => sub {
+    my ($repo) = upstream_repo();
+    my $forge = tempdir(CLEANUP => 1);
+    git_in($forge, 'init', '-q');
+    git_in($forge, 'config', 'user.email', 'f@example.com');
+    git_in($forge, 'config', 'user.name', 'F');
+    put("$forge/$_", $UP_R2{$_}) for keys %UP_R2;
+    put("$forge/.cwf/planted", "planted\n");
+    git_in($forge, 'add', '-A');
+    git_in($forge, 'commit', '-q', '-m', 'forged');
+    my $forged = git_out($forge, 'rev-parse', 'HEAD');
+    git_in($repo, 'fetch', '-q', $forge, '+HEAD:refs/forged');
+    put("$repo/.cwf/planted", "planted\n");
+    put("$repo/.githooks/pre-commit", "#!/bin/sh\nexit 0\n");
+    put("$repo/.cwf/version", "cwf_ref=v2.0.2\ncwf_sha=$forged\n");
+    my ($out, $err, $rc) = run_helper($repo, '--task-num=1');
+    is($rc, 0, 'exit 0') or diag $err;
+    my $block = block_of($out);
+    my $cs = changeset_of($out);
+    ok(grep({ $_ eq '.cwf/planted' } @{ up_excluded($block) }), 'the planted CwF file is set aside: the residual');
+    like($block, qr/^# note upstream-residual forged-local-commit-undetected$/m, 'and the residual is stated');
+    ok(touches($cs, $_), "$_ is reviewed") for '.githooks/pre-commit', '.claude/settings.json', '.cwf/version';
+};
+
+# FR8 (e- TC-12): the probe classifies the round end the same way, so the
+# set-aside laydown is not a post-round change, and an edit to a set-aside path
+# after the round is one.
+subtest 'Task 309 TC-12: an edit to a set-aside path after the round is counted' => sub {
+    my ($repo, $task_dir) = upstream_repo();
+    my $wf = "$task_dir/f-implementation-exec.md";
+    my ($anchor) = CWFTest::Fixtures::must_read_text($wf) =~ /^- \*\*Review Anchor\*\*: (\S+)$/m;
+    my $head = "$WF_HEAD- **Review Anchor**: $anchor\n";
+    put($wf, $head . $WF_TAIL);    # the shape probed_once records into
+    my ($out, $err, $rc) = run_helper($repo, '--task-num=1');
+    is($rc, 0, 'round run: exit 0') or diag $err;
+    my $start = git_out($repo, 'rev-parse', window_start_of($out) . '^{tree}');
+    my $dir = put_round($task_dir, start => $start, end => end_of($out));
+    my ($key) = $dir =~ m{/([^/]+)\z};
+    put($wf, "$head- **Reviewers launched**: security\n\nRun key: `$key`\n"
+           . "\n## Security Review\n\n**State**: no findings\n$WF_TAIL");
+
+    my ($p, $perr) = probe($repo);
+    like($p, qr/\Apost-round files 0 /, 'the set-aside laydown is not a post-round change')
+        or diag "probe: $p $perr";
+    put("$repo/.cwf/a", "edited after the round\n");
+    ($p) = probe($repo);
+    like($p, qr/\Apost-round files [1-9]/, 'an edit to a set-aside path after the round counts');
+};
+
+subtest 'Task 309 TC-15: a linked worktree classifies its own tree' => sub {
+    SKIP: {
+        my ($repo) = upstream_repo();
+        git_in($repo, 'stash', '-q', '-u');
+        my $wt = "$repo-wt";
+        skip 'git worktree unavailable', 2
+            unless git_in($repo, 'worktree', 'add', '-q', '--detach', $wt, 'HEAD') == 0;
+        git_in($wt, 'stash', 'pop', '-q');
+        my ($out, $err, $rc) = run_helper($wt, '--task-num=1');
+        is($rc, 0, 'exit 0') or diag $err;
+        is_deeply(up_excluded(block_of($out)), ['.cwf/a', '.cwf/drop', '.cwf/new'], 'same set aside');
+        git_in($repo, 'worktree', 'remove', '--force', $wt);
+    }
 };
 
 done_testing();
