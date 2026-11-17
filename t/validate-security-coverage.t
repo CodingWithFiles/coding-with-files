@@ -166,4 +166,22 @@ subtest 'every recorded permissions value is owner-only' => sub {
     }
 };
 
+# Task 309 (c- D6): every recorded owner-execute bit equals the execute bit git
+# records for the file. A drift would make fix-security re-mode the file after
+# a laydown, so an upgrade's review could no longer match it to the release and
+# would quietly review it in full.
+subtest 'every recorded execute bit equals its git mode' => sub {
+    my @recorded = grep { defined $_->{permissions} }
+                   manifest_entries("$repo/.cwf/security/script-hashes.json");
+    my (undef, $staged) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'ls-files', '-s', '-z');
+    my %mode = map { /\A(\d{6}) \S+ \d+\t(.+)\z/s ? ($2 => $1) : () } split /\0/, $staged;
+    my @tracked = grep { defined $mode{ $_->{path} } } @recorded;
+    plan tests => 1 + scalar @tracked;
+    ok(@tracked >= 1, 'at least one recorded file is tracked here');
+    for my $e (@tracked) {
+        is((oct($e->{permissions}) & 0100) ? 1 : 0, $mode{ $e->{path} } eq '100755' ? 1 : 0,
+           "$e->{path}: recorded $e->{permissions}, git $mode{ $e->{path} }");
+    }
+};
+
 done_testing();

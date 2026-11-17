@@ -27,6 +27,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(read_file);
+use CWF::Upstream ();
 use CWF::ArtefactHelpers ();
 CWFTest::Fixtures::tap_utf8();
 
@@ -119,8 +120,7 @@ sub staged_subtree {
 }
 
 # The source→dest prefix map install_read_tree reproduces.
-my %MAP = ('.cwf' => '.cwf', '.claude/skills' => '.cwf-skills',
-           '.claude/rules' => '.cwf-rules', '.claude/agents' => '.cwf-agents');
+my %MAP = map { @$_ } CWF::Upstream::source_pairs();
 
 #==============================================================================
 
@@ -349,6 +349,62 @@ subtest 'Task 292 TC-13: a read-only .claude target refuses, then a re-run compl
     my ($rc2, $out2) = do_install($consumer, $upstream);
     is($rc2, 0, 'the same command completes once the target is writable') or diag $out2;
     ok(-e "$consumer/.cwf/version", 'and records the version');
+};
+
+# Task 309 (e- TC-13): the keepalive refs that keep the release commit, and
+# the one it replaced, reachable for an upgrade task's review.
+sub ref_of {
+    my ($repo, $ref) = @_;
+    my ($rc, $out) = run(cmd => ['git', '-C', $repo, 'rev-parse', '-q', '--verify', $ref]);
+    $out =~ s/\s+\z//;
+    return $rc ? undef : $out;
+}
+
+subtest 'Task 309 TC-13: release and previous refs, both methods' => sub {
+    for my $method ('read-tree', 'copy') {
+        my $base     = tempdir(CLEANUP => 1);
+        my $upstream = build_upstream("$base/upstream");
+        my $r1 = git_ok($upstream, 'rev-parse', 'v0.0.1^{commit}');
+        write_file("$upstream/.cwf/templates/x309", "x\n");
+        git_ok($upstream, 'add', '-A');
+        git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2');
+        git_ok($upstream, 'tag', 'v0.0.2');
+        my $r2 = git_ok($upstream, 'rev-parse', 'v0.0.2^{commit}');
+        my $consumer = fresh_consumer("$base/consumer");
+
+        my ($rc, $out) = do_install($consumer, $upstream, method => $method);
+        is($rc, 0, "$method: first install") or diag $out;
+        is(ref_of($consumer, 'refs/cwf/install/release'), $r1, "$method: release names the release");
+        is(ref_of($consumer, 'refs/cwf/install/previous'), undef, "$method: no previous on a first install");
+        unlike($out, qr/NOTE: (?:could not keep|release commit not)/, "$method: and logs nothing about it");
+        commit_install($consumer);
+
+        ($rc, $out) = do_install($consumer, $upstream, method => $method, ref => 'v0.0.2', force => 1);
+        is($rc, 0, "$method: update") or diag $out;
+        is(ref_of($consumer, 'refs/cwf/install/release'), $r2, "$method: release moves to the new one");
+        is(ref_of($consumer, 'refs/cwf/install/previous'), $r1, "$method: previous names the one it replaced");
+        commit_install($consumer);
+
+        ($rc, $out) = do_install($consumer, $upstream, method => $method, ref => 'v0.0.2', force => 1);
+        is($rc, 0, "$method: same-release re-run") or diag $out;
+        is(ref_of($consumer, 'refs/cwf/install/previous'), $r1, "$method: keeps previous");
+
+        git_ok($consumer, 'gc', '-q', '--prune=now');
+        ok(ref_of($consumer, "$_^{commit}"), "$method: $_ survives gc") for $r1, $r2;
+    }
+};
+
+subtest 'Task 309 TC-13: a rejecting reference-transaction hook does not fail the install' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $consumer = fresh_consumer("$base/consumer");
+    write_file("$consumer/.git/hooks/reference-transaction", "#!/bin/sh\nexit 1\n");
+    chmod 0700, "$consumer/.git/hooks/reference-transaction";
+    my ($rc, $out) = do_install($consumer, $upstream);
+    is($rc, 0, 'install completes') or diag $out;
+    ok(-e "$consumer/.cwf/version", 'and records the version');
+    is(ref_of($consumer, 'refs/cwf/install/release'), git_ok($upstream, 'rev-parse', 'v0.0.1^{commit}'),
+       'the hook does not run: the ref is written');
 };
 
 # The bash check is a twin of CWF::ArtefactHelpers: run each refusal branch

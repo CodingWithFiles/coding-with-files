@@ -915,19 +915,22 @@ my $BASELINE_LOOSE_RE = qr/^- \*\*Baseline Commit\*\*:/;
 
 sub baseline_get {
     my ($file_path) = @_;
-    my @lines = _lines_or_none($file_path);
-    my ($sha, $why);
-    my $loc = task_reference_locate(\@lines, $BASELINE_LOOSE_RE);
-    if (defined $loc->{cut}) {
-        $why = $loc->{cut};
-    }
-    else {
-        (undef, $sha) = find_field_line_lines(\@lines, $REF_SECTION_RE, $BASELINE_KEY_RE);
-        $why = defined $loc->{in_idx} ? 'malformed' : 'absent' unless defined $sha;
-    }
+    my ($sha, $why) = baseline_from_lines([_lines_or_none($file_path)]);
     return ($sha, $why) if wantarray;
-    croak "baseline_get: $file_path: $why" if defined $loc->{cut};
+    croak "baseline_get: $file_path: $why" if defined $why && $why ne 'absent' && $why ne 'malformed';
     return $sha;
+}
+
+# baseline_from_lines(\@lines) - baseline_get's parse, on lines already read
+# (split /^/, newlines kept): ($sha, $why), list context only. CWF::Upstream
+# reads the task plan from a commit, not from disk (Task 309).
+sub baseline_from_lines {
+    my ($lines) = @_;
+    my $loc = task_reference_locate($lines, $BASELINE_LOOSE_RE);
+    return (undef, $loc->{cut}) if defined $loc->{cut};
+    my (undef, $sha) = find_field_line_lines($lines, $REF_SECTION_RE, $BASELINE_KEY_RE);
+    return ($sha, undef) if defined $sha;
+    return (undef, defined $loc->{in_idx} ? 'malformed' : 'absent');
 }
 
 =head2 anchor_set($file_path, $sha)

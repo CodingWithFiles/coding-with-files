@@ -990,6 +990,28 @@ subtest 'baseline_get: present, absent, malformed, out of section, cut short' =>
     }
 };
 
+# Task 309: CWF::Upstream reads the Baseline from a blob, not a file, so the
+# parse is split out. It must answer exactly as the file form on every case.
+subtest 'baseline_from_lines agrees with baseline_get' => sub {
+    my $d = tempdir(CLEANUP => 1);
+    my $head = "# T - Task Plan\n\n## Task Reference\n- **Task ID**: internal-1\n";
+    my @texts = (
+        "$head- **Baseline Commit**: $SHA_A\n- **Template Version**: 2.1\n\n## Goal\nx\n",
+        "$head- **Template Version**: 2.1\n\n## Goal\nx\n",
+        "$head- **Baseline Commit**: abc123\n\n## Goal\nx\n",
+        "$head- **Baseline Commit**: -$SHA_A\n\n## Goal\nx\n",
+        "$head```\n- **Baseline Commit**: $SHA_A\n```\n\n## Goal\nx\n",
+        '',
+        map { s/Review Anchor/Baseline Commit/r } values %CUT_SHORT,
+    );
+    plan tests => scalar @texts;
+    for my $i (0 .. $#texts) {
+        my $f = write_file("$d/p$i.md", $texts[$i]);
+        my @lines = split /^/, $texts[$i];
+        is_deeply([CWF::TaskState::baseline_from_lines(\@lines)], [baseline_get($f)], "case $i");
+    }
+};
+
 subtest 'AC5: writers refuse a cut-short Task Reference and leave it byte-identical' => sub {
     plan tests => 6 * keys %CUT_SHORT;
     my $d = tempdir(CLEANUP => 1);

@@ -146,7 +146,7 @@
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
       "permissions" : "0400",
-      "sha256" : "60179c5078e213451e5e76aec1845509c476226bacb7bfe12cde3613c13df4ca"
+      "sha256" : "eecfd4505e8dd3110af1b2b71e23824022af1527c63f298d122de13d3a69e918"
     },
     "skill-doc-checkpoint-commit" : {
       "path" : ".cwf/docs/skills/checkpoint-commit.md",
@@ -241,7 +241,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "c8ec3311eaa8a8e16530380cbb1aded137c5c88997f7a8e3c4a4b699e757fefe"
+      "sha256" : "06b67b82028cf8b6973d98374eeda3417264832d6ccf0e44237d1e6d74df9f03"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -355,7 +355,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "fdebec8d00743da0b55571e3d8e08135e13ce0a73ed88e01afafcbd2b53ca7e8"
+      "sha256" : "8d8f9dadacaf26ea57dea80ae24d089705c86b875fbd273a394a7b79d078d3c7"
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
@@ -368,6 +368,10 @@
     "CWF::ToolCheck::Plugin::BashRules" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/BashRules.pm",
       "sha256" : "c141806534d464b6463c05ff3d7f2e0a5aa8450eb9e69fae58e3069a91e5caa2"
+    },
+    "CWF::Upstream" : {
+      "path" : ".cwf/lib/CWF/Upstream.pm",
+      "sha256" : "58ead892d04b41e8e388a38346517fe27c36c39840a96b4655c488a95fb63afa"
     },
     "CWF::Validate::Agents" : {
       "path" : ".cwf/lib/CWF/Validate/Agents.pm",
@@ -698,7 +702,7 @@
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",
       "permissions" : "0500",
-      "sha256" : "4b122134e3691a2f294a9c062da8f830b33a3cc481c6007457788776619a435c"
+      "sha256" : "66c42a70d0ed1039b9cdf8704586dea775d4e76f62b45f2adc5eef26256c4dcc"
     },
     "security-review-classify" : {
       "path" : ".cwf/scripts/command-helpers/security-review-classify",

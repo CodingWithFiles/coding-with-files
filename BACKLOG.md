@@ -11512,3 +11512,122 @@ Remove them and have the tests take `scalar` of the list accessors (`unresolved_
 `.gitignore:24` still ignores `.cig/migration-backup/`, a path from before the CIG→CwF rename. It does no harm today: nothing writes there, and Task 308 removed `.cwf/migration-backup` and the v1→v2 migration scripts.
 
 The owner chose to keep the line and revisit it rather than delete it. One option is to repurpose an ignored path as an ongoing temporary stash point for migrations, renamed under `.cwf/`. Decide whether to delete the line, keep it, or adopt a stash path with a documented lifetime.
+
+## Task: Upgrade has no runbook: each install rediscovers the post-update steps
+
+### UID: bQOt1GkKSICyd2YHlIAzhQ
+### Task-Type: feature
+### Priority: High
+
+Two installs upgraded from v1.1.x to v2.0.308 (2026-11-15). Each ran an upgrade task, then a second task for the v2.2 migration, and each worked out the sequence afresh. One agent wrote its own upgrade and fallback wrapper scripts before finding that `cwf-manage update` is the tool. Both met the same steps in a different order:
+
+1. Run `cwf-manage update <tag>` from the owner's terminal.
+2. Restart Claude Code.
+3. Apply the config changes `validate` reports: `wf_step_config` to `phase_config`, drop `source-management`, `max-lines-exclude-paths` to `exclude-paths.cap`, set `workflow.closure.preserve-cutover-task`, set `directory-structure.base-path` (without it the `.gitattributes` entry is skipped with a warning), and set `versioning.major_minor` if absent.
+4. Migrate v2.1 tasks to v2.2 in a new task after the upgrade task closes. The upgrade task cannot migrate itself: the converter refuses a task with an unfinished reviewed phase, so both installs split the work into two tasks.
+5. `record-phase-sets --write`.
+6. `backlog-manager normalise`.
+
+Scope: an ordered upgrade section in `INSTALL.md` (or `.cwf/docs/`) that names these steps, and `cwf-manage update` printing the remaining steps on success from what `validate` would report, so the order is in code rather than in each agent's plan. Owner-terminal steps should be named as such, with the reason.
+
+## Task: Re-running the quick installer is not equivalent to cwf-manage update: no artefacts are applied
+
+### UID: lrBcMwleBFMkuYGKFllQtg
+### Task-Type: bugfix
+### Priority: High
+
+`INSTALL.md` § "Update" says to re-run the quick-install script or use `cwf-manage update`, as alternatives. They differ: `scripts/install.bash` never runs `cwf-apply-artefacts`, so a forced re-install leaves out the `.githooks/post-checkout` hook, the `CLAUDE.md` preamble and the `.gitignore` lines. In one v2.0.308 upgrade the agent took the installer route (it read the source as usable only through a git URL, not as a `file://` clone), `validate` then reported `.githooks/post-checkout` missing, and the owner had to run `cwf-manage update` as well.
+
+Fix one of: make the installer apply artefacts on an existing install, or make the docs say plainly that an existing install updates only with `cwf-manage update`, and that a `file://` clone is a valid `CWF_SOURCE` for it.
+
+## Task: The v2.2 migration's waiver confirmation needs stdout to be a TTY, and its refusal does not say so
+
+### UID: LHtEoPv0K8GZCR_XksUUlg
+### Task-Type: bugfix
+### Priority: Medium
+
+`migrate-v2.1-to-v2.2 --write` confirms a closure waiver only when `-t STDIN && -t STDOUT` (`.cwf/scripts/migrations/migrate-v2.1-to-v2.2:235`), and the refusal says only "run --write yourself, not through an agent". In both v2.0.308 upgrades the owner's first run was through Claude Code's `!` prefix (no TTY) and was refused. In one, the second run was in the owner's own terminal but through an agent-written script that piped output to `tee`, and was refused again. Three owner runs for one confirmation.
+
+Fix: the refusal names both conditions and the remedy (the owner's own terminal, not `!`, output not piped). Consider reading the confirmation from `/dev/tty` so piping or logging the output does not defeat it. The stdin requirement is the control and stays.
+
+## Task: The v2.2 migration's report mode rewrites committed records after the judgement commit
+
+### UID: 50jb21vcX0Ny0azk3ZqGUg
+### Task-Type: bugfix
+### Priority: Medium
+
+After the owner's reasons were committed (the judgement commit), a report-mode re-run of `migrate-v2.1-to-v2.2` rewrote two records (`state: open` to `resolved`), leaving them different from HEAD. The agent restored them so that `--write` would start from the committed records. Report mode is the check an owner runs to see that the reasons were counted, so it should not dirty the tree it checks. Either report mode writes nothing once a record is committed, or the state change is recorded somewhere that is not the committed record.
+
+## Task: The v2.2 migration reseals round records and drops their per-lens body hashes
+
+### UID: GVjAq5laKRtmWbyk163myQ
+### Task-Type: bugfix
+### Priority: High
+
+In one v2.0.308 upgrade, `migrate-v2.1-to-v2.2 --write` resealed a task's four `round` files under `changeset-reviews/`. It removed their per-lens `body <len> <hash>` fields, finding counts and `security` lists, and recomputed the digests. The owner waiver records still name the old digests; `migrated` markers bridge them and `validate` passes. No report body changed, but from then on an edit to those preserved reports is caught only by git history, not by the round records.
+
+This is an integrity signal lost by a migration, so it should be surfaced, not smoothed. Decide whether the migration should carry the body hashes forward, or record that the round's report hashes were dropped so that `validate` can say so.
+
+## Task: A missing versioning.major_minor is silent: read_config dies and its callers swallow the error
+
+### UID: Zm6tubxPQ4VMDB-fUiJXnQ
+### Task-Type: bugfix
+### Priority: High
+
+`CWF::Versioning::read_config` dies when `versioning.major_minor` is absent (`.cwf/lib/CWF/Versioning.pm:57-60`), and at least `base_path_checked` wraps it in `eval` and returns quietly (`Versioning.pm:230`). An install upgraded from an old config had no such key. The owner reported that the declared review exclusions and `directory-structure.base-path` were silently ignored until it was set, and `validate` did not mention the missing key.
+
+Fix: `validate` reports a missing or malformed `versioning.major_minor`, and callers that swallow the error either name it or stop relying on `read_config` for keys it does not own. Audit every `eval { read_config() }` caller.
+
+## Task: cwf-record-code-review-disposition --clear reportedly removes the phase's Run key line
+
+### UID: M6lHEqt5mqsTPK1EV6Jpfg
+### Task-Type: bugfix
+### Priority: Medium
+
+Both v2.0.308 upgrades reported this independently: after `cwf-record-code-review-disposition --clear`, the phase's `Run key:` line was gone, and `cwf-set-status` then refused closure with `record-absent`. Not reproduced here yet. The splice in `code_review_disposition_clear` (`.cwf/lib/CWF/TaskState.pm`, `_disposition_locate` then `_disposition_splice`) is where to look: whether the located range can run into the following `## Review: <phase>` block. Start with a fixture whose disposition section sits directly above the review block, as it does in both reports.
+
+Related: "The exec-phase Run key line is hand-copied; a helper should write it".
+
+## Task: cwf-manage update refuses on CwF's own untracked runtime file and empties the task stack
+
+### UID: B_yLnXk4Ci_oixV3Sh4jWA
+### Task-Type: bugfix
+### Priority: Medium
+
+In one v2.0.308 upgrade, `cwf-manage update` refused to start while `.cwf/task-stack.lock` was untracked. The old install's `.gitignore` lacked the line, and the update is what would add it. The owner had to add the ignore line by hand and commit first. The same upgrade left `.cwf/task-stack` empty; `task-stack sync` restored it.
+
+Fix: the clean-tree check ignores files CwF itself creates at runtime (the task stack and its lock, the review capture log), or the update adds its `.gitignore` lines before that check. The update keeps or re-syncs the task stack.
+
+## Task: backlog-manager normalise leaves runs of blank lines around legacy Update paragraphs
+
+### UID: UaLFFO0XdU7clj8qFfJxkw
+### Task-Type: bugfix
+### Priority: Low
+
+Normalising a legacy-format backlog after a v2.0.308 upgrade left runs of three or more blank lines in each of the three entries that held a bold `Update` paragraph. A second `normalise --dry-run` reported `already canonical (no change)`, and `backlog-manager validate` was silent, so neither the converter nor the canonical-form check sees them. They were collapsed by hand (9 lines). The canonical form should collapse blank runs, so normalise removes them and validate reports them.
+
+## Task: pretooluse-payload-capture writes Bash payloads in plaintext outside the per-user scratch area
+
+### UID: FhA-TaKPDbj_j3nTXIXZsQ
+### Task-Type: bugfix
+### Priority: Medium
+
+Found while vetting the new hooks in a v2.0.308 upgrade. When enabled (`tool-check.payload-capture: true`), `pretooluse-payload-capture` writes every Bash payload in plaintext to `${TMPDIR:-/tmp}/<root>-tool-check/`. That is outside the EUID-derived per-user scratch base the other hooks use, and payloads can hold inline secrets. It is opt-in and unregistered by default, so it is inert unless switched on. Move the sink under the per-user scratch base (mode 0700), and say in the hook's docs that the capture holds command text verbatim.
+
+## Task: An EOF-appended review round record trips the post-round-change probe
+
+### UID: xCk8xdBxubUqDbFhCKJfhg
+### Task-Type: bugfix
+### Priority: Low
+
+Reported from a v2.0.308 upgrade task: `review_record_masked` collapses runs of masked and blank lines, so a round record appended at the end of a phase file reads as a change after the round (`post-round-change`). Placing the record before `## Actual Results` avoided it. Not reproduced here. Either the masking should be position-independent, or the helper that writes the record should place it, so an agent cannot put it where the probe misreads it.
+
+## Task: Verify the installed release against a signed tag before treating vendored files as upstream
+
+### UID: cIupsFKJvVTk-2MDWS7Fmw
+### Task-Type: feature
+### Priority: High
+
+Task 309 sets aside, from changeset review and the cap, a file at a CwF-owned path whose path, type, mode and content equal the release commit named by `.cwf/version`'s `cwf_sha`. The owner chose that reference (Task 309 b-, 2026-11-16) with its residual stated: an agent with Bash can create a local commit holding a planted file and point `.cwf/version` at it, and the planted file is then set aside. The `.cwf/version` change is reviewed, but a reviewer cannot tell a forged commit from the real one.
+
+Closing that needs a trust root the session cannot forge. The candidate: release tags signed by the owner, fetched into the install by `cwf-manage update`, and verified (`git verify-tag` against the owner's keyring) before the commit is trusted. This changes the human-only release process (signing at tag time) and needs the keyring in each install, so it was not folded into Task 309.

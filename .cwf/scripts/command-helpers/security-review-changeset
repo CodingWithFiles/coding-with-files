@@ -164,6 +164,7 @@ use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
 use CWF::TaskLayout ();
 use CWF::PhaseBaseline ();
 use CWF::PhaseSetHistory ();
+use CWF::Upstream ();
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use File::Basename qw(basename);
 use CWF::ArtefactHelpers qw(begin_review_run);
@@ -385,13 +386,11 @@ $opt{max_lines} = config_max_lines() // $DEFAULT_MAX_LINES
 # untracked files and the second would look up the wrong attributes, which fails
 # open. --show-toplevel, NOT find_git_root: from a linked worktree the latter
 # names the main tree, and the tree under review is this one.
-{
-    my $wt = capture_git('rev-parse', '--show-toplevel');
-    chomp $wt;
-    unless ($wt =~ m{\A/[^\n]*\z} && chdir $wt) {
-        warn "$PROG: cannot change to the worktree top\n";
-        exit 1;
-    }
+my $wt_top = capture_git('rev-parse', '--show-toplevel');
+chomp $wt_top;
+unless ($wt_top =~ m{\A/[^\n]*\z} && chdir $wt_top) {
+    warn "$PROG: cannot change to the worktree top\n";
+    exit 1;
 }
 
 # ---------------------------------------------------------------------------
@@ -683,9 +682,17 @@ for my $batch (argv_batches(@untracked)) {
     capture_git('add', '--', map { ":(top,literal)$_" } @$batch);
 }
 
+# The true end tree, before any exclusion resets a path: what CWF::Upstream
+# compares with the release. $wt_top, not $top: in a linked worktree the tree
+# under review is this one, and its HEAD is the one the gate's ancestry needs.
+my $upstream = defined $rel_task_dir
+    ? CWF::Upstream::classify(git_root => $wt_top, anchor => $anchor, end => write_tree(),
+                              task_plan => "$rel_task_dir/a-task-plan.md")
+    : { state => 'none', paths => [] };
+
 # --- Exclusions --------------------------------------------------------------
-# Three classes, one mechanism: git pathspec globs. Assembled here because the
-# derived class needs @untracked, which is only in hand from this point.
+# Four classes, one mechanism: git pathspecs. Assembled here because the
+# derived classes need @untracked and the staged index, only in hand from here.
 #
 # Every step below fails toward SUPPLYING. An unresolvable task directory, an
 # unreadable config, a --phase-stem this task type does not have, and a rule that
@@ -693,6 +700,7 @@ for my $batch (argv_batches(@untracked)) {
 my @rules = (
     declared_rules('review', 'declared-review'),
     derived_stub_rules($rel_task_dir, $task_info->{type}, $opt{phase_stem}, \@untracked),
+    upstream_rules($upstream),
 );
 my @cap_only_rules = declared_rules('cap', 'declared-cap');
 
@@ -785,10 +793,10 @@ if ($anchor_step <= 1) {
 # rule resets nothing.
 #
 # By each rule's own pathspec — its exclude spec made positive — not by its
-# enumerated match set: argv stays bounded by the rule count however large a
-# vendored drop is, and a path the anchor diff cannot list (added since the
+# enumerated match set, so a path the anchor diff cannot list (added since the
 # anchor under a masking node) is still reset. A pathspec matching nothing is
-# harmless to `reset` (verified, git 2.43).
+# harmless to `reset` (verified, git 2.43). The derived-upstream class has one
+# rule per path, so the count grows with a laydown: the reset is batched.
 #
 # A spec the substitution leaves negative must stop the run: an exclude-only
 # pathspec list means "everything else", so E would collapse to the anchor and
@@ -798,14 +806,9 @@ if (my ($bad) = grep { !/\A:\((?![^)]*\bexclude\b)[^)]*\)/ } @reset) {
     warn "$PROG: rule pathspec is not an exclude spec: " . scrub_token($bad) . "\n";
     exit 1;
 }
-capture_git('reset', '-q', $anchor, '--', @reset) if @reset;
+capture_git('reset', '-q', $anchor, '--', @$_) for argv_batches(@reset);
 
-my $end = capture_git('write-tree');
-chomp $end;
-unless ($end =~ $REV_RE) {
-    warn "$PROG: git write-tree did not name a tree\n";
-    exit 1;
-}
+my $end = write_tree();
 
 # The probe stops here: no run boundary, no .out, no marker, no ref, no cap.
 if ($opt{probe}) {
@@ -984,7 +987,8 @@ my $block = defined $rel_task_dir
           cap        => $opt{max_lines},
           over_cap   => $over_cap,
           masked     => \%masked,
-          notes      => [ @$verdict_notes, $keepalive_failed ? ('keepalive-failed') : () ],
+          notes      => [ @$verdict_notes, $keepalive_failed ? ('keepalive-failed') : (),
+                          upstream_notes($upstream, \@rules) ],
       )
     : '';
 
@@ -1194,6 +1198,52 @@ sub argv_batches {
     my @batches;
     push @batches, [splice @paths, 0, 256] while @paths;
     return @batches;
+}
+
+# The private index as a tree. Exits 1 unless git names one: a review of an
+# unnamed tree would be a review of nothing.
+sub write_tree {
+    my $tree = capture_git('write-tree');
+    chomp $tree;
+    unless ($tree =~ $REV_RE) {
+        warn "$PROG: git write-tree did not name a tree\n";
+        exit 1;
+    }
+    return $tree;
+}
+
+# ---------------------------------------------------------------------------
+# The derived-upstream class (Task 309): one pre-resolved literal rule per path
+# CWF::Upstream found to be exactly what the installed release lays down, of
+# derived_stub_rules' shape, so the floor, the specs, the reset, the cap, the
+# probe and the disclosure need nothing new.
+#
+# Each path is re-checked against $SAFE_RULE here, where that class lives (the
+# declared-rule precedent): a path outside it would be disclosed under a
+# scrubbed name, so it is not set aside at all and stays in review.
+# ---------------------------------------------------------------------------
+sub upstream_rules {
+    my ($up) = @_;
+    return () unless $up->{state} eq 'ok';
+    return map {
+        { class => 'derived-upstream', rule => $_, spec => ":(top,literal,exclude)$_",
+          count => 1, resolved => 1 }
+    } grep { $_ =~ $SAFE_RULE } @{ $up->{paths} };
+}
+
+# The notes for the context block: the release and the residual when at least
+# one derived-upstream rule survived the floor and set a file aside, one cause
+# on `unavailable`, none otherwise. An `ok` that set nothing aside (an edited
+# vendored file, no upgrade) says nothing: there is no set-aside to qualify.
+# Each note is a token and one word, defined by its entry in security-review.md.
+sub upstream_notes {
+    my ($up, $rules) = @_;
+    return ['upstream-unavailable', $up->{cause}] if $up->{state} eq 'unavailable';
+    return () unless $up->{state} eq 'ok'
+        && grep { $_->{active} && $_->{class} eq 'derived-upstream' } @$rules;
+    return ((CWF::Upstream::ref_ok($up->{ref}) ? (['upstream-ref', $up->{ref}]) : ()),
+            ['upstream-release', $up->{sha}],
+            ['upstream-residual', 'forged-local-commit-undetected']);
 }
 
 # ---------------------------------------------------------------------------

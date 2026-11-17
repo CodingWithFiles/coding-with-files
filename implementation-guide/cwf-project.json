@@ -75,7 +75,7 @@
     "system" : "github-issues"
   },
   "versioning" : {
-    "last_released" : "v2.0.308",
+    "last_released" : "v2.0.309",
     "major_minor" : "v2.0"
   },
   "workflow" : {
