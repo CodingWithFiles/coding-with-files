@@ -1492,44 +1492,6 @@ Reclassify `.cwf/rules-inject.txt` as **consumer-owned, seeded-once**:
 
 **Why now (Medium, not High)**: the immediate consumer-blocking symptom (every update conflicts) is the High bug's surface. This chore fixes the underlying ownership-model confusion so the class of bug cannot recur in a different form, but it is not itself a regression — consumers can be unblocked first.
 
-## Task: Restore CWF_UPGRADE_RESOLVE keep/new coverage without rules-inject
-
-### UID: neDS2REdd7JQ8NVakm2BAg
-### Task-Type: chore
-### Priority: Low
-### Identified in: task-167
-
-Task 167 removed `rules-inject` from the install-manifest inventory. The
-existing `TC-FR5-KEEP` and `TC-FR5-NEW` subtests in `t/cwf-apply-artefacts.t`
-used `rules-inject` as the conflict surface for `CWF_UPGRADE_RESOLVE=keep|new`
-behaviour against the `apply_replace` strategy; both subtests were retired
-because the rules-inject artefact id no longer exists in the inventory and
-the synthetic-manifest fixture path would be rejected by the path-allowlist
-validator.
-
-`TC-FR5-INVALID` (env-var sanity) survives unchanged. The runtime branches
-of `prompt_resolve` for `keep` and `new` are now exercised indirectly when
-`apply_embedded_block` or `apply_tree_replace` hit a conflict, but no direct
-artefact-level subtest covers them.
-
-Restore the explicit coverage:
-
-- Add `TC-FR5-KEEP` and `TC-FR5-NEW` against `cwf-rules-bundle`
-  (tree-replace path — `apply_tree_replace` calls `prompt_resolve` at
-  the same shape as `apply_replace` did), OR
-- Add them against `claude-md-preamble` (embedded-block path —
-  `apply_embedded_block` likewise).
-
-Tree-replace is the closer functional analogue (per-file content conflict
-on a real artefact). Embedded-block is fine if simpler fixtures are
-preferred. Either keeps `prompt_resolve`'s keep/new branches directly
-covered.
-
-This is **Low** because the underlying machinery is exercised by other
-integration tests (the function is called from three strategies) and the
-runtime hasn't lost behaviour — only direct test coverage. No consumer
-impact.
-
 ## Task: README skill-list drift guard (documented vs shipped /cwf-* set)
 
 ### UID: Bt6JSOppcCjjGi_dNY_dGA
@@ -11631,3 +11593,18 @@ Reported from a v2.0.308 upgrade task: `review_record_masked` collapses runs of 
 Task 309 sets aside, from changeset review and the cap, a file at a CwF-owned path whose path, type, mode and content equal the release commit named by `.cwf/version`'s `cwf_sha`. The owner chose that reference (Task 309 b-, 2026-11-16) with its residual stated: an agent with Bash can create a local commit holding a planted file and point `.cwf/version` at it, and the planted file is then set aside. The `.cwf/version` change is reviewed, but a reviewer cannot tell a forged commit from the real one.
 
 Closing that needs a trust root the session cannot forge. The candidate: release tags signed by the owner, fetched into the install by `cwf-manage update`, and verified (`git verify-tag` against the owner's keyring) before the commit is trusted. This changes the human-only release process (signing at tag time) and needs the keyring in each install, so it was not folded into Task 309.
+
+## Task: control keeps answering ask-user after the owner re-reviews a raised flag
+
+### UID: a-7xCn6owbgK85h_ENEeLA
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: 310
+
+Seen in Task 310, c- design plan. In round 7c065d27a6a8-1794990656 a finding was flagged `raised`. The owner settled it with `cwf-record-code-review-disposition --re-review`, and the helper confirmed that one more review round may open. After that, `workflow-manager control --current-phase=c-design-plan` still printed `ask-user` for the old round's raised flag, as if the owner had not answered.
+
+The owner's re-review should settle that round's raised flag, so `control` should move on to opening the next round (`continue`) instead of asking again. As it stands, the agent has to tell the owner's answer apart from `control`'s output, which goes against "follow `control`".
+
+Fix: when `control` evaluates the raised-flag condition, it should treat a round with a recorded owner re-review (or waive) disposition as answered. Add a test: raised flag, then re-review, then `control` prints `continue`.
+
+Seen again in Task 310, f- implementation exec, this time after a waive. Round e7f8d4251dc2-1795090560 was past the round limit and an integrity-relevant file changed after it, so `control` printed `ask-user` / `owner-choice: waive or re-review`. The owner ran `cwf-record-code-review-disposition --waive`, and `validate` then reported OK. But `control --current-phase=f-implementation-exec` still printed `ask-user`, now with `Next phase: /cwf-testing-exec` as its second line, and `cwf-checkpoint-commit` accepted the phase. So the waive route is affected as well as re-review, and the round-limit condition as well as a raised flag.

@@ -458,4 +458,30 @@ subtest 'TC-13..17 trunk_ref: guards' => sub {
     chdir $orig_cwd;
 };
 
+# --- base_path_status (Task 310) --------------------------------------------
+subtest 'TC-V1: base_path_status returns one hashref per state' => sub {
+    require CWF::Versioning;
+    my $st = \&CWF::Versioning::base_path_status;
+    my $ds = sub { { 'directory-structure' => { 'base-path' => $_[0] } } };
+    for my $c ([undef, 'no config'], [[], 'non-hash config'], [{}, 'no directory-structure'],
+               [$ds->(undef), 'null base-path'], [$ds->(''), 'empty base-path']) {
+        is_deeply($st->($c->[0]), { state => 'silent', why => undef }, "silent: $c->[1]");
+    }
+    is_deeply($st->({ 'directory-structure' => 'x' }),
+              { state => 'silent', why => 'directory-structure is not an object' },
+              'silent with token: directory-structure not an object');
+    is_deeply($st->($ds->(['x'])), { state => 'silent', why => 'base-path is not a string' },
+              'silent with token: base-path not a string');
+    is_deeply($st->($ds->("a\e[31m\nb")),
+              { state => 'rejected', why => 'contains disallowed characters', shown => 'a [31m b' },
+              'rejected, shown sanitised');
+    is_deeply($st->($ds->('tasks')), { state => 'valid', value => 'tasks' }, 'valid');
+};
+
+subtest 'TC-V2: base_path_status in scalar context is a hashref' => sub {
+    my $r = CWF::Versioning::base_path_status({ 'directory-structure' => { 'base-path' => '..' } });
+    is(ref $r, 'HASH', 'a hashref, never the rejected string');
+    is($r->{state}, 'rejected', 'and it says rejected');
+};
+
 done_testing();

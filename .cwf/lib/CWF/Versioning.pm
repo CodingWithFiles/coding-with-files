@@ -19,6 +19,7 @@ our @EXPORT_OK = qw(
     config_path
     is_subtask_num
     base_path_checked
+    base_path_status
     main_branch
     trunk_ref
 );
@@ -228,14 +229,39 @@ sub base_path_checked {
     $prefix //= 'CWF';
 
     $cfg //= eval { read_config() };
-    return unless $cfg && ref $cfg eq 'HASH';
+    my $st = base_path_status($cfg);
+    return $st->{value} if $st->{state} eq 'valid';
+    if ($st->{state} eq 'rejected') {
+        my $msg = "$prefix: warning: directory-structure.base-path '$st->{shown}' $st->{why}";
+        $msg .= "; $consequence" if defined $consequence && length $consequence;
+        warn "$msg\n";
+    }
+    return;
+}
+
+# base_path_status($cfg) -> hashref, the ladder behind base_path_checked:
+#   { state => 'silent',   why => undef }   no usable config, or base-path absent,
+#                                           null or empty;
+#   { state => 'silent',   why => $token }  the wrong shape; $token is a fixed
+#                                           phrase, never config text;
+#   { state => 'rejected', why => $reason, shown => $sanitised_value };
+#   { state => 'valid',    value => $bp }.
+# A hashref, not a list: a list read in scalar context would yield the rejected
+# value as if it were valid.
+sub base_path_status {
+    my ($cfg) = @_;
+    my %silent = (state => 'silent', why => undef);
+    return {%silent} unless ref $cfg eq 'HASH';
 
     my $ds = $cfg->{'directory-structure'};
-    return unless ref $ds eq 'HASH';
+    return {%silent} unless defined $ds;
+    return { state => 'silent', why => 'directory-structure is not an object' }
+        unless ref $ds eq 'HASH';
 
     my $bp = $ds->{'base-path'};
-    return unless defined $bp && !ref $bp;   # missing/JSON-null/non-scalar => silent
-    return if $bp eq '';                      # empty => silent fail-safe
+    return {%silent} unless defined $bp;                       # missing/JSON-null
+    return { state => 'silent', why => 'base-path is not a string' } if ref $bp;
+    return {%silent} if $bp eq '';                             # empty => silent fail-safe
 
     # Present but rejected => name the reason. Absent and empty stay SILENT:
     # that three-way split (silent / warned / accepted) is the behaviour, not
@@ -275,13 +301,10 @@ sub base_path_checked {
         $shown = substr($shown, 0, 60) . '…' if length($shown) > 60;
         $shown = '(empty after stripping control characters)' unless length $shown;
 
-        my $msg = "$prefix: warning: directory-structure.base-path '$shown' $bad";
-        $msg .= "; $consequence" if defined $consequence && length $consequence;
-        warn "$msg\n";
-        return;
+        return { state => 'rejected', why => $bad, shown => $shown };
     }
 
-    return $bp;
+    return { state => 'valid', value => $bp };
 }
 
 # True iff $n is a hierarchical subtask number (one or more dotted segments,

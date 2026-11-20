@@ -483,6 +483,377 @@ subtest 'no source manifest → exit 2, WARN logged' => sub {
     like($err, qr/source manifest not found/, 'WARN logged');
 };
 
+# --- Task 310: the rules bundle on a fresh install --------------------------
+
+my $R1 = 'cwf-a.md';
+my $R2 = 'cwf-b.md';
+
+# One root, as /cwf-init runs the helper (`<root> <root>`). %o:
+#   rules    => { name => content } listed in the manifest (default: $R1)
+#   files    => manifest `files` map override (default: sha of each rule)
+#   layout   => 'installed' (.cwf-rules/ regular, .claude/rules/ links into it)
+#             | 'checkout'  (.claude/rules/ regular, no .cwf-rules/)
+#   no_bundle_entry => 1 to leave cwf-rules-bundle out of the manifest
+#   bundle_source / gitignore_dest / schema_version => override those manifest values
+sub rules_root {
+    my (%o) = @_;
+    my $root = tempdir(CLEANUP => 1);
+    my $rules = $o{rules} // { $R1 => "rule a\n" };
+    my $layout = $o{layout} // 'installed';
+    write_file("$root/.cwf/templates/install/claude-md-preamble.md", "> preamble\n");
+    for my $name (sort keys %$rules) {
+        if ($layout eq 'installed') {
+            write_file("$root/.cwf-rules/$name", $rules->{$name});
+            make_path("$root/.claude/rules");
+            symlink("../../.cwf-rules/$name", "$root/.claude/rules/$name") or die $!;
+        } else {
+            write_file("$root/.claude/rules/$name", $rules->{$name});
+        }
+    }
+    my @art = (
+        { id => 'gitignore-entries', kind => 'line-additive', dest => $o{gitignore_dest} // '.gitignore',
+          lines => ['.cwf/task-stack'] },
+        { id => 'claude-md-preamble', kind => 'embedded-block', container => 'CLAUDE.md',
+          marker_start => '<!-- CWF-PREAMBLE-START -->', marker_end => '<!-- CWF-PREAMBLE-END -->',
+          source => '.cwf/templates/install/claude-md-preamble.md', sha256 => sha("> preamble\n") },
+    );
+    unless ($o{no_bundle_entry}) {
+        push @art, { id => 'cwf-rules-bundle', kind => 'tree',
+                     source => $o{bundle_source} // '.claude/rules/',
+                     dest => '.cwf-rules/',
+                     files => $o{files} // { map { $_ => sha($rules->{$_}) } keys %$rules } };
+    }
+    write_file("$root/.cwf/install-manifest.json",
+               JSON::PP->new->canonical->encode({ schema_version => $o{schema_version} // 1, artefacts => \@art }));
+    return $root;
+}
+
+# A snapshot of a tree: every path under $dir with its kind and content.
+sub snapshot {
+    my ($dir) = @_;
+    return 'absent' unless -e $dir || -l $dir;
+    my %s;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        my $p = $File::Find::name;
+        my $k = -l $p ? 'L:' . readlink($p) : -d $p ? 'D' : -f $p ? 'F:' . read_file($p) : 'O';
+        $s{substr($p, length $dir)} = $k;
+    } }, $dir);
+    return join "\n", map { "$_=$s{$_}" } sort keys %s;
+}
+
+sub bootstrap { my ($root) = @_; return run_helper($root, $root, '--bootstrap-init') }
+
+subtest 'TC-B1: installed layout passes, three runs, idempotent' => sub {
+    my $root = rules_root(rules => { $R1 => "rule a\n", $R2 => "rule b\n" });
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 0, 'run 1 exit 0') or diag $err;
+    unlike($err, qr/mismatch|does not match/, 'no mismatch reported');
+    for my $n ($R1, $R2) {
+        ok(-f "$root/.cwf-rules/$n" && !-l "$root/.cwf-rules/$n", "$n is a regular file");
+        is(sha(read_file("$root/.cwf-rules/$n")), sha($n eq $R1 ? "rule a\n" : "rule b\n"), "$n digest");
+        is(readlink("$root/.claude/rules/$n"), "../../.cwf-rules/$n", "$n link");
+    }
+    my @paths = map { "$root/$_" } qw(.gitignore .gitattributes CLAUDE.md .cwf-rules .claude/rules .githooks);
+    my @before = map { snapshot($_) } @paths;
+    for my $run (2, 3) {
+        my ($e2, undef, $err2) = bootstrap($root);
+        is($e2, 0, "run $run exit 0") or diag $err2;
+        unlike($err2, qr/bootstrap-init overwrote/, "run $run overwrote nothing");
+        is_deeply([map { snapshot($_) } @paths], \@before, "run $run left every artefact byte-identical");
+    }
+};
+
+subtest 'TC-B2: own checkout with matching file is accepted' => sub {
+    my $root = rules_root(layout => 'checkout');
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 0, 'exit 0') or diag $err;
+    ok(-f "$root/.claude/rules/$R1" && !-l "$root/.claude/rules/$R1", 'source still a regular file');
+    is(read_file("$root/.claude/rules/$R1"), "rule a\n", 'source bytes unchanged');
+    is(read_file("$root/.cwf-rules/$R1"), "rule a\n", '.cwf-rules copy holds the same bytes');
+};
+
+# Each case: [label, setup($root), path named, cause regex, options].
+my $sha_re = qr/[0-9a-f]{64}/;
+my @refusals = (
+    [ 'a: installed layout, .cwf-rules file tampered', 'installed',
+      sub { write_file("$_[0]/.cwf-rules/$R1", "tampered\n") },
+      ".cwf-rules/$R1", qr/content does not match the manifest \(manifest=$sha_re, file=$sha_re\)/ ],
+    [ 'b: own checkout, source tampered', 'checkout',
+      sub { write_file("$_[0]/.claude/rules/$R1", "tampered\n") },
+      ".claude/rules/$R1", qr/content does not match the manifest \(manifest=$sha_re, file=$sha_re\)/ ],
+    [ 'c: link present, .cwf-rules file absent', 'installed',
+      sub { unlink "$_[0]/.cwf-rules/$R1" or die $! },
+      ".cwf-rules/$R1", qr/missing/ ],
+    [ 'd: directory at the source', 'checkout',
+      sub { unlink "$_[0]/.claude/rules/$R1"; mkdir "$_[0]/.claude/rules/$R1" or die $! },
+      ".claude/rules/$R1", qr/not a regular file/ ],
+    [ 'e: FIFO at the source', 'checkout',
+      sub { require POSIX; unlink "$_[0]/.claude/rules/$R1"; POSIX::mkfifo("$_[0]/.claude/rules/$R1", 0600) or die $! },
+      ".claude/rules/$R1", qr/not a regular file/ ],
+    [ 'f: unreadable source', 'checkout',
+      sub { chmod 0000, "$_[0]/.claude/rules/$R1" },
+      ".claude/rules/$R1", qr/not readable \(.+\)/, {skip_root => 1 } ],
+    [ 'g: no .claude/rules', 'checkout',
+      sub { unlink "$_[0]/.claude/rules/$R1"; rmdir "$_[0]/.claude/rules" or die $! },
+      '.claude/rules/', qr/missing/, {guard_form => 1 } ],
+    [ 'h: .cwf-rules is a symlink', 'installed',
+      sub { my $r = $_[0]; rename "$r/.cwf-rules", "$r/real-rules" or die $!; symlink 'real-rules', "$r/.cwf-rules" or die $! },
+      '.cwf-rules', qr/is a symlink/, {guard_form => 1 } ],
+    [ 'i: .claude/rules is a symlink', 'checkout',
+      sub { my $r = $_[0]; rename "$r/.claude/rules", "$r/real-rules" or die $!; symlink '../real-rules', "$r/.claude/rules" or die $! },
+      '.claude/rules', qr/is a symlink/, {guard_form => 1 } ],
+    [ 'j: .claude is a symlink', 'checkout',
+      sub { my $r = $_[0]; rename "$r/.claude", "$r/real-claude" or die $!; symlink 'real-claude', "$r/.claude" or die $! },
+      '.claude', qr/is a symlink/, {guard_form => 1 } ],
+    [ 'k: .cwf-rules file is itself a symlink', 'installed',
+      sub { my $r = $_[0]; rename "$r/.cwf-rules/$R1", "$r/elsewhere.md" or die $!; symlink '../elsewhere.md', "$r/.cwf-rules/$R1" or die $! },
+      ".cwf-rules/$R1", qr/is a symlink/ ],
+    [ 'l: directory at the destination', 'checkout',
+      sub { make_path("$_[0]/.cwf-rules/$R1") },
+      ".cwf-rules/$R1", qr/destination is not a regular file/ ],
+);
+for my $c (@refusals) {
+    my ($label, $layout, $setup, $path, $cause, $o) = @$c;
+    $o //= {};
+    subtest "TC-B3$label: refused" => sub {
+        plan skip_all => 'root reads a mode-0000 file' if $o->{skip_root} && $> == 0;
+        my $root = rules_root(layout => $layout);
+        $setup->($root);
+        my $before = snapshot("$root/.cwf-rules");
+        local $SIG{ALRM} = sub { die "timed out\n" };
+        alarm 20;
+        my ($e, undef, $err) = bootstrap($root);
+        alarm 0;
+        is($e, 3, 'exit 3') or diag $err;
+        my $prefix = $o->{guard_form} ? 'cwf-rules-bundle' : "cwf-rules-bundle/$R1";
+        like($err, qr/^\[CWF\] ERROR: \Q$prefix\E: refused \Q$path\E: $cause(?:\n|\z)/m,'one refusal line naming the path and cause')
+            or diag $err;
+        unlike($err, qr/manifest=\S*, file=,|file=\)/, 'no empty digest');
+        is(snapshot("$root/.cwf-rules"), $before, '.cwf-rules unchanged');
+    };
+}
+
+subtest 'TC-B3m: a good file before a bad one: nothing written, no directory made' => sub {
+    my $root = rules_root(layout => 'checkout', rules => { $R1 => "rule a\n", $R2 => "rule b\n" });
+    write_file("$root/.claude/rules/$R2", "tampered\n");
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/cwf-rules-bundle\/\Q$R2\E: refused \.claude\/rules\/\Q$R2\E: content does not match/, 'names the second file');
+    ok(!-e "$root/.cwf-rules", '.cwf-rules still absent');
+};
+
+subtest 'TC-B3n: a nested manifest name is refused' => sub {
+    my $root = rules_root(layout => 'checkout', files => { 'sub/x.md' => sha("x\n") });
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr{cwf-rules-bundle/sub/x\.md: refused \.claude/rules/sub/x\.md: not a plain file name}, 'refused by name');
+    ok(!-e "$root/.cwf-rules", 'nothing written');
+};
+
+subtest 'TC-B4: separate roots, symlinked source, absent destination' => sub {
+    my $src = rules_root(layout => 'installed');
+    unlink "$src/.cwf-rules/$R1";            # the source link now dangles
+    my $dst = tempdir(CLEANUP => 1);
+    my ($e, undef, $err) = run_helper($dst, $src, '--bootstrap-init');
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/cwf-rules-bundle\/\Q$R1\E: refused \.cwf-rules\/\Q$R1\E: missing\n/, 'refused as missing');
+};
+
+subtest 'TC-B5: a refused bundle skips the link step; later rows still run' => sub {
+    my $root = rules_root(layout => 'installed');
+    write_file("$root/.cwf-rules/$R1", "tampered\n");
+    write_file("$root/.cwf-rules/cwf-unlisted.md", "x\n");   # the link step would link it
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/claude-rules-symlinks: skipped: cwf-rules-bundle was refused/, 'link step skipped');
+    ok(!-e "$root/.claude/rules/cwf-unlisted.md" && !-l "$root/.claude/rules/cwf-unlisted.md", 'no link created');
+    is(readlink("$root/.claude/rules/$R1"), "../../.cwf-rules/$R1", 'existing link unchanged');
+    like(read_file("$root/CLAUDE.md"), qr/CWF-PREAMBLE-START/, 'preamble still written');
+};
+
+subtest 'TC-B6: no bundle entry in the manifest: links still made' => sub {
+    my $root = rules_root(layout => 'installed', no_bundle_entry => 1);
+    unlink "$root/.claude/rules/$R1";
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 0, 'exit 0') or diag $err;
+    like($err, qr/cwf-rules-bundle: not found in source manifest/, 'warned');
+    is(readlink("$root/.claude/rules/$R1"), "../../.cwf-rules/$R1", 'link created');
+};
+
+subtest 'TC-B7: dry run writes nothing' => sub {
+    my $root = rules_root(layout => 'checkout');
+    my ($e, undef, $err) = run_helper($root, $root, '--bootstrap-init', '--dry-run');
+    is($e, 0, 'exit 0') or diag $err;
+    like($err, qr/would install \.cwf-rules\/\Q$R1\E/, 'logs would install');
+    ok(!-e "$root/.cwf-rules", 'no .cwf-rules created');
+};
+
+subtest 'TC-B3o: control bytes in a manifest digest are not echoed' => sub {
+    my $root = rules_root(layout => 'checkout', files => { $R1 => "bad\e[2J\ndigest" });
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/refused \.claude\/rules\/\Q$R1\E: the manifest digest is not a sha256/, 'refused, digest not echoed');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches stderr');
+    unlike($err, qr/^digest/m, 'no forged line from the digest');
+};
+
+subtest 'TC-B3p: a manifest name outside printable ASCII is refused, escaped' => sub {
+    my $name = "cwf-\x{9b}x\n.md";
+    my $root = rules_root(layout => 'checkout', files => { $name => sha("x\n") });
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/files key has unsafe path: cwf-\\x\{9b\}x/, 'refused at load, escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f\x{80}-\x{9f}]/, 'no raw C0 or C1 control reaches stderr');
+    ok(!-e "$root/.cwf-rules", 'nothing written');
+};
+
+subtest 'TC-B3q: a manifest source outside printable ASCII is refused, escaped' => sub {
+    my $root = rules_root(layout => 'checkout', bundle_source => ".claude/rules/\x{9b}\e[2J\n");
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/source path rejected: \.claude\/rules\/\\x\{9b\}/, 'refused at load, escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f\x{80}-\x{9f}]/, 'no raw C0 or C1 control reaches stderr');
+    ok(!-e "$root/.cwf-rules", 'nothing written');
+};
+
+subtest 'TC-B3r: the load-time path check escapes a rejected files key' => sub {
+    my $root = rules_root(layout => 'checkout', files => { "\e[2J/../x" => sha("x\n") });
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/files key has unsafe path: \\x\{1b\}\[2J\/\.\.\/x/, 'rejected value shown escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches stderr');
+};
+
+subtest 'TC-B3s: the load-time path check escapes a rejected source' => sub {
+    my $root = rules_root(layout => 'checkout', bundle_source => "\e[2J/x");
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/source path rejected: \\x\{1b\}\[2J\/x/, 'rejected value shown escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches stderr');
+};
+
+subtest 'TC-B3t: an unsupported schema_version is shown escaped' => sub {
+    my $root = rules_root(layout => 'checkout', schema_version => "\e[2J");
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 1, 'exit 1') or diag $err;
+    like($err, qr/source manifest schema_version=\\x\{1b\}\[2J not supported/, 'version shown escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches stderr');
+};
+
+subtest 'TC-B3u: a line-additive dest outside printable ASCII is refused, escaped' => sub {
+    my $root = rules_root(layout => 'checkout', gitignore_dest => ".gitignore\e[2J");
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/dest path rejected: \.gitignore\\x\{1b\}\[2J/, 'refused at load, escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches stderr');
+    ok(!-e "$root/.gitignore", 'nothing written');
+};
+
+subtest 'TC-B3v: a newer installed schema_version is shown escaped' => sub {
+    my $src  = rules_root(layout => 'checkout');
+    my $inst = build_installed(installed_manifest => { schema_version => "2\e[2J", artefacts => [] });
+    my ($e, undef, $err) = run_helper($inst, $src, '--bootstrap-init');
+    is($e, 1, 'exit 1') or diag $err;
+    like($err, qr/installed manifest schema_version=2\\x\{1b\}\[2J newer/, 'version shown escaped');
+    unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches stderr');
+};
+
+# Rewrite the source manifest's embedded-block entry with %set.
+sub embedded_source {
+    my (%set) = @_;
+    my ($src, $manifest) = build_source();
+    my ($blk) = grep { $_->{kind} eq 'embedded-block' } @{ $manifest->{artefacts} };
+    $blk->{$_} = $set{$_} for keys %set;
+    write_file("$src/.cwf/install-manifest.json",
+               JSON::PP->new->pretty->canonical->encode($manifest));
+    return $src;
+}
+
+subtest 'TC-B3w: an embedded-block container outside the allowlist is refused' => sub {
+    my $src    = embedded_source(container => '../escape.md');
+    my $parent = tempdir(CLEANUP => 1);
+    my $inst   = "$parent/repo";
+    make_path($inst);
+    my ($e, undef, $err) = run_helper($inst, $src, '--bootstrap-init');
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/container path rejected: \.\.\/escape\.md/, 'refused at load');
+    ok(!-e "$parent/escape.md", 'nothing written outside the repo');
+};
+
+subtest 'TC-B3x: a container or marker outside printable ASCII is refused, escaped' => sub {
+    for my $case ([container => "CLAUDE.md\e[2J"], [marker_start => "<!-- S\e[2J -->"],
+                  [marker_end => "<!-- E\e[2J -->"]) {
+        my ($f, $v) = @$case;
+        my $inst = build_installed();
+        my ($e, undef, $err) = run_helper($inst, embedded_source($f => $v), '--bootstrap-init');
+        is($e, 3, "$f: exit 3") or diag $err;
+        like($err, qr/\Q$f\E.*\\x\{1b\}\[2J/, "$f: shown escaped");
+        unlike($err, qr/[\x00-\x08\x0b-\x1f\x7f]/, "$f: no raw control byte reaches stderr");
+        ok(!-e "$inst/CLAUDE.md", "$f: nothing written");
+    }
+};
+
+subtest 'TC-B8: an empty listed rule is installed, not taken for an absent one' => sub {
+    my $root = rules_root(layout => 'checkout', rules => { $R1 => '' });
+    my ($e, undef, $err) = bootstrap($root);
+    is($e, 0, 'exit 0') or diag $err;
+    ok(-f "$root/.cwf-rules/$R1", 'the empty file was written');
+};
+
+subtest 'TC-U5: an existing empty file matching its baseline updates silently' => sub {
+    my ($src, $inst) = update_pair(on_disk => '', baseline => '');
+    delete local $ENV{CWF_UPGRADE_RESOLVE};
+    my ($e, undef, $err) = run_helper($inst, $src);
+    is($e, 0, 'exit 0, no conflict') or diag $err;
+    is(read_file("$inst/.cwf-rules/$R1"), "new\n", 'source bytes installed');
+};
+
+# --- Update path ---
+# A clone source (own-checkout shape) and an installed root at an older version.
+sub update_pair {
+    my (%o) = @_;
+    my $src = rules_root(layout => 'checkout', rules => $o{rules} // { $R1 => "new\n" });
+    my $inst = tempdir(CLEANUP => 1);
+    write_file("$inst/.cwf-rules/$R1", $o{on_disk} // "old\n");
+    my $im = { schema_version => 1, artefacts => [
+        { id => 'cwf-rules-bundle', kind => 'tree', source => '.claude/rules/', dest => '.cwf-rules/',
+          files => { $R1 => sha($o{baseline} // "old\n") } } ] };
+    write_file("$inst/.cwf/install-manifest.json", JSON::PP->new->canonical->encode($im));
+    return ($src, $inst);
+}
+
+subtest 'TC-U1: a file missing from the clone is skipped, its destination untouched' => sub {
+    my ($src, $inst) = update_pair(rules => { $R1 => "new\n", $R2 => "b\n" });
+    unlink "$src/.claude/rules/$R2" or die $!;
+    make_path("$inst/.cwf-rules/$R2");
+    my ($e, undef, $err) = run_helper($inst, $src);
+    is($e, 0, 'exit 0') or diag $err;
+    like($err, qr/\Q$R2\E: source file missing.*skipping/, 'warned and skipped');
+    ok(-d "$inst/.cwf-rules/$R2", 'the directory there was not refused or touched');
+};
+
+for my $mode (qw(keep new)) {
+    subtest "TC-U" . ($mode eq 'keep' ? 2 : 3) . ": CWF_UPGRADE_RESOLVE=$mode on a conflict" => sub {
+        my ($src, $inst) = update_pair(on_disk => "user edit\n");
+        local $ENV{CWF_UPGRADE_RESOLVE} = $mode;
+        my ($e, undef, $err) = run_helper($inst, $src);
+        is($e, 0, 'exit 0') or diag $err;
+        is(read_file("$inst/.cwf-rules/$R1"), $mode eq 'keep' ? "user edit\n" : "new\n",
+           $mode eq 'keep' ? 'on-disk kept' : 'source bytes installed');
+    };
+}
+
+subtest 'TC-U4: a symlinked .claude/rules is refused on update too' => sub {
+    my ($src, $inst) = update_pair();
+    make_path("$inst/real-rules");
+    make_path("$inst/.claude");
+    symlink '../real-rules', "$inst/.claude/rules" or die $!;
+    my ($e, undef, $err) = run_helper($inst, $src);
+    is($e, 3, 'exit 3') or diag $err;
+    like($err, qr/cwf-rules-bundle: refused \.claude\/rules: is a symlink/, 'bundle refused');
+    like($err, qr/claude-rules-symlinks: skipped: cwf-rules-bundle was refused/, 'link step skipped after it');
+};
+
 # --- TC-FIXTURE-HYGIENE: no real-looking secrets in this test file --------
 subtest 'no API keys / model names in test fixtures' => sub {
     my $self = CWFTest::Fixtures::must_read_text($FindBin::Bin . '/cwf-apply-artefacts.t');
