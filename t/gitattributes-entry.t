@@ -21,6 +21,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures ();
+use CWF::IO ();
 CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-apply-artefacts";
@@ -136,5 +137,121 @@ for my $bad ('..', '/abs/path', '.cwf', 'has space', 'trailing/') {
         unlike($ga, qr{^/\*\* }m, 'and certainly not a repo-root /** rule');
     };
 }
+
+# --- Task 310: base-path absent or unusable gets the default entry ---------
+
+# A host repo whose cwf-project.json is $config (a hashref written as JSON, or a
+# string written as raw bytes), or has none when $config is undef.
+sub host_repo_raw {
+    my ($config) = @_;
+    my $repo = tempdir(CLEANUP => 1);
+    mkdir "$repo/implementation-guide";
+    my $path = "$repo/implementation-guide/cwf-project.json";
+    if (ref $config) { CWF::IO::write_json($path, $config, mode => 0600) }
+    elsif (defined $config) { CWFTest::Fixtures::write_file_bytes($path, $config) }
+    write_file("$repo/.gitattributes", "*.md -text\n");
+    my ($rc) = run_in($repo, 'git', 'init', '-q');
+    return $rc == 0 ? $repo : undef;
+}
+
+sub template_with {
+    my (%extra) = @_;
+    my $cfg = CWFTest::Fixtures::must_read_json("$SOURCE/.cwf/templates/cwf-project.json.template");
+    $cfg->{$_} = $extra{$_} for keys %extra;
+    return $cfg;
+}
+
+my $DEFAULT_LINE = 'implementation-guide/** text=auto eol=lf';
+my $WARN_RE = qr/cannot use cwf-project\.json/;
+
+# Runs the helper on $repo (from $cwd, default the repo) and returns
+# ($rc, $stderr+stdout, $gitattributes).
+sub apply_in {
+    my ($repo, $cwd) = @_;
+    local $ENV{CWF_UPGRADE_RESOLVE} = 'new';
+    my ($rc, $out) = run_in($cwd // $repo, $HELPER, $repo, $SOURCE);
+    return ($rc, $out, CWFTest::Fixtures::must_read_text("$repo/.gitattributes"));
+}
+
+subtest 'TC-G1: the template config gets the default entry, silently' => sub {
+    my $repo = host_repo_raw(template_with()) or plan skip_all => 'git unavailable';
+    my ($rc, $out, $ga) = apply_in($repo);
+    is($rc, 0, 'exit 0') or diag $out;
+    my @hits = grep { $_ eq $DEFAULT_LINE } split /\n/, $ga;
+    is(scalar @hits, 1, 'exactly one default entry');
+    unlike($out, $WARN_RE, 'no warning');
+};
+
+subtest 'TC-G2: a custom base-path is used, not the default' => sub {
+    my $repo = host_repo_raw(template_with('directory-structure' => { 'base-path' => 'tasks' }))
+        or plan skip_all => 'git unavailable';
+    my ($rc, $out, $ga) = apply_in($repo);
+    is($rc, 0, 'exit 0') or diag $out;
+    like($ga, qr{^\Qtasks/** text=auto eol=lf\E$}m, 'tasks entry written');
+    unlike($ga, qr{^\Q$DEFAULT_LINE\E$}m, 'no default entry');
+};
+
+subtest 'TC-G3: no cwf-project.json gets the default entry, silently' => sub {
+    my $repo = host_repo_raw(undef) or plan skip_all => 'git unavailable';
+    my ($rc, $out, $ga) = apply_in($repo);
+    is($rc, 0, 'exit 0') or diag $out;
+    like($ga, qr{^\Q$DEFAULT_LINE\E$}m, 'default entry written');
+    unlike($out, $WARN_RE, 'no warning for an absent config');
+};
+
+my @shape_cases = (
+    [ template_with('directory-structure' => { 'base-path' => ['x'] }), 'base-path is not a string' ],
+    [ template_with('directory-structure' => 'x'), 'directory-structure is not an object' ],
+    [ '[]',   'not an object' ],
+    [ 'null', 'not an object' ],
+    [ "{\"a\": \"\e[31m\x07\"", 'invalid-json' ],
+);
+for my $c (@shape_cases) {
+    my ($config, $token) = @$c;
+    subtest "TC-G4: an unusable config warns '$token' and writes the default" => sub {
+        my $repo = host_repo_raw($config) or plan skip_all => 'git unavailable';
+        my ($rc, $out, $ga) = apply_in($repo);
+        is($rc, 0, 'exit 0') or diag $out;
+        like($ga, qr{^\Q$DEFAULT_LINE\E$}m, 'default entry written');
+        like($out, qr/cannot use cwf-project\.json \(\Q$token\E\); writing the implementation-guide entry/,
+             'warning carries the fixed token');
+        unlike($out, qr/[\x00-\x08\x0b-\x1f\x7f]/, 'no raw control byte reaches the output');
+    };
+}
+
+subtest 'TC-G5: a rejected value with a newline writes no entry, one clean line' => sub {
+    my $repo = host_repo_raw(template_with('directory-structure' => { 'base-path' => "a\nb" }))
+        or plan skip_all => 'git unavailable';
+    my ($rc, $out, $ga) = apply_in($repo);
+    is($rc, 0, 'exit 0') or diag $out;
+    unlike($ga, qr{text=auto eol=lf}, 'no entry written');
+    my @warn = grep { /directory-structure\.base-path/ } split /\n/, $out;
+    is(scalar @warn, 1, 'exactly one warning line');
+    like($warn[0] // '', qr/'a b' contains disallowed characters/, 'value shown sanitised on one line');
+    unlike($out, qr/^b'/m, 'no line starts with the value after its newline');
+};
+
+subtest 'TC-G6: the config is read from git_root, not the cwd' => sub {
+    my $repo = host_repo_raw(template_with('directory-structure' => { 'base-path' => 'tasks' }))
+        or plan skip_all => 'git unavailable';
+    my $elsewhere = tempdir(CLEANUP => 1);
+    my ($rc, $out, $ga) = apply_in($repo, $elsewhere);
+    is($rc, 0, 'exit 0') or diag $out;
+    like($ga, qr{^\Qtasks/** text=auto eol=lf\E$}m, "the host's base-path is used");
+};
+
+subtest 'TC-G7: the default matches CWF::ReportPreserve::_task_tree_name' => sub {
+    my $repo = host_repo('') or plan skip_all => 'git unavailable';
+    my ($rc, $out, $ga) = apply_in($repo);
+    is($rc, 0, 'exit 0') or diag $out;
+    my ($prefix) = $ga =~ m{^(\S+)/\*\* text=auto eol=lf$}m;
+    require Cwd;
+    require CWF::ReportPreserve;
+    my $was = Cwd::getcwd();
+    chdir $repo or die $!;
+    my $tree = CWF::ReportPreserve::_task_tree_name('t');
+    chdir $was or die $!;
+    is($prefix, $tree, 'both defaults name the same tree');
+};
 
 done_testing();

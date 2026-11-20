@@ -2,6 +2,53 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 310: cwf init fails on symlinked rules and base path
+
+### Status: Complete (2026-11-20)
+### Impact: A fresh /cwf-init no longer fails on a symlinked .claude/rules/ or drops the .gitattributes entry when base-path is absent; cwf-apply-artefacts now validates every manifest path, container and marker at load.
+
+### Changes
+- The rules-bundle SHA check resolves the symlinked install layout.
+- The .gitattributes entry falls back to the default task tree when base-path is absent.
+- The embedded-block container is held to the dest allowlist and markers to printable ASCII (a gap older than this task).
+- 1.9 active hours against a 2.9 h estimate.
+
+### Retired Backlog Items
+#### Restore CWF_UPGRADE_RESOLVE keep/new coverage without rules-inject
+
+<!-- UID: neDS2REdd7JQ8NVakm2BAg -->
+
+Task 167 removed `rules-inject` from the install-manifest inventory. The
+existing `TC-FR5-KEEP` and `TC-FR5-NEW` subtests in `t/cwf-apply-artefacts.t`
+used `rules-inject` as the conflict surface for `CWF_UPGRADE_RESOLVE=keep|new`
+behaviour against the `apply_replace` strategy; both subtests were retired
+because the rules-inject artefact id no longer exists in the inventory and
+the synthetic-manifest fixture path would be rejected by the path-allowlist
+validator.
+
+`TC-FR5-INVALID` (env-var sanity) survives unchanged. The runtime branches
+of `prompt_resolve` for `keep` and `new` are now exercised indirectly when
+`apply_embedded_block` or `apply_tree_replace` hit a conflict, but no direct
+artefact-level subtest covers them.
+
+Restore the explicit coverage:
+
+- Add `TC-FR5-KEEP` and `TC-FR5-NEW` against `cwf-rules-bundle`
+  (tree-replace path — `apply_tree_replace` calls `prompt_resolve` at
+  the same shape as `apply_replace` did), OR
+- Add them against `claude-md-preamble` (embedded-block path —
+  `apply_embedded_block` likewise).
+
+Tree-replace is the closer functional analogue (per-file content conflict
+on a real artefact). Embedded-block is fine if simpler fixtures are
+preferred. Either keeps `prompt_resolve`'s keep/new branches directly
+covered.
+
+This is **Low** because the underlying machinery is exercised by other
+integration tests (the function is called from three strategies) and the
+runtime hasn't lost behaviour — only direct test coverage. No consumer
+impact.
+
 ## Task 309: review vendored cwf trees by manifest match
 
 ### Status: Complete (2026-11-17)

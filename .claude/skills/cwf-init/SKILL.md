@@ -69,7 +69,7 @@ chmod "$PERMS" .cwf/scripts/cwf-manage
 
 ### 5. Configure .gitignore and .gitattributes
 - The `.gitignore` entries (`.cwf/task-stack`, its lock `.cwf/task-stack.lock`, `.cwf/.update.lock`) are owned by the `gitignore-entries` artefact and applied by step 6b-apply below. No manual action needed at this step. The task stack's rule is stated in `.cwf/docs/context/state-tracking.md` § "The Task Stack".
-- The `.gitattributes` entry (`<base-path>/** text=auto eol=lf`) is owned by the `gitattributes-entries` artefact and applied by the same step. `<base-path>` is derived at apply time from `directory-structure.base-path`, and a rejected or absent value writes **no entry at all**. No repo-root `*` rule is inserted, and an existing one is never modified. No manual action needed at this step.
+- The `.gitattributes` entry (`<base-path>/** text=auto eol=lf`) is owned by the `gitattributes-entries` artefact and applied by the same step. `<base-path>` is derived at apply time from `directory-structure.base-path`, and read from the project root: a valid value is used; a rejected value writes **no entry at all**, with a warning; an absent or empty value, or a `cwf-project.json` that is missing or unusable, writes `implementation-guide/** text=auto eol=lf` (unusable also warns). No repo-root `*` rule is inserted, and an existing one is never modified. No manual action needed at this step.
 
 ### 6. Register Skill Permissions
 - List available CWF skills: `ls .claude/skills/cwf-*/`

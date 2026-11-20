@@ -41,7 +41,9 @@ use JSON::PP ();
 use CWF::ArtefactHelpers qw(
     validate_write_path_allowlist
     compute_file_sha256
+    claude_targets_unwritable
 );
+use Carp qw(croak);
 use CWF::Common ();
 use CWF::CommittedStore ();
 use CWF::TaskPath qw(diag_path);
@@ -53,7 +55,7 @@ use CWF::GitHooks qw(
     HOOKS_DIR REPO_DEFAULT_PART MOVED_SUFFIX HOOKS_DOC
 );
 use Cwd ();
-use CWF::IO qw(decode_text display encode_text init_script is_content_fault read_bytes read_json read_stdin_line write_bytes);
+use CWF::IO qw(decode_text display encode_text init_script is_content_fault is_not_object read_bytes read_json read_stdin_line write_bytes);
 init_script();
 
 my $PROG = 'cwf-apply-artefacts';
@@ -65,6 +67,12 @@ my $EXIT_ABORT           = 1;
 my $EXIT_BOOTSTRAP_NOMAN = 2;
 my $EXIT_PATH            = 3;
 my $EXIT_INTERNAL        = 4;
+
+# The task-doc tree when cwf-project.json names none. Same literal as
+# CWF::ReportPreserve::_task_tree_name, which cannot be reused: it falls back on
+# a REJECTED value too, and here a rejected value must drop the row. A test
+# keeps the two in step.
+my $DEFAULT_BASE_PATH = 'implementation-guide';
 
 my $SUPPORTED_SCHEMA_VERSION = 1;
 
@@ -123,14 +131,15 @@ my @INVENTORY = (
     { id => 'claude-md-preamble',    strategy => 'embedded-block',
       baseline_source => 'install-manifest' },
     { id => 'claude-rules-symlinks', strategy => 'regenerate-symlinks',
-      baseline_source => 'derived' },
+      baseline_source => 'derived',
+      # Links into a bundle that was refused would point at unchecked files.
+      requires => 'cwf-rules-bundle' },
     { id => 'git-hooks',             strategy => 'hooks-dispatch',
       baseline_source => 'install-manifest' },
 );
 
 my %STRATEGY = (
     'line-additive'        => \&apply_line_additive,
-    'replace'              => \&apply_replace,
     'tree-replace'         => \&apply_tree_replace,
     'embedded-block'       => \&apply_embedded_block,
     'regenerate-symlinks'  => \&apply_regenerate_symlinks,
@@ -255,22 +264,32 @@ sub load_manifests {
     # Schema-version check (D11).
     my $sv = $src->{schema_version} // 0;
     if ($sv != $SUPPORTED_SCHEMA_VERSION) {
-        log_error("source manifest schema_version=$sv not supported by this helper (expected $SUPPORTED_SCHEMA_VERSION); upgrade cwf-manage first");
+        log_error('source manifest schema_version=' . CWF::Common::printable($sv) . " not supported by this helper (expected $SUPPORTED_SCHEMA_VERSION); upgrade cwf-manage first");
         exit $EXIT_ABORT;
     }
     if ($inst) {
         my $isv = $inst->{schema_version} // 0;
         if ($isv > $SUPPORTED_SCHEMA_VERSION) {
-            log_error("installed manifest schema_version=$isv newer than supported $SUPPORTED_SCHEMA_VERSION; rollback case — use 'cwf-manage rollback' to a matching ref");
+            log_error('installed manifest schema_version=' . CWF::Common::printable($isv) . " newer than supported $SUPPORTED_SCHEMA_VERSION; rollback case — use 'cwf-manage rollback' to a matching ref");
             exit $EXIT_ABORT;
         }
     }
 
-    # Validate every artefact's source/dest paths.
+    # Validate every artefact's source/dest/container paths. Paths, files keys
+    # and markers must be printable ASCII, so later messages can print them as
+    # they stand.
     for my $a (@{ $src->{artefacts} || [] }) {
-        for my $f (qw(source dest)) {
+        for my $f (qw(marker_start marker_end)) {
+            next unless defined $a->{$f} && $a->{$f} =~ /[^\x20-\x7e]/;
+            log_error("manifest artefact '" . CWF::Common::printable($a->{id} // '')
+                    . "' $f is not printable ASCII: " . CWF::Common::printable($a->{$f}));
+            exit $EXIT_PATH;
+        }
+        for my $f (qw(source dest container)) {
             next unless defined $a->{$f};
             eval {
+                die "not printable ASCII\n" if $a->{$f} =~ /[^\x20-\x7e]/;
+                # A container is written to, so it is held to the dest list.
                 my @prefixes = $f eq 'source' ? @ALLOWED_SOURCE_PREFIXES : @ALLOWED_DEST_PREFIXES;
                 push @prefixes, $GITHOOKS_DEST
                     if $f eq 'dest' && githooks_dest_allowed($a)
@@ -287,14 +306,18 @@ sub load_manifests {
                 validate_write_path_allowlist($a->{$f}, \@prefixes);
                 1;
             } or do {
-                log_error("manifest artefact '$a->{id}' $f path rejected: $a->{$f}");
+                # Escaped: a rejected value is the one most likely to carry
+                # control bytes.
+                log_error("manifest artefact '" . CWF::Common::printable($a->{id} // '')
+                        . "' $f path rejected: " . CWF::Common::printable($a->{$f}));
                 exit $EXIT_PATH;
             };
         }
         if (ref $a->{files} eq 'HASH') {
             for my $rel (keys %{ $a->{files} }) {
-                if ($rel =~ m{^/} || $rel =~ m{(?:^|/)\.\.(?:/|$)}) {
-                    log_error("manifest artefact '$a->{id}' files key has unsafe path: $rel");
+                if ($rel =~ m{^/} || $rel =~ m{(?:^|/)\.\.(?:/|$)} || $rel =~ /[^\x20-\x7e]/) {
+                    log_error("manifest artefact '" . CWF::Common::printable($a->{id} // '')
+                            . "' files key has unsafe path: " . CWF::Common::printable($rel));
                     exit $EXIT_PATH;
                 }
             }
@@ -422,20 +445,42 @@ sub _shellquote {
 
 # --- Apply-time derivation ---------------------------------------------------
 
-# The validated `directory-structure.base-path`, or undef.
+# derive_base_path($git_root) -> the base-path for the .gitattributes entry, or
+# undef to drop the row.
 #
-# The ladder itself lives in CWF::Versioning::base_path_checked, shared with
-# security-review-changeset's doc_pathspec. THIS caller's fail-safe consequence
-# is the REVERSE of that one's: there, a rejected base-path means task-doc
-# markdown counts as production; here it means the .gitattributes entry is not
-# written, so a checkout re-introduces CRLF and every write re-smashes it.
+# The ladder lives in CWF::Versioning, shared with security-review-changeset's
+# doc_pathspec. A REJECTED value drops the row (that caller's consequence is the
+# reverse: task-doc markdown counts as production). An absent value, or a config
+# this cannot use, gets the default tree, with a warning unless the config is
+# simply absent. The config is read from $git_root, not the cwd's repository,
+# and without read_config's versioning requirement, which a fresh template lacks.
+#
+# The warning carries a fixed token only, never read_json's detail: JSON::PP
+# quotes raw config bytes there.
 sub derive_base_path {
-    my $bp = eval {
-        require CWF::Versioning;
-        CWF::Versioning::base_path_checked(
-            $PROG, 'the .gitattributes entry is not written');
-    };
-    return defined $bp && length $bp ? $bp : undef;
+    my ($git_root) = @_;
+    require CWF::Versioning;
+    my $cfg = {};
+    my $token;
+    my ($data, $why) = read_json(CWF::Versioning::config_path($git_root));
+    if (ref $data eq 'HASH') {
+        $cfg = $data;
+    } elsif (is_not_object($data, $why)) {
+        $token = 'not an object';
+    } elsif ($why ne 'absent') {
+        $token = $why;
+    }
+
+    my $st = CWF::Versioning::base_path_status($cfg);
+    return $st->{value} if $st->{state} eq 'valid';
+    if ($st->{state} eq 'rejected') {
+        CWF::Versioning::base_path_checked($PROG, 'the .gitattributes entry is not written', $cfg);
+        return undef;
+    }
+    $token //= $st->{why};
+    log_warn("gitattributes-entries: cannot use cwf-project.json ($token); "
+           . "writing the $DEFAULT_BASE_PATH entry") if defined $token;
+    return $DEFAULT_BASE_PATH;
 }
 
 # Substitute a row's tokens into its manifest entry's `lines`, BEFORE the
@@ -465,13 +510,13 @@ sub derive_base_path {
 # "Assert no entry" and "interpolate the derived value" are both satisfied by
 # code that emits that line. Only refusing to enumerate the row excludes it.
 sub substitute_entry_lines {
-    my ($row, $entry) = @_;
+    my ($opts, $row, $entry) = @_;
     return 1 unless ref $row->{substitute} eq 'HASH';
     return 1 unless ref $entry->{lines} eq 'ARRAY';
 
     my %value;
     for my $token (sort keys %{ $row->{substitute} }) {
-        my $v = $row->{substitute}{$token}->();
+        my $v = $row->{substitute}{$token}->($opts->{git_root});
         unless (defined $v && length $v) {
             log_warn("$row->{id}: $token could not be derived; entry not written");
             return 0;
@@ -551,80 +596,20 @@ sub apply_line_additive {
     return $EXIT_OK;
 }
 
-# --- Strategy: replace (single-file) ----------------------------------------
-
-sub apply_replace {
-    my ($opts, $entry, $manifests) = @_;
-    my $id   = $entry->{id} // '(no-id)';
-    my $src  = "$opts->{source_root}/$entry->{source}";
-    my $dest = "$opts->{git_root}/$entry->{dest}";
-
-    unless (-f $src) {
-        log_warn("$id: source missing at $entry->{source}; skipping");
-        return $EXIT_OK;
-    }
-
-    my $expected_src_sha = $entry->{sha256};
-    if (defined $expected_src_sha && length $expected_src_sha) {
-        my $actual_sha = compute_file_sha256($src);
-        if ($actual_sha ne $expected_src_sha) {
-            log_error("$id: source SHA mismatch (manifest says $expected_src_sha, file is $actual_sha)");
-            return $EXIT_PATH;
-        }
-    }
-
-    my $on_disk_sha = -f $dest ? compute_file_sha256($dest) : '';
-    my $new_sha     = compute_file_sha256($src);
-
-    if ($on_disk_sha eq $new_sha) {
-        log_info("$id: already up to date");
-        return $EXIT_OK;
-    }
-
-    # FR9 bootstrap branch: if no installed manifest, treat on-disk as baseline.
-    # If on-disk differs from new, prompt (we cannot tell user-modified from
-    # "this is what we shipped last time").
-    my $installed_entry = find_entry($manifests->{installed}, $id);
-    my $baseline_sha;
-    if ($installed_entry && defined $installed_entry->{sha256}) {
-        $baseline_sha = $installed_entry->{sha256};
-    } else {
-        # Bootstrap: treat on-disk as baseline.
-        $baseline_sha = $on_disk_sha;
-    }
-
-    # FR3 case: on-disk == baseline → install silently.
-    if ($on_disk_sha eq $baseline_sha) {
-        return _install_file($opts, $id, $src, $dest, $entry->{dest}, $on_disk_sha, $new_sha);
-    }
-
-    # FR3 case: on-disk != baseline AND on-disk != new → conflict.
-    if ($opts->{bootstrap_init}) {
-        # Bootstrap policy: install-and-log overwrites.
-        log_info("bootstrap-init overwrote pre-existing $id");
-        return _install_file($opts, $id, $src, $dest, $entry->{dest}, $on_disk_sha, $new_sha);
-    }
-
-    my $choice = prompt_resolve($id, $entry->{dest}, $dest, $src);
-    if ($choice eq 'abort')  { return $EXIT_ABORT }
-    if ($choice eq 'keep')   { log_info("$id: kept on-disk (no change)"); return $EXIT_OK }
-    if ($choice eq 'new')    { return _install_file($opts, $id, $src, $dest, $entry->{dest}, $on_disk_sha, $new_sha) }
-    log_error("$id: unexpected prompt result '$choice'");
-    return $EXIT_INTERNAL;
-}
-
+# Writes the caller's bytes, never a re-read of the source: the bytes written are
+# the bytes that were hashed, with no window between check and write.
 sub _install_file {
-    my ($opts, $id, $src, $dest, $dest_rel, $old_sha, $new_sha) = @_;
+    my ($opts, $id, $dest, $dest_rel, %a) = @_;
+    croak("_install_file: bytes required") unless exists $a{bytes};
     if ($opts->{dry_run}) {
         log_info("$id: would install $dest_rel");
         return $EXIT_OK;
     }
-    my $blob = bytes_or_die($src);
     # A NUMERIC mode, not 'preserve': this is a laydown. The file's mode is
     # CwF's to state, and it is stated once here rather than inherited from
     # whatever happened to be on disk. 0600 is the owner-only baseline the rest
     # of the manifest now follows.
-    eval { write_bytes($dest, $blob, mode => 0600); 1 } or do {
+    eval { write_bytes($dest, $a{bytes}, mode => 0600); 1 } or do {
         log_error("$id: cannot write $dest: $@");
         return $EXIT_PATH;
     };
@@ -644,65 +629,168 @@ sub apply_tree_replace {
         log_error("$id: tree entry has no 'files' map");
         return $EXIT_INTERNAL;
     }
+    return $EXIT_PATH if _rules_dirs_refused($opts, $id);
     unless (-d $src_dir) {
+        if ($opts->{bootstrap_init}) {
+            log_error("$id: refused $entry->{source}: missing");
+            return $EXIT_PATH;
+        }
         log_warn("$id: source directory missing at $entry->{source}; skipping");
         return $EXIT_OK;
     }
-    make_path($dest_dir) unless -d $dest_dir || $opts->{dry_run};
 
     my $installed_entry = find_entry($manifests->{installed}, $id);
     my $installed_files = ($installed_entry && ref $installed_entry->{files} eq 'HASH')
         ? $installed_entry->{files} : undef;
 
-    my $rc = $EXIT_OK;
+    # Pass 1: check every listed file, write nothing. Each file is read once,
+    # without following a link; the bytes kept are the ones hashed.
+    my (@items, $refused);
+    my $refuse = sub {
+        my ($rel, $path, $cause) = @_;
+        log_error("$id/" . CWF::Common::printable($rel) . ': refused '
+                . CWF::Common::printable($path) . ": $cause");
+        $refused = 1;
+        return;
+    };
     for my $rel (sort keys %$files) {
-        my $expected_src_sha = $files->{$rel};
+        my $src_rel  = "$entry->{source}$rel";
+        my $dest_rel = "$entry->{dest}$rel";
+        # The guard covers only the three top-level directories, and read_bytes
+        # refuses a link only in the last component, so a nested name could
+        # reach through a linked subdirectory.
+        if ($rel eq '' || $rel eq '.' || $rel =~ m{/}) {
+            $refuse->($rel, $src_rel, 'not a plain file name');
+            next;
+        }
+        unless (($files->{$rel} // '') =~ /\A[0-9a-f]{64}\z/) {
+            # Never echoed: a digest that is not one is manifest text.
+            $refuse->($rel, $src_rel, 'the manifest digest is not a sha256');
+            next;
+        }
         my $src  = "$src_dir/$rel";
         my $dest = "$dest_dir/$rel";
-        unless (-f $src) {
-            log_warn("$id/$rel: source file missing at $src; skipping");
+
+        my ($bytes, $on_disk, $checked);
+        if ($opts->{bootstrap_init}) {
+            my ($d, $dwhy, $dok) = _read_dest($dest);
+            unless ($dok) { $refuse->($rel, $dest_rel, $dwhy); next }
+            my ($s, $swhy, undef, $sdetail) = read_bytes($src);
+            if (defined $s) {
+                ($bytes, $checked) = ($s, $src_rel);
+            } elsif ($swhy eq 'symlink' || $swhy eq 'absent') {
+                # The installed layout: .claude/rules/<rel> links into
+                # .cwf-rules/, so the bytes to check are the destination's own.
+                unless (defined $d) {
+                    $refuse->($rel, $dest_rel, $dwhy eq 'symlink' ? 'is a symlink' : 'missing');
+                    next;
+                }
+                ($bytes, $checked) = ($d, $dest_rel);
+            } else {
+                $refuse->($rel, $src_rel, _read_cause($swhy, $sdetail));
+                next;
+            }
+            $on_disk = $d;
+        } else {
+            my ($s, $swhy, undef, $sdetail) = read_bytes($src);
+            unless (defined $s) {
+                if ($swhy eq 'absent') {
+                    log_warn("$id/$rel: source file missing at $src_rel; skipping");
+                    next;
+                }
+                $refuse->($rel, $src_rel, _read_cause($swhy, $sdetail));
+                next;
+            }
+            my ($d, $dwhy, $dok) = _read_dest($dest);
+            unless ($dok) { $refuse->($rel, $dest_rel, $dwhy); next }
+            ($bytes, $checked, $on_disk) = ($s, $src_rel, $d);
+        }
+
+        my $sha  = _sha($bytes);
+        my $want = $files->{$rel} // '';
+        if ($sha ne $want) {
+            $refuse->($rel, $checked,
+                "content does not match the manifest (manifest=$want, file=$sha)");
             next;
         }
-        my $actual_src_sha = compute_file_sha256($src);
-        if ($actual_src_sha ne ($expected_src_sha // '')) {
-            log_error("$id/$rel: source SHA mismatch (manifest=$expected_src_sha, file=$actual_src_sha)");
-            return $EXIT_PATH;
-        }
+        push @items, { rel => $rel, bytes => $bytes, on_disk => $on_disk,
+                       dest => $dest, dest_rel => $dest_rel };
+    }
+    return $EXIT_PATH if $refused;
 
-        my $on_disk_sha = -f $dest ? compute_file_sha256($dest) : '';
-        my $new_sha     = $actual_src_sha;
-        next if $on_disk_sha eq $new_sha;
-
-        my $baseline_sha;
-        if ($installed_files && defined $installed_files->{$rel}) {
-            $baseline_sha = $installed_files->{$rel};
-        } else {
-            $baseline_sha = $on_disk_sha;
+    # Pass 2: today's on-disk / baseline / bootstrap-overwrite / prompt logic.
+    my $made_dir;
+    for my $it (@items) {
+        # on_disk is undef for an absent (or linked) destination, never '': an
+        # empty rule file must still be installed, and hashed as sha256('').
+        next if defined $it->{on_disk} && $it->{on_disk} eq $it->{bytes};
+        my $rel = $it->{rel};
+        unless ($made_dir || $opts->{dry_run}) {
+            make_path($dest_dir) unless -d $dest_dir;
+            $made_dir = 1;
         }
+        my $on_disk_sha = defined $it->{on_disk} ? _sha($it->{on_disk}) : '';
+        my $baseline_sha = ($installed_files && defined $installed_files->{$rel})
+            ? $installed_files->{$rel} : $on_disk_sha;
+        my $install = sub {
+            _install_file($opts, "$id/$rel", $it->{dest}, $it->{dest_rel}, bytes => $it->{bytes});
+        };
 
         if ($on_disk_sha eq $baseline_sha) {
-            my $fc = _install_file($opts, "$id/$rel", $src, $dest, "$entry->{dest}$rel", $on_disk_sha, $new_sha);
+            my $fc = $install->();
             return $fc if $fc != $EXIT_OK;
             next;
         }
-
         if ($opts->{bootstrap_init}) {
             log_info("bootstrap-init overwrote pre-existing $id/$rel");
-            my $fc = _install_file($opts, "$id/$rel", $src, $dest, "$entry->{dest}$rel", $on_disk_sha, $new_sha);
+            my $fc = $install->();
             return $fc if $fc != $EXIT_OK;
             next;
         }
-
-        my $choice = prompt_resolve("$id/$rel", "$entry->{dest}$rel", $dest, $src);
+        my $choice = prompt_resolve("$id/$rel", $it->{dest_rel},
+                                    _temp_diff_files($it->{on_disk} // '', $it->{bytes}));
         if    ($choice eq 'abort') { return $EXIT_ABORT }
         elsif ($choice eq 'keep')  { log_info("$id/$rel: kept on-disk"); next }
         elsif ($choice eq 'new')   {
-            my $fc = _install_file($opts, "$id/$rel", $src, $dest, "$entry->{dest}$rel", $on_disk_sha, $new_sha);
+            my $fc = $install->();
             return $fc if $fc != $EXIT_OK;
         }
     }
     log_info("$id: tree applied");
-    return $rc;
+    return $EXIT_OK;
+}
+
+# _read_dest($dest) -> ($bytes|undef, $why, $ok): the destination's bytes, or
+# undef for one that is absent or a symlink (write_bytes renames over a link,
+# never writes through it). $ok is false for anything pass 2 could not replace;
+# $why is then the refusal cause.
+sub _read_dest {
+    my ($dest) = @_;
+    my ($d, $why, undef, $detail) = read_bytes($dest);
+    return ($d, undef, 1) if defined $d;
+    return (undef, $why, 1) if $why eq 'absent' || $why eq 'symlink';
+    return (undef, 'destination is not a regular file', 0) if $why eq 'not-regular';
+    return (undef, _read_cause($why, $detail), 0);
+}
+
+# A CWF::IO read reason as a refusal cause (D4).
+sub _read_cause {
+    my ($why, $detail) = @_;
+    return 'missing'            if $why eq 'absent';
+    return 'is a symlink'       if $why eq 'symlink';
+    return 'not a regular file' if $why eq 'not-regular';
+    return 'not readable (' . diag_path($detail // $why) . ')';
+}
+
+# The directory guard (D3): a symlinked or unwritable .claude, .claude/rules or
+# .cwf-rules would be written through or fail mid-run. True when refused.
+# The helper is documented for .claude/ writers; .cwf-rules is passed for its
+# symlink, kind and writability checks, which hold for any directory.
+sub _rules_dirs_refused {
+    my ($opts, $id) = @_;
+    my @bad = claude_targets_unwritable($opts->{git_root}, qw(.claude .claude/rules .cwf-rules));
+    log_error("$id: refused $_->[0]: $_->[1]") for @bad;
+    return scalar @bad;
 }
 
 # --- Strategy: embedded-block (CLAUDE.md preamble) --------------------------
@@ -940,6 +1028,7 @@ sub apply_regenerate_symlinks {
     my $rules_dir   = "$opts->{git_root}/.cwf-rules";
     my $target_dir  = "$opts->{git_root}/.claude/rules";
 
+    return $EXIT_PATH if _rules_dirs_refused($opts, $id);
     make_path($target_dir) unless -d $target_dir || $opts->{dry_run};
 
     # Step (a): remove broken cwf-*.md symlinks (orphans from removed-upstream rules).
@@ -1476,11 +1565,18 @@ sub main {
 
     my %manifests = (source => $src_manifest, installed => $inst_manifest);
     my $worst = $EXIT_OK;
+    my %rc_of;
     for my $row (@INVENTORY) {
         my $sub = $STRATEGY{$row->{strategy}} or do {
             log_error("unknown strategy '$row->{strategy}' for $row->{id}");
             return $EXIT_INTERNAL;
         };
+        # Only a recorded failure skips: a required row that never ran (absent
+        # from the source manifest) leaves the dependent row to run as before.
+        if (defined $row->{requires} && ($rc_of{ $row->{requires} } // $EXIT_OK) != $EXIT_OK) {
+            log_warn("$row->{id}: skipped: $row->{requires} was refused");
+            next;
+        }
         my $entry;
         if (($row->{baseline_source} // '') eq 'install-manifest') {
             $entry = find_entry($src_manifest, $row->{id});
@@ -1490,11 +1586,12 @@ sub main {
             }
             # Shallow copy: the substitution must not mutate the loaded manifest.
             $entry = { %$entry };
-            next unless substitute_entry_lines($row, $entry);
+            next unless substitute_entry_lines($opts, $row, $entry);
         } else {
             $entry = { id => $row->{id} };
         }
         my $rc = $sub->($opts, $entry, \%manifests);
+        $rc_of{ $row->{id} } = $rc;
         if ($rc == $EXIT_ABORT) { return $EXIT_ABORT }
         $worst = $rc if $rc > $worst;
     }

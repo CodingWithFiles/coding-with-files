@@ -419,7 +419,7 @@
     },
     "CWF::Versioning" : {
       "path" : ".cwf/lib/CWF/Versioning.pm",
-      "sha256" : "ee6b7e04d38d0e0e113a9ee779adfcab0369ea04ea1d7ec137cbbca0664db07c"
+      "sha256" : "142fcd5b5fdeb6f367814031bbd85c41cae5ec1be9d5e258e5c9516bb25a3cae"
     },
     "CWF::WarningBaseline" : {
       "path" : ".cwf/lib/CWF/WarningBaseline.pm",
@@ -507,7 +507,7 @@
     "cwf-apply-artefacts" : {
       "path" : ".cwf/scripts/command-helpers/cwf-apply-artefacts",
       "permissions" : "0500",
-      "sha256" : "3f6fe020f07fd2bf73883bfdd5183d92d18c14ca09e9c768a08a8174e492f5ed"
+      "sha256" : "78b416db0a95c1198e65ac84ef55360846142c6c13f922b46f723979cfb686ee"
     },
     "cwf-git-hook-dispatch" : {
       "path" : ".cwf/scripts/command-helpers/cwf-git-hook-dispatch",
