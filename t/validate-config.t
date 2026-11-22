@@ -21,6 +21,7 @@ BEGIN { use_ok('CWF::Validate::Config', qw(validate validate_config_hash obsolet
 sub base_cfg {
     return {
         'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore', 'discovery'],
+        versioning => { major_minor => 'v0.1' },
     };
 }
 
@@ -125,7 +126,7 @@ subtest 'validate() - valid config file returns no violations' => sub {
 
     my $tmp = tempdir(CLEANUP => 1);
     CWFTest::Fixtures::write_file("$tmp/implementation-guide/cwf-project.json",
-        '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}');
+        '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"],"versioning":{"major_minor":"v0.1"}}');
 
     my @v = validate($tmp);
     is(scalar @v, 0, 'valid config → no violations');
@@ -157,10 +158,45 @@ subtest 'validate_config_hash() - missing canonical type is a violation' => sub 
 # Schema extension: versioning and phase_config (TC-X1..X8)
 #==============================================================================
 
-subtest 'TC-X1 both new blocks absent → no violations (back-compat)' => sub {
-    plan tests => 1;
+subtest 'TC-X1 phase_config absent → no violations; versioning absent → one (Task 311)' => sub {
+    plan tests => 3;
     my @v = validate_config_hash(base_cfg(), '/fake/cwf-project.json');
-    is(scalar @v, 0, 'absent versioning + phase_config still valid');
+    is(scalar @v, 0, 'absent phase_config still valid');
+    my $cfg = base_cfg();
+    delete $cfg->{versioning};
+    @v = validate_config_hash($cfg, '/fake/cwf-project.json');
+    is_deeply([map { $_->{field} } @v], ['versioning.major_minor'], 'absent versioning: one violation');
+    is($v[0]{actual}, '(missing)', 'shown as (missing), the validate word for an absent field');
+};
+
+subtest 'TC-1 (AC1) every major_minor problem is one violation, shown escaped' => sub {
+    my @cases = ([{}, 'versioning.major_minor'], ['str', 'versioning'],
+                 [{ major_minor => '1.0' }, 'versioning.major_minor'],
+                 [{ major_minor => "v1.0\n" }, 'versioning.major_minor'],
+                 [{ major_minor => "v1.\x{1b}0" }, 'versioning.major_minor'],
+                 [{ major_minor => "v\x{661}.\x{660}" }, 'versioning.major_minor']);
+    for my $c (@cases) {
+        my $cfg = { %{ base_cfg() }, versioning => $c->[0] };
+        my @v = validate_config_hash($cfg, '/fake/cwf-project.json');
+        is_deeply([map { $_->{field} } @v], [$c->[1]], "one violation on $c->[1]");
+        unlike(join(' ', map { $_->{actual} } @v), qr/[^\x20-\x7e]/, 'shown value is ASCII only');
+    }
+    my $cfg = { %{ base_cfg() }, versioning => { major_minor => "v1.\x{1b}0" } };
+    like((validate_config_hash($cfg, 'f'))[0]{actual}, qr/\Q\x{1b}\E/, 'escape byte shown escaped');
+};
+
+subtest 'TC-4a (AC4a) validate and cwf-version-next agree' => sub {
+    my $next = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-version-next";
+    for my $mm ('v1.0', "v1.0\n", "v\x{661}.\x{660}", "v1.\x{1b}0", '', 1.0) {
+        my $dir = tempdir(CLEANUP => 1);
+        CWFTest::Fixtures::run_cmd({ chdir => $dir }, 'git', 'init', '-q');
+        my $cfg = { %{ base_cfg() }, versioning => { major_minor => $mm } };
+        CWFTest::Fixtures::write_file("$dir/implementation-guide/cwf-project.json",
+            JSON::PP->new->utf8(0)->encode($cfg));
+        my $valid = !(grep { $_->{field} =~ /^versioning/ } validate($dir));
+        my ($rc) = CWFTest::Fixtures::run_cmd({ chdir => $dir }, $next, '--task-num=5');
+        is(!!$valid, $rc == 0, 'agree on ' . CWF::Common::printable("$mm"));
+    }
 };
 
 subtest 'TC-X2 versioning.major_minor valid → no violations' => sub {

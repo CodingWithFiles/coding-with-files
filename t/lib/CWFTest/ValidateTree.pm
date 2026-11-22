@@ -23,7 +23,7 @@ our @EXPORT_OK = qw(TREES build_tree observe);
 # OFF" note, which would perturb the pre-289.4 literals these trees are held to.
 require CWF::TaskState;
 my $CONFIG = qq({"supported-task-types":["feature","bugfix","hotfix","chore","discovery"],)
-           . qq("workflow":{"closure":{"preserve-cutover-task":)
+           . qq("versioning":{"major_minor":"v0.1"},"workflow":{"closure":{"preserve-cutover-task":)
            . CWF::TaskState::REVIEW_PRESERVE_CUTOVER() . qq(}}}\n);
 
 # name => sub ($base): what to add to `valid`. No tree carries a Consistency

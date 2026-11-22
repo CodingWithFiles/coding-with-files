@@ -5,10 +5,17 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use CWF::Common qw(capture_git find_git_root git_failed printable);
-use CWF::IO qw(display is_content_fault is_not_object read_json write_json);
+use Carp ();
+use CWF::IO qw(is_content_fault is_not_object read_json write_json);
 
 our @EXPORT_OK = qw(
     read_config
+    project_config
+    project_config_at
+    config_problem_phrase
+    config_shown
+    major_minor_line
+    major_minor_problem
     phase_setting
     phase_config
     phase_config_keys
@@ -41,26 +48,109 @@ sub config_path {
 
 # --- Public API -------------------------------------------------------------
 
-# Read and validate cwf-project.json.
-# Dies if the file is missing, unreadable, malformed JSON, or missing/malformed
-# versioning.major_minor (the only field this module strictly requires).
-# Returns: hashref of decoded config.
+my $CONFIG_SHOWN = 'implementation-guide/cwf-project.json';
+
+# The config file as messages name it: repo-relative, so no absolute path leaks.
+sub config_shown { return $CONFIG_SHOWN }
+
+# project_config_at($path) -> ($cfg, $why): the one ladder over read_json.
+#   ({}, 'absent')   nothing at the path;
+#   ($cfg, undef)    a JSON object;
+#   (undef, $token)  unusable: symlink, not-regular, unreadable, invalid-utf8,
+#                    invalid-json, or not-object (an array or a bare scalar).
+# Never dies and prints nothing. List context only: in scalar context a healthy
+# config would read as undef, the silent fallback this reader exists to end.
+sub project_config_at {
+    my ($path) = @_;
+    Carp::croak('project_config_at: list context required') unless wantarray;
+    my ($data, $why) = read_json($path);
+    return ($data, undef) if ref $data eq 'HASH';
+    return ({}, 'absent') if !defined $data && $why eq 'absent';
+    return (undef, 'not-object') if is_not_object($data, $why);
+    return (undef, $why);
+}
+
+# The phrase for an unusable-config token. Fixed text, never config bytes.
+# 'no-repo' is deliberately absent: it is not a fault of the file.
+my %CONFIG_PHRASE = (
+    'invalid-json' => 'is not valid JSON',
+    'invalid-utf8' => 'is not valid UTF-8',
+    'not-object'   => 'is not a JSON object',
+    'unreadable'   => 'cannot be read',
+    'symlink'      => 'is a symlink',
+    'not-regular'  => 'is not a regular file',
+);
+
+sub config_problem_phrase {
+    my ($token) = @_;
+    return $CONFIG_PHRASE{$token // ''} // 'cannot be used';
+}
+
+# The emit-once latch: process scope, set only by a call made with `prog`.
+my $config_warned;
+sub _reset_config_warning { $config_warned = 0 }
+
+# project_config(root => $r, prog => $p) -> project_config_at's pair, plus
+# ({}, 'no-repo') outside a git repository. No cache: each call reads the file.
+# With `prog`, the first unusable read in the process warns once; every FR2
+# setting falls back together, so one line covers whichever reader saw it first.
+sub project_config {
+    my (%o) = @_;
+    Carp::croak('project_config: list context required') unless wantarray;
+    my $path = eval { config_path($o{root}) };
+    return ({}, 'no-repo') unless defined $path;
+    my ($cfg, $why) = project_config_at($path);
+    if (!$cfg && defined $o{prog} && !$config_warned) {
+        $config_warned = 1;
+        warn "$o{prog}: warning: $CONFIG_SHOWN " . config_problem_phrase($why)
+           . "; review exclusions, the review line cap and directory-structure.base-path"
+           . " use their defaults\n";
+    }
+    return ($cfg, $why);
+}
+
+# major_minor_problem($cfg) -> undef when versioning.major_minor is valid, else
+# versioning-absent | versioning-not-object | major-minor-absent |
+# major-minor-malformed. The one rule: validate and read_config both use it.
+# \A..\z and [0-9], not ^..$ and \d: no trailing newline, no non-ASCII digits.
+sub major_minor_problem {
+    my ($cfg) = @_;
+    my $v = ref $cfg eq 'HASH' ? $cfg->{versioning} : undef;
+    return 'versioning-absent' unless defined $v;
+    return 'versioning-not-object' unless ref $v eq 'HASH';
+    my $mm = $v->{major_minor};
+    return 'major-minor-absent' unless defined $mm;
+    return 'major-minor-malformed' if ref $mm || $mm !~ /\Av[0-9]+\.[0-9]+\z/;
+    return;
+}
+
+# One fixed line per token, naming the case and its fix; ends in "\n" so die
+# appends no "at ... line N". Shared by read_config and cwf-version-seed.
+sub major_minor_line {
+    my ($token, $cfg) = @_;
+    my $fix = 'set it to a value like "v1.0"';
+    my %line = (
+        'versioning-absent'     => "versioning.major_minor missing (no versioning block); $fix",
+        'versioning-not-object' => 'versioning is not an object; set versioning.major_minor to a value like "v1.0"',
+        'major-minor-absent'    => "versioning.major_minor missing; $fix",
+    );
+    my $text = $line{$token} // do {
+        my $mm = $cfg->{versioning}{major_minor};
+        my $shown = ref $mm ? '(not a string)' : printable($mm);
+        "versioning.major_minor malformed: '$shown' is not vMAJOR.MINOR; $fix";
+    };
+    return "$CONFIG_SHOWN: $text\n";
+}
+
+# The versioning helpers' reader: project_config plus the major_minor demand.
+# Dies with one fixed line per case, never a config byte or a Perl error.
 sub read_config {
-    my $path = config_path();
-
-    -f $path
-        or die "cwf-project.json not found at $path\n";
-
-    my ($cfg, $why, undef, $detail) = read_json($path);
-    die 'Invalid JSON in ' . display($path) . ": $detail\n" if !defined $cfg && is_content_fault($why);
-    die 'Cannot read ' . display($path) . ": $why ($detail)\n" unless defined $cfg;
-
-    my $mm = $cfg->{versioning}{major_minor};
-    die "versioning.major_minor missing in $path — add e.g. \"v1.0\"\n"
-        unless defined $mm;
-    die "versioning.major_minor malformed in $path: \"$mm\" (expected /^v\\d+\\.\\d+\$/)\n"
-        unless $mm =~ /^v\d+\.\d+$/;
-
+    my ($cfg, $why) = project_config();
+    $why //= '';
+    die "not inside a git repository\n"     if $why eq 'no-repo';
+    die "$CONFIG_SHOWN not found\n"         if $why eq 'absent';
+    die "$CONFIG_SHOWN " . config_problem_phrase($why) . "\n" unless $cfg;
+    if (my $p = major_minor_problem($cfg)) { die major_minor_line($p, $cfg) }
     return $cfg;
 }
 
@@ -228,7 +318,7 @@ sub base_path_checked {
     my ($prefix, $consequence, $cfg) = @_;
     $prefix //= 'CWF';
 
-    $cfg //= eval { read_config() };
+    ($cfg) = project_config(prog => $prefix) unless $cfg;
     my $st = base_path_status($cfg);
     return $st->{value} if $st->{state} eq 'valid';
     if ($st->{state} eq 'rejected') {
@@ -295,11 +385,9 @@ sub base_path_status {
         # field and the class and never echoes the line, "because this sink is
         # read by an agent". The value is kept rather than dropped because it is
         # what makes the diagnostic actionable — capped and stripped, not raw.
-        my $shown = $bp;
-        $shown =~ s/[\x00-\x1f\x7f]+/ /g;
-        $shown =~ s/\A\s+|\s+\z//g;
-        $shown = substr($shown, 0, 60) . '…' if length($shown) > 60;
-        $shown = '(empty after stripping control characters)' unless length $shown;
+        # Cap first, then escape, so no \x{...} escape is cut in half and the
+        # line is ASCII only (C1 controls and bidi overrides included).
+        my $shown = length($bp) > 60 ? printable(substr($bp, 0, 60)) . '...' : printable($bp);
 
         return { state => 'rejected', why => $bad, shown => $shown };
     }

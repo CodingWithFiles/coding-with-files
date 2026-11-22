@@ -363,7 +363,7 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
             while $src =~ /(?:atomic_write_(?:text|json)|write_(?:bytes|text|json))\s*\([^;]*?mode\s*=>\s*\$/gs;
     }
 
-    is(scalar @sites, 9, "exactly 9 'preserve' call sites")
+    is(scalar @sites, 10, "exactly 10 'preserve' call sites")
         or diag("sites: @sites");
     like("@sites", qr{CWF/PhaseSetHistory\.pm},    'the phase-set approvals writer (Task 286)');
     like("@sites", qr{CWF/PhaseBaseline\.pm},      'the phase baseline writer (Task 287)');
@@ -373,6 +373,7 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
     like("@sites", qr{CWF/TaskState\.pm},          'the workflow-file writer');
     like("@sites", qr{CWF/Versioning\.pm},         'the version bump (Task 303.1: was the umask)');
     like("@sites", qr{cwf-manage},                 'the .cwf/version rewrite (Task 303.1: was an in-place truncate)');
+    like("@sites", qr{cwf-version-seed},           'the project config seed (Task 311)');
     is(scalar @indirect, 0, 'no caller passes mode through a variable')
         or diag("indirect: @indirect");
 

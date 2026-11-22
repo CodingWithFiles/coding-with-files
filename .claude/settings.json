@@ -121,6 +121,7 @@
       "Bash(.cwf/scripts/command-helpers/cwf-set-status:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-version-bump:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-version-next:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-version-seed:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-version-tag:*)",
       "Bash(.cwf/scripts/hooks/pretooluse-bash-tool-check)",
       "Bash(.cwf/scripts/command-helpers/security-review-changeset:*)",

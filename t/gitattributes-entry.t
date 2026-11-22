@@ -227,7 +227,7 @@ subtest 'TC-G5: a rejected value with a newline writes no entry, one clean line'
     unlike($ga, qr{text=auto eol=lf}, 'no entry written');
     my @warn = grep { /directory-structure\.base-path/ } split /\n/, $out;
     is(scalar @warn, 1, 'exactly one warning line');
-    like($warn[0] // '', qr/'a b' contains disallowed characters/, 'value shown sanitised on one line');
+    like($warn[0] // '', qr/'a\\x\{a\}b' contains disallowed characters/, 'value shown sanitised on one line');
     unlike($out, qr/^b'/m, 'no line starts with the value after its newline');
 };
 

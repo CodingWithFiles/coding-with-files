@@ -2,6 +2,27 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 311: missing versioning majorminor is silent
+
+### Status: Complete (2026-11-22)
+### Impact: A missing versioning.major_minor no longer silently disables review exclusions, the review line cap or directory-structure.base-path: validate reports it, callers read only the keys they need, and fresh installs seed it.
+
+### Changes
+- CWF::Versioning gains project_config/project_config_at; read_config stays demanding for versioning paths.
+- cwf-manage validate reports a missing or malformed versioning.major_minor.
+- security-review-changeset, CWF::ReportPreserve and cwf-apply-artefacts no longer swallow a read_config failure; the review-capture hook warns with a strictly escaped message.
+- New cwf-version-seed; cwf-init seeds the key. Audit of every config reader recorded in f-.
+- 2.1 active hours against a 5.5 h estimate.
+
+### Retired Backlog Items
+#### A missing versioning.major_minor is silent: read_config dies and its callers swallow the error
+
+<!-- UID: Zm6tubxPQ4VMDB-fUiJXnQ -->
+
+`CWF::Versioning::read_config` dies when `versioning.major_minor` is absent (`.cwf/lib/CWF/Versioning.pm:57-60`), and at least `base_path_checked` wraps it in `eval` and returns quietly (`Versioning.pm:230`). An install upgraded from an old config had no such key. The owner reported that the declared review exclusions and `directory-structure.base-path` were silently ignored until it was set, and `validate` did not mention the missing key.
+
+Fix: `validate` reports a missing or malformed `versioning.major_minor`, and callers that swallow the error either name it or stop relying on `read_config` for keys it does not own. Audit every `eval { read_config() }` caller.
+
 ## Task 310: cwf init fails on symlinked rules and base path
 
 ### Status: Complete (2026-11-20)

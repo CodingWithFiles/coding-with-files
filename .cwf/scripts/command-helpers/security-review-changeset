@@ -914,7 +914,7 @@ my $out = "$scratch/security-review-changeset-$opt{phase_stem}.out";
 #
 # FR1 (Task 223): task-doc markdown under directory-structure.base-path is
 # ALSO discounted always-on (unioned with the configurable excludes above).
-# Derive the pathspec ONCE — one read_config, one guard pass, one diagnostic at
+# Derive the pathspec ONCE — one config read, one guard pass, one diagnostic at
 # most. undef => no discount (docs count).
 #
 # COUNTED BEFORE THE BLOCK IS RENDERED, and that ordering is the whole of Task
@@ -1978,7 +1978,7 @@ sub earlier_wf_files {
 # warning when the new key is absent, as `test-paths` was before it.
 #
 # THE COMMITTED-CONFIG INVARIANT (pinned, not observed): this reads through
-# CWF::Versioning::read_config only, which resolves ONLY
+# CWF::Versioning::project_config only, which resolves ONLY
 # implementation-guide/cwf-project.json and merges no local overlay. The whole
 # first bound on this feature's evasion risk is that the config is committed and
 # therefore reviewable. No local-overlay source may be added for the `.review`
@@ -1997,10 +1997,8 @@ sub earlier_wf_files {
 sub declared_rules {
     my ($which, $class) = @_;
 
-    my $cfg = eval {
-        require CWF::Versioning;
-        CWF::Versioning::read_config();
-    };
+    require CWF::Versioning;
+    my ($cfg) = CWF::Versioning::project_config(prog => $PROG);
 
     # The built-ins carry their OWN disclosure class. Recording them as
     # `declared-review` sent a project that declared nothing looking through a
@@ -2685,10 +2683,8 @@ sub doc_pathspec {
 # The warning names the key only — no path or config contents echoed.
 # ---------------------------------------------------------------------------
 sub config_max_lines {
-    my $cfg = eval {
-        require CWF::Versioning;
-        CWF::Versioning::read_config();
-    };
+    require CWF::Versioning;
+    my ($cfg) = CWF::Versioning::project_config(prog => $PROG);
     return undef unless $cfg && ref $cfg eq 'HASH';
     my $sec = $cfg->{security};
     return undef unless ref $sec eq 'HASH';

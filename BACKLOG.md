@@ -11530,16 +11530,6 @@ In one v2.0.308 upgrade, `migrate-v2.1-to-v2.2 --write` resealed a task's four `
 
 This is an integrity signal lost by a migration, so it should be surfaced, not smoothed. Decide whether the migration should carry the body hashes forward, or record that the round's report hashes were dropped so that `validate` can say so.
 
-## Task: A missing versioning.major_minor is silent: read_config dies and its callers swallow the error
-
-### UID: Zm6tubxPQ4VMDB-fUiJXnQ
-### Task-Type: bugfix
-### Priority: High
-
-`CWF::Versioning::read_config` dies when `versioning.major_minor` is absent (`.cwf/lib/CWF/Versioning.pm:57-60`), and at least `base_path_checked` wraps it in `eval` and returns quietly (`Versioning.pm:230`). An install upgraded from an old config had no such key. The owner reported that the declared review exclusions and `directory-structure.base-path` were silently ignored until it was set, and `validate` did not mention the missing key.
-
-Fix: `validate` reports a missing or malformed `versioning.major_minor`, and callers that swallow the error either name it or stop relying on `read_config` for keys it does not own. Audit every `eval { read_config() }` caller.
-
 ## Task: cwf-record-code-review-disposition --clear reportedly removes the phase's Run key line
 
 ### UID: M6lHEqt5mqsTPK1EV6Jpfg
@@ -11608,3 +11598,52 @@ The owner's re-review should settle that round's raised flag, so `control` shoul
 Fix: when `control` evaluates the raised-flag condition, it should treat a round with a recorded owner re-review (or waive) disposition as answered. Add a test: raised flag, then re-review, then `control` prints `continue`.
 
 Seen again in Task 310, f- implementation exec, this time after a waive. Round e7f8d4251dc2-1795090560 was past the round limit and an integrity-relevant file changed after it, so `control` printed `ask-user` / `owner-choice: waive or re-review`. The owner ran `cwf-record-code-review-disposition --waive`, and `validate` then reported OK. But `control --current-phase=f-implementation-exec` still printed `ask-user`, now with `Next phase: /cwf-testing-exec` as its second line, and `cwf-checkpoint-commit` accepted the phase. So the waive route is affected as well as re-review, and the round-limit condition as well as a raised flag.
+
+## Task: Converge the multi-path config readers (load_config, alignment-resolve) on project_config
+
+### UID: VKV7yC2NtIXebT0xAdjfKQ
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 311
+
+Task 311 gave CWF::Versioning one committed-config reader, `project_config`. Two readers
+still search several paths: `CWF::WorkflowFiles::load_config` (cwd-relative, repo-root and
+`.cwf/` copies, cached; used by CWF::TaskState, plan-round-resolve and alignment-resolve)
+and `alignment-resolve`'s `resolve_project_docs_root` (`-f` probe, `.cwf/` fallback,
+silent `docs` default). Moving them onto `project_config` changes which file those callers
+read, so it was left out of a bugfix. Decide whether the multi-path search is still
+wanted; if not, converge them and drop the fallbacks.
+
+## Task: versioning.last_released and CWF::Common::parse_semver accept a trailing newline and non-ASCII digits
+
+### UID: 1mFZm_cVsQODXNaRR3jB0Q
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 311
+
+Task 311 tightened `versioning.major_minor` to `\Av[0-9]+\.[0-9]+\z`. The validate check of
+`versioning.last_released` (`CWF::Validate::Config`) and `CWF::Common::parse_semver` still
+use `^...$` with `\d`, so `"v1.0.1\n"` and Arabic-Indic digits pass. Tighten both the same
+way, checking parse_semver's other callers first.
+
+## Task: CWF::IO: display() misses U+061C and zero-width format characters, and write_bytes's temp-file croak is raw
+
+### UID: ER1Bz0m5jWCCC0ZgkHLafw
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 311
+
+Two gaps in CWF::IO found by Task 311's f- review round 3. Neither is reachable through
+Task 311's code paths today; both affect every caller.
+
+- `display()` (`.cwf/lib/CWF/IO.pm:84`) escapes `\p{Cc}`, the line and paragraph separators
+  and some bidi controls, but not U+061C ARABIC LETTER MARK or the other `\p{Cf}` invisible
+  format characters (U+200B–200D, U+2060–2064, U+FEFF), although its header promises "bidi
+  controls". `CWF::Common::$INVISIBLE_OR_UNASSIGNED` already names this class. Widen
+  `$DISPLAY_ESCAPE` to `\p{Bidi_Control}`/`\p{Cf}`, check its ~20 callers' tests, and refresh
+  the IO.pm hash. Task 311's review-capture warn handler escapes all non-ASCII inline
+  meanwhile.
+- `write_bytes`'s `File::Temp->new` (`.cwf/lib/CWF/IO.pm:424`) croaks with the raw absolute
+  temp-template path and Carp's "at FILE line N." tail; every other failure in that routine
+  dies with `cannot ... for $shown: $e\n`. Wrap it the same way. `cwf-version-seed` then no
+  longer needs its own tail-strip and display() of `$@`.

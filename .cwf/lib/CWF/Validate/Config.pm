@@ -153,15 +153,16 @@ sub _scalar_repr {
     my ($v) = @_;
     return '(undef)'      unless defined $v;
     return ref($v)        if     ref($v);
-    return qq("$v");
+    # Escaped: the value is config text on its way to a terminal and an agent.
+    return '"' . CWF::Common::printable($v) . '"';
 }
 
 sub _validate_versioning_block {
     my ($config, $file) = @_;
-    return () unless exists $config->{versioning};
-
+    # The same rule read_config applies (Task 311), so the verdicts cannot drift.
+    my $problem = CWF::Versioning::major_minor_problem($config) // '';
     my $v = $config->{versioning};
-    if (ref $v ne 'HASH') {
+    if ($problem eq 'versioning-not-object') {
         return _violation(
             $file, 'versioning',
             ref($v) || 'scalar',
@@ -171,14 +172,16 @@ sub _validate_versioning_block {
     }
 
     my @viol;
-    if (exists $v->{major_minor} && (!defined $v->{major_minor} || ref $v->{major_minor} || $v->{major_minor} !~ /^v\d+\.\d+$/)) {
+    if ($problem) {
+        my $mm = ref $v eq 'HASH' ? $v->{major_minor} : undef;
         push @viol, _violation(
             $file, 'versioning.major_minor',
-            _scalar_repr($v->{major_minor}),
-            'string matching /^v\d+\.\d+$/ (e.g. "v1.0")',
+            defined $mm ? _scalar_repr($mm) : '(missing)',
+            'string matching /\Av[0-9]+\.[0-9]+\z/ (e.g. "v1.0")',
             'Set versioning.major_minor to a value like "v1.0" in ' . $file,
         );
     }
+    return @viol unless ref $v eq 'HASH';
     if (exists $v->{last_released} && (!defined $v->{last_released} || ref $v->{last_released} || $v->{last_released} !~ /^v\d+\.\d+\.\d+$/)) {
         push @viol, _violation(
             $file, 'versioning.last_released',

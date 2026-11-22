@@ -2521,6 +2521,71 @@ subtest 'TC16/TC17: a review exclusion leaves the body AND the count' => sub {
          'the exclusion is disclosed with its rule and its breadth');
 };
 
+# Task 311 (AC2/AC3/AC3a/AC7): the review settings no longer depend on
+# versioning.major_minor, and an unusable config says so once.
+sub t311_repo {
+    my ($config_bytes) = @_;
+    my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
+    make_path("$repo/.cwf/scripts", "$repo/vendor");
+    write_script("$repo/.cwf/scripts/small", 60);
+    write_script("$repo/vendor/huge", 200);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'prod + vendor');
+    CWFTest::Fixtures::write_file_bytes("$repo/implementation-guide/cwf-project.json", $config_bytes)
+        if defined $config_bytes;
+    return $repo;
+}
+
+subtest 'TC-2 (AC2): settings take effect whatever versioning holds' => sub {
+    for my $v ([absent => undef], [malformed => { major_minor => 'x' }], [string => 'str']) {
+        my %cfg = (security => { review => { 'max-lines' => 50,
+                                             'exclude-paths' => { review => ['vendor/**'] } } });
+        $cfg{versioning} = $v->[1] if defined $v->[1];
+        my $repo = t311_repo(JSON::PP->new->canonical->encode(\%cfg));
+        my ($out, $err, $rc) = run_helper($repo);
+        is($rc, 2, "$v->[0]: the configured cap of 50 applies (60 production lines)") or diag $err;
+        unlike($err, qr/warning: implementation-guide/, "$v->[0]: no config warning");
+        delete $cfg{security}{review}{'max-lines'};
+        $repo = t311_repo(JSON::PP->new->canonical->encode(\%cfg));
+        ($out, $err, $rc) = run_helper($repo);
+        is($rc, 0, "$v->[0]: exit 0 under the default cap") or diag $err;
+        like(block_of($out), qr{^# excluded \d+ files \(\d+%\) vendor/\*\* declared-review$}m,
+             "$v->[0]: the exclusion applies and is disclosed");
+    }
+};
+
+subtest 'TC-3/TC-3a (AC3, AC3a): one line per unusable class, built-in defaults' => sub {
+    my %bytes = ('invalid-json' => "{ SECRET\e\n", 'invalid-utf8' => "{\"k\":\"\xff SECRET\"}",
+                 'not-object' => '["SECRET"]');
+    my %phrase = ('invalid-json' => 'is not valid JSON', 'invalid-utf8' => 'is not valid UTF-8',
+                  'not-object' => 'is not a JSON object');
+    for my $tok (sort keys %bytes) {
+        my $repo = t311_repo($bytes{$tok});
+        my ($out, $err, $rc) = run_helper($repo);
+        my @lines = grep { /cwf-project\.json/ } split /\n/, $err;
+        is(scalar @lines, 1, "$tok: exactly one config line") or diag $err;
+        is($lines[0], "security-review-changeset: warning: implementation-guide/cwf-project.json"
+                    . " $phrase{$tok}; review exclusions, the review line cap and"
+                    . " directory-structure.base-path use their defaults", "$tok: the line");
+        unlike($err, qr/SECRET/, "$tok: no config bytes");
+        is($rc, 0, "$tok: the default cap applies");
+        unlike(block_of($out), qr/declared-review/, "$tok: only built-in exclusions");
+    }
+    my $repo = t311_repo(undef);
+    unlink "$repo/implementation-guide/cwf-project.json";
+    my ($out, $err) = run_helper($repo);
+    unlike($err, qr/cwf-project\.json/, 'nothing at the path: no line');
+};
+
+subtest 'TC-7 (AC7): a local overlay beside the committed config changes nothing' => sub {
+    my $repo = t311_repo(cfg_exclude(review => ['vendor/**']));
+    CWFTest::Fixtures::write_file("$repo/implementation-guide/cwf-project.local.json",
+        cfg_exclude(review => ['.cwf/**']));
+    my ($out) = run_helper($repo);
+    like(block_of($out), qr{vendor/\*\* declared-review}m, 'the committed exclusion applies');
+    unlike(block_of($out), qr{\.cwf/\*\* declared-review}m, 'the overlay is ignored');
+};
+
 subtest 'TC-274: preserved reports are excluded with NO config at all' => sub {
     # Task 274, D9. A preserved reviewer report is model-generated prose that
     # entered the tree as DATA; handing it back to the next phase's reviewers as
@@ -2936,8 +3001,8 @@ subtest 'AC5: a cut-short Task Reference is an error, never the baseline fallbac
 # But the invariant is decidable statically, and its whole purpose is to survive
 # a FUTURE change — which means verification-by-inspection expires on the day it
 # matters. This asserts the shape instead: every config read in the helper goes
-# through CWF::Versioning::read_config, which resolves exactly one path and
-# merges nothing. It fails the day a layered read is introduced, which is the
+# through CWF::Versioning's reader set — project_config for the review settings
+# (Task 311) — which resolves exactly one path and merges nothing. It fails the day a layered read is introduced, which is the
 # only day it needs to fire.
 # ---------------------------------------------------------------------------
 subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
@@ -2949,27 +3014,36 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
     my %seen = map { $_ => 1 } @reads;
     # base_path_checked is the shared base-path ladder, extracted from this
     # helper so cwf-apply-artefacts could stop copying it. It is admitted here
-    # because it reads config THROUGH read_config — asserted below — so the
-    # invariant this case protects (one resolved path, no overlay merge) is
-    # unchanged. trunk_ref (Task 296) reads the file it is given, and the helper
-    # gives it config_path() — the same one path — asserted below. Any other
-    # symbol is still a second reader and still fails.
-    is_deeply([sort keys %seen], ['base_path_checked', 'config_path', 'read_config', 'trunk_ref'],
-              'every config read goes through read_config or trunk_ref(config_path()) — no second reader');
+    # because it reads config THROUGH project_config (Task 311), which resolves
+    # only through config_path — both asserted below — so the invariant this
+    # case protects (one resolved path, no overlay merge) is unchanged.
+    # trunk_ref (Task 296) reads the file it is given, and the helper gives it
+    # config_path() — the same one path — asserted below. Any other symbol is
+    # still a second reader and still fails.
+    my %allowed = map { $_ => 1 } qw(base_path_checked config_path project_config
+                                     project_config_at read_config trunk_ref);
+    is_deeply([grep { !$allowed{$_} } sort keys %seen], [],
+              'every config read goes through the reader set — no second reader');
+    ok($seen{project_config}, 'the review settings read through project_config');
     like($src, qr/CWF::Versioning::trunk_ref\(CWF::Versioning::config_path\(\)\)/,
          'trunk_ref is given config_path(), not a path of its own');
 
-    # And read_config itself resolves one path with no overlay merge.
+    # And the readers themselves resolve one path with no overlay merge.
     my $vpath = "$FindBin::Bin/../.cwf/lib/CWF/Versioning.pm";
     my $vsrc = CWFTest::Fixtures::must_read_text($vpath);
     # BOUNDED TO THE SUB BODY. `.*?` under /s crosses subroutine boundaries,
-    # and Versioning.pm has five further read_config() calls after this one —
+    # and Versioning.pm has further config reads after this one —
     # so an unbounded match would pass on the strength of any of them, on the
     # single day this assertion is supposed to fire.
     my ($body) = $vsrc =~ /^sub base_path_checked\b(.*?)^\}/ms;
     ok(defined $body, 'base_path_checked body located');
-    like($body, qr/\bread_config\(\)/,
-         'base_path_checked reads through read_config, not a second path');
+    like($body, qr/\bproject_config\(prog => \$prefix\)/,
+         'base_path_checked reads through project_config, not a second path');
+    my ($pbody) = $vsrc =~ /^sub project_config\b(.*?)^\}/ms;
+    ok(defined $pbody, 'project_config body located');
+    like($pbody, qr/config_path\(\$o\{root\}\)/, 'project_config resolves through config_path');
+    my ($abody) = $vsrc =~ /^sub project_config_at\b(.*?)^\}/ms;
+    like($abody, qr/read_json\(\$path\)/, 'project_config_at reads only the path it is given');
     unlike($body, qr/config\.local|local\.json|overlay/i,
            'and does not introduce an overlay read of its own');
     my ($tbody) = $vsrc =~ /^sub trunk_ref\b(.*?)^\}/ms;

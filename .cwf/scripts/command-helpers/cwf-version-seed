@@ -1,0 +1,88 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::Common qw(capture_git git_failed version_cmp);
+use CWF::IO qw(display init_script write_json);
+use CWF::Versioning qw(config_path config_problem_phrase config_shown major_minor_line major_minor_problem project_config);
+init_script();
+
+my $PROG = 'cwf-version-seed';
+
+my $SHOWN = config_shown();
+
+# Exit 1 on every refusal, whatever $! holds (die would exit with errno).
+sub fail { print STDERR "$PROG: $_[0]\n"; exit 1 }
+
+sub usage {
+    "Usage: $PROG [--fresh]\n"
+  . "  Seeds versioning.major_minor in implementation-guide/cwf-project.json: the next\n"
+  . "  minor after the highest vX.Y.Z release tag, or v0.1 when there is none.\n"
+  . "  Writes only with --fresh (a config /cwf-init created in this run), and never\n"
+  . "  over an existing versioning block.\n"
+  . "  See .cwf/docs/workflow/versioning-standard.md for details.\n";
+}
+
+my $fresh = 0;
+for (@ARGV) {
+    if ($_ eq '--fresh')              { $fresh = 1; next }
+    if ($_ eq '--help' || $_ eq '-h') { print usage(); exit 0 }
+    warn "$PROG: unknown argument: $_\n", usage();
+    exit 1;
+}
+
+my ($cfg, $why) = project_config();
+$why //= '';
+fail("not inside a git repository") if $why eq 'no-repo';
+fail("run /cwf-init first: no $SHOWN") if $why eq 'absent';
+fail("$SHOWN " . config_problem_phrase($why)) unless $cfg;
+
+# Never write over an existing block, but never call a broken one kept: the
+# version helpers would still fail, which is the silence this helper ends.
+# A JSON null block is absent, as major_minor_problem treats it.
+if (defined $cfg->{versioning}) {
+    my $p = major_minor_problem($cfg);
+    print $p ? 'versioning: present but unusable; not seeding: ' . major_minor_line($p, $cfg)
+             : "versioning: kept existing\n";
+    exit 0;
+}
+unless ($fresh) {
+    print "versioning: absent on an existing config; not seeding. Run cwf-version-seed --fresh"
+        . " to derive it (cwf-manage validate reports it)\n";
+    exit 0;
+}
+
+# The highest vX.Y.Z tag, components of at most 9 digits so they compare as
+# exact integers. Ref names cannot hold a newline, so a newline split is safe.
+my ($seed, $source);
+my ($out, $code, $detail) = capture_git({ stderr => 'discard' }, 'for-each-ref',
+    '--format=%(refname:strip=2)', 'refs/tags');
+if ($code) {
+    warn "$PROG: warning: cannot list tags (" . git_failed('for-each-ref', $code, $detail)
+       . "); seeding v0.1\n";
+    ($seed, $source) = ('v0.1', '(tags could not be read; check this value)');
+} else {
+    my ($top) = sort { version_cmp($b, $a) }
+                grep { /\Av[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z/ } $out =~ /([^\n]+)/g;
+    if (defined $top) {
+        my ($x, $y) = $top =~ /\Av([0-9]+)\.([0-9]+)\./;
+        ($seed, $source) = ('v' . ($x + 0) . '.' . ($y + 1), "(next minor after $top)");
+    } else {
+        ($seed, $source) = ('v0.1', '(no release tags found; check this if the clone is shallow)');
+    }
+}
+
+my $path = config_path();
+fail("$SHOWN is not writable; nothing seeded") unless -w $path;
+$cfg->{versioning} = { major_minor => $seed };
+# The cause carries no config bytes, but it may name a path raw: File::Temp's own
+# croak (a read-only directory) is not display()-escaped, and ends in Carp's
+# "at FILE line N.". So drop that tail and escape it here.
+eval { write_json($path, $cfg, mode => 'preserve'); 1 }
+    or fail("cannot write $SHOWN; nothing seeded ("
+          . display($@ =~ s/\s+at \S+ line \d+\.?\s*\z//r =~ s/\s+\z//r) . ')');
+
+print "versioning.major_minor: $seed $source\n";
+exit 0;

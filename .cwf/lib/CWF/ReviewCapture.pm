@@ -489,6 +489,18 @@ sub _preserve_at_capture {
     my ($info, $family, $reviewer, $octets) = @_;
     my ($result, $cause, $detail);
     eval {
+        # A config warning from the preserve path (Task 311: an unusable config,
+        # a rejected base-path) must reach the session, not only the log: one
+        # line each, escaped HERE so its safety does not rest on the caller:
+        # every character outside printable ASCII. Not display(), whose set
+        # misses U+061C and the zero-width format characters; not printable(),
+        # which also escapes ' and \ and so would escape a caller's
+        # already-escaped value a second time.
+        local $SIG{__WARN__} = sub {
+            (my $w = join '', @_) =~ s/\n\z//;
+            $w =~ s/([^\x20-\x7e])/sprintf('\\x{%x}', ord $1)/ge;
+            warn_nonwrite($w);
+        };
         my $run;
         ($run, $cause, $detail) = preserved_run_dir($family, marker => $info,
                                                     prog => basename($0));
