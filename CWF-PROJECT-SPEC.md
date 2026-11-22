@@ -44,11 +44,14 @@ file as "nothing to check", not an error.
 - Branch names have one fixed shape, `<task-type>/<task-num>-<slug>`, produced by
   `CWF::TaskPath::format_branch`.
 
-### `versioning` (optional)
-- **Type**: Object. Absent ⇒ no check.
-- **`major_minor`** (optional): string matching `/^v\d+\.\d+$/`, e.g. `"v1.1"`.
-- **`last_released`** (optional): string matching `/^v\d+\.\d+\.\d+$/`, e.g. `"v1.1.232"`.
-- Either sub-key may be present independently; each is validated only if present.
+### `versioning` (required)
+- **Type**: Object. Absent ⇒ a `cwf-manage validate` violation: every version helper needs
+  `major_minor`, and without it they fail. `/cwf-init` seeds it on a fresh install
+  (`cwf-version-seed`).
+- **`major_minor`** (required): string matching `\Av[0-9]+\.[0-9]+\z` (ASCII digits, no
+  trailing newline), e.g. `"v1.1"`.
+- **`last_released`** (optional): string matching `/^v\d+\.\d+\.\d+$/`, e.g. `"v1.1.232"`;
+  validated only if present.
 - **`main_branch`** (optional): string, the trunk's branch name. Absent ⇒ `"main"`. Read
   by `CWF::Versioning::main_branch`, which refuses a non-string value; `cwf-manage
   validate` does not check it.
@@ -163,8 +166,9 @@ The smallest config that passes `cwf-manage validate`:
 
 ## Validation Summary
 
-1. **Required**: `supported-task-types` (exact canonical set).
-2. **Optional, validated when present**: `versioning` (`major_minor` `/^v\d+\.\d+$/`,
-   `last_released` `/^v\d+\.\d+\.\d+$/`), `phase_config` (per-phase boolean flags),
+1. **Required**: `supported-task-types` (exact canonical set), and
+   `versioning.major_minor` (`\Av[0-9]+\.[0-9]+\z`).
+2. **Optional, validated when present**: `versioning.last_released`
+   (`/^v\d+\.\d+\.\d+$/`), `phase_config` (per-phase boolean flags),
    `sandbox` (boolean switches, string deny-list, `planning-write-guard` enum).
 3. **Everything else** is pass-through: read by helpers, not checked here.

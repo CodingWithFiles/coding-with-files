@@ -50,6 +50,10 @@ chmod "$PERMS" .cwf/scripts/cwf-manage
 - Create `implementation-guide/cwf-project.json` from template
 - Set `project-name` from the git remote or directory name
 - Fill the `task-tracking` block (GitHub issues by default)
+- Seed `versioning.major_minor`: if this step created the config in this run, run
+  `.cwf/scripts/command-helpers/cwf-version-seed --fresh`; if the config already existed,
+  run it with no flag (it keeps or reports, and writes nothing). Relay its stdout line.
+  If it exits non-zero, **abort `/cwf-init`** and relay its output verbatim, as step 1a does.
 
 ### 3. Create Navigation
 - Generate `implementation-guide/README.md` with navigation index

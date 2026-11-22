@@ -42,7 +42,7 @@ are present they are merged setting by setting, with `phase_config` winning.
 
 | Field | Required | Default | Effect |
 |-------|----------|---------|--------|
-| `versioning.major_minor` | yes (if any version action runs) | none — error | Base for `next`/`bump`/`tag` computation |
+| `versioning.major_minor` | yes — `cwf-manage validate` reports it absent; `/cwf-init` seeds it | none — error | Base for `next`/`bump`/`tag` computation |
 | `versioning.last_released` | no | absent | Last version written by `cwf-version-bump` |
 | `phase_config.retrospective.bump_version` | no | `true` | Whether `cwf-version-bump` writes `last_released` |
 | `phase_config.retrospective.tag_version` | no | `false` | Whether `cwf-version-tag` creates a git tag |
@@ -63,7 +63,8 @@ phase set follow (`2.2` keeps the v2.1 layout). New tasks take the pool's versio
 subtask's parent must be at it. v2.1 is deprecated: `.cwf/scripts/migrations/migrate-v2.1-to-v2.2`
 moves a task's phase files to v2.2 (CwF's `INSTALL.md`, "Format v2.2: migrating phase files").
 
-`major_minor` must match `/^v\d+\.\d+$/`. `last_released` must match
+`major_minor` must match `\Av[0-9]+\.[0-9]+\z` (ASCII digits, nothing after them), and
+the version helpers apply the same rule. `last_released` must match
 `/^v\d+\.\d+\.\d+$/`. The schema validator
 (`.cwf/lib/CWF/Validate/Config.pm`) enforces both — `cwf-manage validate`
 catches malformed entries.
@@ -81,6 +82,7 @@ A **subtask** number (decimal, e.g. `3.2`) is a clean no-op — see
 | `cwf-version-next` | Print `{major_minor}.{N}` | none | None — read-only |
 | `cwf-version-bump` | Write `last_released` | `bump_version` | Atomic update of `cwf-project.json` |
 | `cwf-version-tag`  | Create annotated git tag | `tag_version` | `git tag -a` on the main branch only; refuses on existing tag |
+| `cwf-version-seed` | Seed `major_minor` at `/cwf-init`: next minor after the highest `vX.Y.Z` tag, else `v0.1` | none | Writes only with `--fresh` and only when `versioning` is absent; takes no `--task-num` |
 
 Output contracts and exit codes are documented in
 `implementation-guide/114-feature-add-retrospective-version-bump-and-tag-settings-w/c-design-plan.md`

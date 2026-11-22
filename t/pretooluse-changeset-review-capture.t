@@ -776,4 +776,38 @@ sub spit_utf8 {
        'TC-HB-15: and takes no permissions key — a .pm is not a hook');
 }
 
+# TC-3h (Task 311, AC3 as amended in c- D3): a config warning from the preserve
+# path reaches the capture log AND stderr, as one ASCII line each.
+for my $c (['unusable config', "{ SECRET\e\n", qr/cwf-project\.json is not valid JSON/],
+           ['rejected base-path', JSON::PP->new->ascii->encode(
+                { 'directory-structure' => { 'base-path' => "../x\x{9b}\x{202e}\nforged" } }),
+            qr/directory-structure\.base-path '\.\.\/x\\x\{9b\}\\x\{202e\}\\x\{a\}forged' contains/]) {
+    my ($name, $bytes, $want) = @$c;
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    CWFTest::Fixtures::write_file_bytes("$root/implementation-guide/cwf-project.json", $bytes);
+    my ($out, $exit, $err) = run_hook(payload(message => $REPORT), $root);
+    my @e = grep { $_ =~ $want } split /\n/, $err;
+    my @l = grep { $_ =~ $want } log_lines($root);
+    is(scalar @e, 1, "TC-3h $name: once on stderr") or diag $err;
+    is(scalar @l, 1, "TC-3h $name: once in the capture log");
+    like($_, qr/\A[\x20-\x7e]*\z/, "TC-3h $name: ASCII-only line") for @e, @l;
+    unlike($err, qr/SECRET|^forged/m, "TC-3h $name: no config bytes, no forged line");
+    ok(-e preserved_of($root), "TC-3h $name: the report lands under implementation-guide/");
+}
+
+# TC-3h (security-1, f- r1): the handler escapes on its own, so a future warning
+# carrying raw C1 or bidi text cannot reach the session unescaped.
+{
+    require CWF::ReviewCapture;
+    my @got;
+    no warnings qw(redefine once);
+    local *CWF::ReviewCapture::warn_nonwrite = sub { push @got, $_[0] };
+    local *CWF::ReviewCapture::diag = sub {};
+    local *CWF::ReviewCapture::preserved_run_dir = sub { warn "raw \x{9b}\x{202e}\e\nx\x{61c}\x{200b}\n"; return (undef, 'no-rev', '') };
+    CWF::ReviewCapture::_preserve_at_capture({}, 'changeset', 'security', '');
+    is($got[0], 'raw \x{9b}\x{202e}\x{1b}\x{a}x\x{61c}\x{200b}',
+       'TC-3h: the handler escapes C1, bidi, C0, U+061C and zero-width itself');
+}
+
 done_testing();

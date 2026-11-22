@@ -781,7 +781,7 @@ sub repo_with {
     require File::Temp;
     my $repo = create_git_repo(File::Temp::tempdir(CLEANUP => 1)) or return;
     my $ig = "$repo/implementation-guide";
-    write_file("$ig/cwf-project.json", qq({"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}\n));
+    write_file("$ig/cwf-project.json", qq({"supported-task-types":["feature","bugfix","hotfix","chore","discovery"],"versioning":{"major_minor":"v0.1"}}\n));
     create_task_chain($ig, '5-feature-p', $_) for @subtasks;
     create_task_chain($ig, '5-feature-p') unless @subtasks;
     return $repo;
@@ -901,6 +901,7 @@ sub create_config {
   "project-name": "Test Project",
   "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
   "task-tracking": { "system": "internal" },
+  "versioning": { "major_minor": "v0.1" },
   "workflow": {
     "status-values": {
       "Finished": 100,

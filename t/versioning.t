@@ -51,15 +51,16 @@ subtest 'TC-V1 read_config: file missing' => sub {
     plan tests => 1;
     make_repo(undef);
     eval { read_config() };
-    like($@, qr/cwf-project\.json not found at/, 'dies naming the missing path');
+    is($@, "implementation-guide/cwf-project.json not found\n", 'dies naming the missing file');
     chdir $orig_cwd;
 };
 
 subtest 'TC-V2 read_config: malformed JSON' => sub {
     plan tests => 1;
-    make_repo("{ this is not json");
+    make_repo("{ this is not json SECRET");
     eval { read_config() };
-    like($@, qr/Invalid JSON in/, 'dies identifying the file and parse error');
+    is($@, "implementation-guide/cwf-project.json is not valid JSON\n",
+       'dies with the class phrase and no config bytes');
     chdir $orig_cwd;
 };
 
@@ -473,7 +474,7 @@ subtest 'TC-V1: base_path_status returns one hashref per state' => sub {
     is_deeply($st->($ds->(['x'])), { state => 'silent', why => 'base-path is not a string' },
               'silent with token: base-path not a string');
     is_deeply($st->($ds->("a\e[31m\nb")),
-              { state => 'rejected', why => 'contains disallowed characters', shown => 'a [31m b' },
+              { state => 'rejected', why => 'contains disallowed characters', shown => 'a\x{1b}[31m\x{a}b' },
               'rejected, shown sanitised');
     is_deeply($st->($ds->('tasks')), { state => 'valid', value => 'tasks' }, 'valid');
 };
@@ -482,6 +483,131 @@ subtest 'TC-V2: base_path_status in scalar context is a hashref' => sub {
     my $r = CWF::Versioning::base_path_status({ 'directory-structure' => { 'base-path' => '..' } });
     is(ref $r, 'HASH', 'a hashref, never the rejected string');
     is($r->{state}, 'rejected', 'and it says rejected');
+};
+
+#==============================================================================
+# Task 311: the reader pair, the latch, the phrase table, the major_minor rule
+#==============================================================================
+my $CFG = 'implementation-guide/cwf-project.json';
+
+# Each unusable class, built in the current repo. Returns the expected token.
+my %UNUSABLE = (
+    'invalid-json' => sub { CWFTest::Fixtures::write_file($CFG, "{ SECRET\e\n") },
+    'invalid-utf8' => sub { CWFTest::Fixtures::write_file_bytes($CFG, "{\"k\":\"\xff SECRET\"}") },
+    'not-object'   => sub { CWFTest::Fixtures::write_file($CFG, "[\"SECRET\"]") },
+    'symlink'      => sub { make_path('implementation-guide'); symlink('nowhere', $CFG) or die $! },
+    'not-regular'  => sub { make_path($CFG) },
+    ($> == 0 ? () : ('unreadable' => sub { CWFTest::Fixtures::write_file($CFG, '{}', 0000) })),
+);
+
+subtest 'TC-U project_config_at: absent, object, each unusable token' => sub {
+    make_repo(undef);
+    is_deeply([CWF::Versioning::project_config_at($CFG)], [{}, 'absent'], 'absent');
+    CWFTest::Fixtures::write_file($CFG, '{"a":1}');
+    is_deeply([CWF::Versioning::project_config_at($CFG)], [{ a => 1 }, undef], 'object');
+    for my $tok (sort keys %UNUSABLE) {
+        unlink $CFG; rmdir $CFG;
+        $UNUSABLE{$tok}->();
+        is_deeply([CWF::Versioning::project_config_at($CFG)], [undef, $tok], "unusable: $tok");
+        chmod 0600, $CFG;
+    }
+    ok(!eval { my $x = CWF::Versioning::project_config_at($CFG); 1 }, 'scalar context croaks');
+    like($@, qr/list context required/, 'and says why');
+    chdir $orig_cwd;
+};
+
+subtest 'TC-U project_config outside a repo is no-repo, silently' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    chdir $dir or die;
+    local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($dir);
+    my @w; local $SIG{__WARN__} = sub { push @w, @_ };
+    is_deeply([CWF::Versioning::project_config(prog => 'p')], [{}, 'no-repo'], 'no-repo');
+    is(scalar @w, 0, 'no warning');
+    eval { read_config() };
+    is($@, "not inside a git repository\n", 'read_config keeps its line');
+    ok(!eval { my $x = CWF::Versioning::project_config(); 1 }, 'scalar context croaks');
+    chdir $orig_cwd;
+};
+
+subtest 'TC-U the warning fires once per process, only with prog' => sub {
+    make_repo('{ SECRET');
+    my @w; local $SIG{__WARN__} = sub { push @w, @_ };
+    CWF::Versioning::_reset_config_warning();
+    my @r = CWF::Versioning::project_config();
+    is(scalar @w, 0, 'no prog: silent');
+    is_deeply(\@r, [undef, 'invalid-json'], 'and returns the token');
+    my @x = CWF::Versioning::project_config(prog => 'tool');
+    @x = CWF::Versioning::project_config(prog => 'tool');
+    is(scalar @w, 1, 'with prog: exactly one line over two reads');
+    is($w[0], "tool: warning: $CFG is not valid JSON; review exclusions, the review line cap"
+            . " and directory-structure.base-path use their defaults\n", 'the exact line');
+    unlike($w[0], qr/SECRET/, 'no config bytes');
+    CWF::Versioning::_reset_config_warning();
+    @x = CWF::Versioning::project_config(prog => 'tool');
+    is(scalar @w, 2, 'fires again after reset');
+    unlink $CFG;
+    CWF::Versioning::_reset_config_warning();
+    @x = CWF::Versioning::project_config(prog => 'tool');
+    is(scalar @w, 2, 'absent: silent');
+    chdir $orig_cwd;
+};
+
+subtest 'TC-U config_problem_phrase table' => sub {
+    my %want = ('invalid-json' => 'is not valid JSON', 'invalid-utf8' => 'is not valid UTF-8',
+                'not-object' => 'is not a JSON object', 'unreadable' => 'cannot be read',
+                'symlink' => 'is a symlink', 'not-regular' => 'is not a regular file',
+                'other' => 'cannot be used', 'no-repo' => 'cannot be used');
+    is(CWF::Versioning::config_problem_phrase($_), $want{$_}, "phrase: $_") for sort keys %want;
+};
+
+subtest 'TC-U major_minor_problem over the value list' => sub {
+    my $mm = sub { { versioning => { major_minor => $_[0] } } };
+    is(CWF::Versioning::major_minor_problem({}), 'versioning-absent', 'no block');
+    is(CWF::Versioning::major_minor_problem({ versioning => 'str' }), 'versioning-not-object', 'string');
+    is(CWF::Versioning::major_minor_problem({ versioning => {} }), 'major-minor-absent', 'no key');
+    is(CWF::Versioning::major_minor_problem($mm->('v1.0')), undef, 'v1.0 valid');
+    is(CWF::Versioning::major_minor_problem($mm->('v12.345')), undef, 'v12.345 valid');
+    is(CWF::Versioning::major_minor_problem($mm->($_)), 'major-minor-malformed', "malformed: " . CWF::Common::printable($_))
+        for ('1.0', "v1.0\n", "v1.\x{1b}0", "v\x{661}.\x{660}", '', 'v1');
+    is(CWF::Versioning::major_minor_problem($mm->([1])), 'major-minor-malformed', 'a reference');
+};
+
+subtest 'TC-U read_config: the four fixed lines, and unusable classes' => sub {
+    my %want = (
+        '{}' => "$CFG: versioning.major_minor missing (no versioning block); set it to a value like \"v1.0\"\n",
+        '{"versioning":"str"}' => "$CFG: versioning is not an object; set versioning.major_minor to a value like \"v1.0\"\n",
+        '{"versioning":{}}' => "$CFG: versioning.major_minor missing; set it to a value like \"v1.0\"\n",
+        '{"versioning":{"major_minor":"v1.\u001b0\n"}}' =>
+            "$CFG: versioning.major_minor malformed: 'v1.\\x{1b}0\\x{a}' is not vMAJOR.MINOR; set it to a value like \"v1.0\"\n",
+    );
+    for my $json (sort keys %want) {
+        make_repo($json);
+        eval { read_config() };
+        is($@, $want{$json}, "line for $json");
+        unlike($@, qr/ at .* line \d+/, 'no Perl location');
+        chdir $orig_cwd;
+    }
+    for my $tok (sort keys %UNUSABLE) {
+        make_repo(undef);
+        $UNUSABLE{$tok}->();
+        eval { read_config() };
+        is($@, "$CFG " . CWF::Versioning::config_problem_phrase($tok) . "\n", "unusable: $tok");
+        chmod 0600, $CFG;
+        chdir $orig_cwd;
+    }
+};
+
+subtest 'TC-U base_path_status shown is ASCII only, capped before escaping' => sub {
+    my $st = sub { CWF::Versioning::base_path_status({ 'directory-structure' => { 'base-path' => $_[0] } }) };
+    my $short = $st->("a\x{9b}b\x{202e}c");
+    is($short->{shown}, 'a\x{9b}b\x{202e}c', 'short value escaped');
+    my $long = $st->(('x' x 58) . "\x{9b}\x{202e}\x{9b}" . ('y' x 10));
+    like($long->{shown}, qr/\A[\x20-\x7e]*\z/, 'long value ASCII only');
+    like($long->{shown}, qr/\Q\x{9b}\x{202e}\E\.\.\.\z/, 'cut after 60 raw characters, marked ...');
+    my @w; local $SIG{__WARN__} = sub { push @w, @_ };
+    CWF::Versioning::base_path_checked('p', 'c', { 'directory-structure' => { 'base-path' => "..\x{9b}\x{202e}" } });
+    is(scalar @w, 1, 'one warning');
+    like($w[0], qr/\A[\x20-\x7e]*\n\z/, 'warning line ASCII only');
 };
 
 done_testing();

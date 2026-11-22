@@ -38,8 +38,11 @@ ok(defined $cfg && !exists $cfg->{version},
 # TC-3: the template must validate clean against CWF::Validate::Config. Weak on
 # its own (the validator ignores unknown keys), so the real shape-guard is the
 # explicit key assertions in TC-4/TC-5 below — both are required.
+# The template carries no versioning block: cwf-version-seed supplies it at init
+# (Task 311), so the absent block is the one violation.
 my @violations = validate_config_hash($cfg, $template);
-is(scalar @violations, 0, 'template validates clean (zero violations)')
+is_deeply([map { $_->{field} } @violations], ['versioning.major_minor'],
+    'template: only the absent versioning block is a violation')
     or diag(explain(\@violations));
 
 # TC-4: vestigial keys removed by Task 196 must stay absent.

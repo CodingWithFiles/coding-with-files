@@ -354,7 +354,7 @@ The built-in list above does not weaken that invariant, but the reason is **not*
 that it is config-independent — its prefix comes from
 `directory-structure.base-path`, so that key is security-relevant and worth
 saying so plainly. The bound holds for the same reason the `.review` key's does:
-`base_path_checked` reads through `CWF::Versioning::read_config()`, i.e. the same
+`base_path_checked` reads through `CWF::Versioning::project_config()`, i.e. the same
 **committed** `implementation-guide/cwf-project.json`, so influencing it is a
 reviewable diff. Two further bounds are specific to it — the value passes a
 positive charset allowlist that blocks git pathspec magic, and the composed rule

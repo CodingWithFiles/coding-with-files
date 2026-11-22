@@ -1,0 +1,12 @@
+task 311 phase c
+start da15668e2ee1b819a553a4f134ba561d792f912f
+end fb23eac9e9fd48ddb012d133538534b905249482
+lens improvements no findings
+lens misalignment no findings
+lens robustness capture-absent
+lens security findings 1 security 1 body 3199 bc82c127e328
+lens best-practice no findings
+limit 3
+ignored cc3d768c64ef
+head 241e5eff00b0f2de3160c7b738bc2858f535109e
+digest 5d43f1e1e6cc

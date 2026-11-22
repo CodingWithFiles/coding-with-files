@@ -55,7 +55,7 @@ use CWF::GitHooks qw(
     HOOKS_DIR REPO_DEFAULT_PART MOVED_SUFFIX HOOKS_DOC
 );
 use Cwd ();
-use CWF::IO qw(decode_text display encode_text init_script is_content_fault is_not_object read_bytes read_json read_stdin_line write_bytes);
+use CWF::IO qw(decode_text display encode_text init_script is_content_fault read_bytes read_json read_stdin_line write_bytes);
 init_script();
 
 my $PROG = 'cwf-apply-artefacts';
@@ -460,15 +460,11 @@ sub _shellquote {
 sub derive_base_path {
     my ($git_root) = @_;
     require CWF::Versioning;
-    my $cfg = {};
+    my ($cfg, $why) = CWF::Versioning::project_config_at(CWF::Versioning::config_path($git_root));
     my $token;
-    my ($data, $why) = read_json(CWF::Versioning::config_path($git_root));
-    if (ref $data eq 'HASH') {
-        $cfg = $data;
-    } elsif (is_not_object($data, $why)) {
-        $token = 'not an object';
-    } elsif ($why ne 'absent') {
-        $token = $why;
+    unless ($cfg) {
+        $cfg = {};
+        $token = $why eq 'not-object' ? 'not an object' : $why;
     }
 
     my $st = CWF::Versioning::base_path_status($cfg);
