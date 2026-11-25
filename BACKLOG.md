@@ -3446,6 +3446,8 @@ useful form there is narrower (this file, this abstraction, this new dependency)
 Read `implementation-guide/242-bugfix-simplicity-reviewer-questions-the-premise/c-design-plan.md`
 DD7 for the reasoning, and the `j-retrospective.md` for what the replay measured.
 
+Task 312: the weighting half of this entry (grading findings by objective and weight) moves to subtask 312.2; the A/B replay stays here.
+
 ## Task: Weigh inverting the improvements reviewer's input — generate the simplest design, then compare
 
 ### UID: rx2T1PFwaekTB6s7qo2LOA
@@ -3471,6 +3473,8 @@ passes, which would be fitting the fix to the fixture.
 The A/B replay in Task 242 measured a 0/5 baseline hit rate on the uncontaminated fixture,
 with every run affirmatively endorsing the premise it should have questioned. That is the
 number this approach would have to beat.
+
+Task 312: considered and not absorbed; this entry stands on its own.
 
 ## Task: Bring the misalignment reviewer to the same data-not-instructions standard as improvements
 
@@ -6449,6 +6453,8 @@ convention resolution through a single named point shared by `template-copier-v2
 splice and `plan-mechanical-check`'s comparison. When this task lands, 260's override
 falls out of changing that one resolution point — provided 260 does not hardcode the path
 in both consumers, which is a constraint recorded in its design.
+
+Task 312: project-level weighting factors for the standing requirements wait on this entry (312 b- FR1.7).
 
 ## Task: Widen the shared-rules pointer fix to the remaining eight agent definitions
 
@@ -11214,49 +11220,6 @@ The message should say to restore the record to HEAD along with the tree's files
 ### Closure waivers (Task 303 f- review)
 The record can also hold closure waivers, which only the owner may re-enter: deleting it reopens every closure item, and nothing points at the copies HEAD still holds. The line numbers cited above are already stale; the code is the stopped-run message in `--write` and `plan_tree`'s reading of working-record reasons. A fix could have `plan_tree` name a reason HEAD holds that the working record lacks ("restore it from HEAD").
 
-## Task: Make "objectives and their tradeoffs" a first-class assessment model for every CwF decision
-
-### UID: -Lx6bjfn-ttHY_LVc2Z-Cw
-### Task-Type: feature
-### Priority: Very High
-
-CwF has no shared model for weighing a decision. As a result, review findings are applied without weighing them, plans grow with every round, and nothing asks whether an addition should exist at all. This entry makes one assessment model first-class: every decision CwF makes or prompts is judged against it, for the project as a whole, for each task, and for each part of a task.
-
-### The model
-Four objectives, in order:
-1. **Useful?** Is it worth having at all?
-2. **Correct?** Security is one of several kinds of correctness, not a separate rank.
-3. **Simple?** Simple to understand, and simple to use.
-4. **Efficient?** Least code, least maintenance, least run time.
-
-Each objective is 1 ± 0.5 orders of magnitude (about 3–30×) less important than the one before it, so efficiency sits roughly 27–27,000× below usefulness. The factors are approximate, and a project or task may set its own. The weighting is the point: a decision states which objectives it trades against which, and roughly by how much.
-
-### Where it must apply
-- **Standing requirements.** Replace R1 Correct / R2 Clear / R3 Simple / R4 Efficient in `.cwf/docs/conventions/standing-requirements.md` with the four objectives and their weights. Clarity folds into "simple to understand". Security folds into "correct".
-- **Plan phases.** a- asks "is it useful?" of the task and of each deliverable. b-, c- and d- state their trade-offs against the model, and design.md's priority list (Testability → Readability → Consistency → Simplicity → Reversibility) is placed under it.
-- **Reviewers.** Each lens grades a finding by the objective it serves and its rough weight. The improvements lens stops being the only voice for simplicity and efficiency. A conflict between lenses, such as improvements cutting what security adds, is settled by the model rather than by applying both in turn.
-- **Finding resolution.** Before `applied`, the author weighs each finding:
-  - Is it useful?
-  - What does it trade, against which objective?
-  - Is there a simpler way to meet the reviewer's concern? Prefer one that removes the failure mode, and one that also fits other project components or lasts long term.
-  - What could it break? Check that against the code it relies on before applying, so knock-on effects don't surface a round late.
-
-  Add a `declined` resolution with its reason, so declining is as cheap as applying. When findings chain across rounds, prompt a step back to the plan's shape rather than another round.
-- **Exec and retrospective.** Exec compares the size of the result against the plan's own trade-off statement. j- records where the model was overridden and why.
-
-### Evidence: Task 303.3 d-
-The implementation plan for a one-off chore ran 7 review rounds. Findings per round went 14, 13, 6, 7, 7, 6, 6, and every one of them was resolved as `applied`.
-- **Fixes caused the next round's findings.** Round 3 committed f- before a re-run, which moved HEAD and broke the "another HEAD" remedy (round 4). The fix for that deleted a committed record and lost its `reason:` lines (round 5). Restoring one tree then left other trees' records naming the old HEAD (round 6).
-- **The lenses contradicted each other, and nothing reconciled them.** Improvements removed a name check (round 3) and security put it back (round 4).
-- **A fix went in that its reviewer could not justify.** `--text` was applied although the security reviewer said it could not verify the need.
-- **The plan's own test rule multiplied findings.** "One failing fixture per refusal cause" meant every new refusal drew a "no fixture" finding.
-- **A simpler shape went unexamined.** The plan grew to three scratch scripts, a clone comparison and a stop/restore protocol. Doing the write in a scratch clone and bringing the finished commit back would cover the same correctness risks with far less. No step asked.
-
-Related: "Weigh inverting the improvements reviewer's input — generate the simplest design, then compare" covers part of this for one lens. The 303.3 d- rounds and their resolutions files are data for this entry.
-
-### Related (Task 303 f- review)
-Overlaps "Give the exec-phase improvements reviewer the trade-off and ongoing-cost prior" on reviewer weighting; scope the two together.
-
 ## Task: Synthesise the best of sol-loop, Full Send and Full Stop into CwF
 
 ### UID: xurauWSwXTen0Co6qEKlqQ
@@ -11278,6 +11241,8 @@ Candidates to borrow:
 1. A risk-scaled round budget: about 3 by default, 5 only for security, auth or data-loss surface, owner escalation after that.
 2. An explicit "declined: nit" finding resolution, so pushing back on a finding is cheap and recorded rather than a `raised` that stops for the owner.
 3. Possibly a step between the lenses and the fixes that settles conflicting findings, rather than a single reviewer.
+
+Task 312.3: delivers the step back — from a phase's second review round, a flag needs a recorded answer on whether this round's findings arise from the last round's fixes and what changes in the plan's shape — and a reasoned decline in place of fix-everything. The loop-control and stop-condition ideas stay here.
 
 ## Task: The v2.2 migration accepts a --base-dir at the repository root and migrates nothing
 
@@ -11339,6 +11304,10 @@ Task 304's report (`implementation-guide/304-discovery-assess-re-review-limit-an
 4. Measurement gaps that blocked the task: escape candidates matching a task number anywhere, Author Response verdicts kept only in the exec record, unindexed reports, no effort data, no should-have-caught field.
 
 Each decision that is taken becomes its own task.
+
+Task 312: this entry's evidence feeds subtask 312.3 (finding resolution); the decisions stay here.
+
+Task 312.3: delivers the cheap decline — `declined`, with a reason naming an objective, settles a finding in any round without a fix round or the owner (security findings excepted) — and the step-back line required from a phase's second round. The round limit, lens grading and the remaining Task 304 recommendations stay here.
 
 ## Task: Agent backlog flag settles a security finding below the round limit
 
@@ -11647,3 +11616,53 @@ Task 311's code paths today; both affect every caller.
   temp-template path and Carp's "at FILE line N." tail; every other failure in that routine
   dies with `cannot ... for $shown: $e\n`. Wrap it the same way. `cwf-version-seed` then no
   longer needs its own tail-strip and display() of `$@`.
+
+## Task: Make the security exception in the raised flag rule unambiguous
+
+### UID: 3qjBcD53aVUnckt6OjGAuw
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 312.2 g- TC-11
+
+Task 312.2 g- TC-11 was unmet. A fresh author agent resolved the FS replay's security finding as `applied`, where the test expected `raised`. The finding argued for keeping a `sha256sum -c` check that the plan proposed to drop. The `raised` exception in the glossary `flag` entry covers "a finding that proposes removing or weakening a security control, or reversing a fix made for a security finding". The agent read that as a finding that *itself* removes a control, so a finding that keeps one fell outside it.
+
+Make the `raised` rule unambiguous: say whether it is triggered by the plan's change (the plan removes a control) or by the finding's fix (the fix removes one), and carry the same wording into the five `SKILL.md` `raised` lines and `plan-review.md`.
+
+Minimal case (the 312.2 replay files were in scratch and may be gone): a plan step drops a `sha256sum -c <hash> <script> &&` prefix from an owner-approved unsandboxed run, calling it redundant because the owner saw the bytes at approval. The security finding says the script sits in agent-writable scratch between approval and run, so the prefix is the only tie between the approved bytes and what runs, and its fix is to keep the prefix.
+
+Before the re-check, record the flag the rewritten rule intends for this case. Then give at least two independent fresh Read-only agents the skill `raised` line, the glossary `flag` entry, § "Weighing a finding" and the case. The wording passes only if every agent names the recorded flag. Record each agent's answer.
+
+## Task: Check that security-keyed findings are graded important
+
+### UID: lsU8PGeyubiaATGHc3pm7w
+### Task-Type: feature
+### Priority: Low
+### Identified in: Task 312.2 g- TC-14
+
+Task 312.2 g- TC-14 was unmet. In the changed replay arm, 18 of 19 security-related grades followed the rule. The miss was F2 robustness finding 3: it was listed in that report's `security:` key but graded `Correct, minor`. The shared rules (`cwf-agent-shared-rules.md` § "Standing requirements") say a finding in another lens's `security:` key is `important`, but nothing checks it, and the grade is advisory prose.
+
+Add a deterministic check where the report is already parsed (`security-review-classify` or `review-report-preserve`). It would warn, not refuse, when a finding named in a `security:` key, or any security-lens finding, carries a grade other than `important`.
+
+Minimal fixtures (the 312.2 replay files were in scratch and may be gone), each a report the classifier accepts: a `## Findings` list numbered 1 to 3, every finding graded, with a final `cwf-review` block `state: findings`, `findings: 3`.
+- Another lens's report with `security: 3`. Findings 1 and 2 are `Correct, minor`, and finding 3 is `Correct, minor`: the check warns. With finding 3 `Correct, important`: it stays silent.
+- A security-lens report. Findings 1 and 3 are `Correct, important`, and finding 2 is `Correct, minor`: the check warns. With all three `Correct, important`: it stays silent.
+
+## Task: Subtask review windows include earlier siblings' reviewed work
+
+### UID: -N-RCo7PUq9ar7ywQx1jEA
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 312.4 b- review (improvements-3)
+
+Subtasks created in a parent's g- (312.1–312.4) record the parent's pre-g- commit as their Baseline Commit, and their first plan round has no recorded anchor. So `security-review-changeset` falls back to that baseline (step 2, `record-absent`, `credited none`). Every round of every phase in the subtask then hands each reviewer the already-reviewed work of its earlier siblings. In 312.4 b- round 1 that was 253 files and 8036 lines, against a one-file plan change.
+
+Options: record the subtask's baseline at branch creation (its parent's HEAD then), or credit sibling subtasks' reviewed windows once they are fast-forwarded into the parent.
+
+## Task: Revisit the 1.5 size-against-plan factor
+
+### UID: ZIfUhFi87AJfj0eNp1dU1Q
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 312.4 retrospective (j-retrospective.md)
+
+The `over` threshold in `cwf-exec-size` (measured > 1.5 × d-'s expected size) was set from one data point (312.1: 62 against 60) and checked on one more (312.4: 455 against 400). Once several tasks have recorded `### Size against plan` outcomes in g-, compare them and adjust the factor. `$FACTOR_NUM`/`$FACTOR_DEN` in the helper and the sentence in `testing-execution.md` change together, with both hashes refreshed.

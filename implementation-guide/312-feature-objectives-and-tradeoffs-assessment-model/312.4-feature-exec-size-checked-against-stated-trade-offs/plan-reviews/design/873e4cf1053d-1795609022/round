@@ -1,0 +1,12 @@
+task 312.4 phase c
+start 873e4cf1053de53a90f9bfa965625bbc4f3f3184
+end a021d5390b8dec2fd7db08284f7146f0dc776879
+lens improvements findings 1 body 3288 f9eafdbd1d25
+lens misalignment findings 2 body 2971 b0bc5f449149
+lens robustness findings 3 body 3328 4c090a83ae9f
+lens security findings 1 security 1 body 2803 85720a814023
+lens best-practice no findings
+limit 3
+ignored cc3d768c64ef
+head 5a2ebb55d37fe90dfc460a432933d7c3e9dc26f5
+digest fef4858e1698

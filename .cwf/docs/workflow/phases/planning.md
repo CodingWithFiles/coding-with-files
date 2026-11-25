@@ -12,6 +12,17 @@
 
 A task's goal is owner-owned and near-inviolable. Do **not** unilaterally narrow **or** expand it. If the user's explicit request is in tension with the stated "why", or a scope change (in **either** direction) looks beneficial, **loudly surface it to the owner as a decision** — never resolve it silently by editing the goal yourself.
 
+**Objectives prompt**: judge the goal against the standing requirements
+(`.cwf/docs/conventions/standing-requirements.md`), starting with `Useful`. Under
+`**Useful?**` in a-'s Goal, say whether the task is worth having: name what having it
+costs, or what the alternative is. A bare "yes" is not an answer, and the line is required
+even when the request is "none stated". Below it, add one sub-bullet per Explicit request
+item that quotes the item and answers for it. Leave the Explicit request line as written.
+If you judge a deliverable not worth having, do not drop it: put it to the owner, as Goal
+ownership above says. Under `**Existing code touched:**`, name the existing code the task
+expects to touch, or write "none" and say why. The design phase answers for that code, or
+implementation planning does for chore and hotfix, which have no design phase.
+
 **Focus on**:
 - Objective capturing **both** the "why" (intent) **and** the user's explicit request — every deliverable the user named, preserved verbatim in intent; "none stated" if the request is a genuine one-liner with no named deliverables. No paraphrase that drops a named deliverable.
 - Every open surface/mechanism/constraint decision, named at plan time (transport, storage, layout, licensing-class, …) as a question to resolve later — see "Open-decisions gate" below

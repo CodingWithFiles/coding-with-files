@@ -66,8 +66,8 @@ retrospective, with its window:
   at all. Treat it as above.
 - **AGENT-CLOSED** — the agent closed the phase at its round limit ([agent
   close](../glossary.md#agent-close)): its last fixes (`fixed unreviewed <n>`) were
-  not reviewed in that phase, and `dropped <n>` findings were not fixed. Check that
-  the next reviewed phase's review covered those fixes, and read each drop's reason
+  not reviewed in that phase, and `declined <n>` findings were not fixed. Check that
+  the next reviewed phase's review covered those fixes, and read each decline's reason
   in its report. None follows `g-`, so a `g-` close is reported as unreviewed fixes.
   `agent close eligible`, `flags pending` and `owner needed` on an unfinished phase
   say where the limit decision stands.

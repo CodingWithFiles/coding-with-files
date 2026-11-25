@@ -2,35 +2,28 @@
 
 > Part of the [Phases](../phases.md) reference.
 
-**Purpose**: Document architecture decisions, component design, and interface contracts that satisfy requirements while following design priorities.
+**Purpose**: Document architecture decisions, component design, and interface contracts that satisfy requirements, stating each decision's trade-off against the standing requirements.
 
 **Focus on**:
 - Architecture choice with rationale and trade-offs
 - Component overview with clear responsibilities
 - Data flow showing component interactions
 - Interface design (API endpoints, data models)
-- Design priorities: Testability → Readability → Consistency → Simplicity → Reversibility
 - Architecture preferences: Composition over inheritance, interfaces over singletons, explicit over implicit
 - Technical constraints influencing design
 
-**The design priorities are subordinate to the standing requirements.** `R1`–`R4`
-(Correct → Clear → Simple → Efficient, defined in
-`.cwf/docs/conventions/standing-requirements.md`) rank the *outcome*; the list above
-ranks *how to get there* within that. Where the two appear to conflict, `R1`–`R4` win:
-a more testable design that is wrong is still wrong.
+**Designs are ranked by the standing requirements alone** (defined in
+`.cwf/docs/conventions/standing-requirements.md`). Each decision states which of them it
+trades against which, and roughly by how much. Testability is how `Correct` is shown
+rather than asserted; Reversibility, the cost of being wrong later, is part of
+`Efficient` (least maintenance).
 
-They are not a restatement of each other, and neither list is redundant:
-
-- **Readability** serves `R2`, **Simplicity** serves `R3`, and **Consistency** serves
-  both — matching existing patterns is how a reader who knows the codebase understands
-  a new part of it cheaply.
-- **Testability** and **Reversibility** cover concerns `R1`–`R4` do not. Testability is
-  how correctness is *demonstrated* rather than asserted, and `R1` says nothing about
-  evidence. Reversibility is about the cost of being wrong later — a property of the
-  decision, not of the artefact, and outside all four.
-
-So consult both: `R1`–`R4` to judge the result, this list to choose between designs
-that satisfy them equally.
+**Existing code**: under `### Existing code (from a-)` in Key Decisions, give each item
+a- named a line saying whether it stays, changes or goes, with its trade-off. If a-
+named none, write `- none: a- named none`. If you find code to be touched that a- did
+not name, add it with its own answer. Existing code is judged like new code, and
+security is not cut on usefulness alone ([Applying the model](../../conventions/standing-requirements.md#applying-the-model)). A "goes" or weaken answer on a security control goes to the owner as a
+decision.
 
 **Avoid**:
 - Detailed implementation code

@@ -392,7 +392,7 @@ subtest 'TC-S3: round lines, flags and owner records' => sub {
 
     put_flags($d, key(200), ['x', 'applied']);
     (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
-    like($out, qr/: terminal; flags: applied 1, backlog 0, raised 0$/m, 'flags counted on the owed round');
+    like($out, qr/: terminal; flags: applied 1, backlog 0, raised 0, declined 0$/m, 'flags counted on the owed round');
     write_file("$d/changeset-reviews/testing-exec/${\ key(100)}/resolutions", "junk\n");
     (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
     like($out, qr/^      review round ${\ key(100)}: terminal; flags: unverified \(record-field-invalid\)$/m,

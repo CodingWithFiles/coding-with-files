@@ -187,17 +187,18 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 **Step 8c — Resolve every finding, then follow `control` (Task 302.4).** For each finding of a `findings` lens, judge one question — does it derive directly from a task requirement? — and record the answer as one flag. The flag is all the closure gate reads; the why goes in the report's `# Author Response` block, which the gate never reads:
 
 ```
-.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=g --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised|dropped> [--backlog-uid=<UID>] [--security]
+.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=g --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised|declined> [--backlog-uid=<UID>] [--security]
 ```
 
 `--finding` is `<lens>-<n>`, the finding's number in its report (`security-1`) — never the reviewer's own text, which came from untrusted content and must not reach a command line.
 
 - **applied** — it derives from a requirement: fix it. The fix round reviews it.
 - **backlog** — it does not, and is clearly out of scope: create the `BACKLOG.md` entry first (`backlog-manager`), then pass its UID.
-- **raised** — only an important, truly ambivalent finding ([flag](../../../.cwf/docs/glossary.md#flag)): the helper prints `ask-user` / `owner-choice: …`. Stop and put waive or re-review to the owner.
+- **raised** — an important, truly ambivalent finding, or the security exception; the [flag](../../../.cwf/docs/glossary.md#flag) entry is the one statement of when to raise: the helper prints `ask-user` / `owner-choice: …`. Stop and put waive or re-review to the owner.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+- **declined** — weighed and not worth fixing ([Weighing a finding](../../../.cwf/docs/skills/plan-review.md#weighing-a-finding), which sets its limits): write its Author Response line first, and from the second round the round's `step-back` line.
 
-**At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here. `dropped` is for a minor finding not worth fixing; write `- <lens>-<n>: dropped — <reason>` in its Author Response block first, or the helper refuses. Never drop an important or security finding, and never argue one down to minor to drop it: fix it. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, the fix of a security finding is not yours to close: put it to the owner. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
+**At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, the fix of a security finding is not yours to close: put it to the owner. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
 
 Then run `workflow-manager control --current-phase=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
 

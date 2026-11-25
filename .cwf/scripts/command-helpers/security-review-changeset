@@ -312,7 +312,8 @@ my $DEFAULT_MAX_LINES = 1000;
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
-my %opt = (phase_stem => undef, task_num => undef, max_lines => undef, verbose => 0, probe => 0);
+my %opt = (phase_stem => undef, task_num => undef, max_lines => undef, verbose => 0, probe => 0,
+           measure => 0);
 my $old_wf_step;
 for my $arg (@ARGV) {
     if    ($arg =~ /\A--phase-stem=(.+)\z/) { $opt{phase_stem} = $1 }
@@ -321,6 +322,7 @@ for my $arg (@ARGV) {
     elsif ($arg =~ /^--max-lines=(.+)$/) { $opt{max_lines} = $1 }
     elsif ($arg eq '--verbose')          { $opt{verbose} = 1 }
     elsif ($arg eq '--probe')            { $opt{probe} = 1 }
+    elsif ($arg eq '--measure')          { $opt{measure} = 1 }
     elsif ($arg eq '--help' || $arg eq '-h') {
         print_usage();
         exit 0;
@@ -329,6 +331,17 @@ for my $arg (@ARGV) {
         warn "$PROG: unknown argument: $arg\n";
         exit 1;
     }
+}
+
+# --measure (Task 312.4) always measures f-'s window, so it fixes the stem
+# itself, before the mandatory-stem check; a caller-chosen stem is refused.
+my $MEASURE_USAGE = "$PROG: --measure needs --task-num and takes no --phase-stem or --probe\n";
+if ($opt{measure}) {
+    if (defined $opt{phase_stem} || defined $old_wf_step || $opt{probe} || !defined $opt{task_num}) {
+        warn $MEASURE_USAGE;
+        exit 1;
+    }
+    $opt{phase_stem} = 'implementation-exec';
 }
 
 # --phase-stem is mandatory and must be a phase stem derived from the templates
@@ -457,6 +470,8 @@ my $rel_task_dir =
 # recorded anchor is read from.
 my $phase_file = resolve_phase_file($task_dir, $rel_task_dir,
                                         $task_info->{type}, $opt{phase_stem});
+
+measure_and_exit() if $opt{measure};
 
 # ---------------------------------------------------------------------------
 # The third-round stop (Task 302.4, parent c- D-J), `g-` review-opening runs
@@ -685,74 +700,11 @@ for my $batch (argv_batches(@untracked)) {
 # The true end tree, before any exclusion resets a path: what CWF::Upstream
 # compares with the release. $wt_top, not $top: in a linked worktree the tree
 # under review is this one, and its HEAD is the one the gate's ancestry needs.
-my $upstream = defined $rel_task_dir
-    ? CWF::Upstream::classify(git_root => $wt_top, anchor => $anchor, end => write_tree(),
-                              task_plan => "$rel_task_dir/a-task-plan.md")
-    : { state => 'none', paths => [] };
+my ($upstream, $rules, $body_specs, $cap_exclude) =
+    assemble_rules($anchor, write_tree(), \@untracked);
+my @rules      = @$rules;
+my @body_specs = @$body_specs;
 
-# --- Exclusions --------------------------------------------------------------
-# Four classes, one mechanism: git pathspecs. Assembled here because the
-# derived classes need @untracked and the staged index, only in hand from here.
-#
-# Every step below fails toward SUPPLYING. An unresolvable task directory, an
-# unreadable config, a --phase-stem this task type does not have, and a rule that
-# fails the charset scrub all yield no exclusion and therefore the wider diff.
-my @rules = (
-    declared_rules('review', 'declared-review'),
-    derived_stub_rules($rel_task_dir, $task_info->{type}, $opt{phase_stem}, \@untracked),
-    upstream_rules($upstream),
-);
-my @cap_only_rules = declared_rules('cap', 'declared-cap');
-
-# The floor: two paths a review exclusion may never remove. The first is the
-# difference between "adding a glob is a reviewable diff" and "adding a glob
-# turns this phase's review off"; the second closes self-exclusion, since the
-# whole first bound on this feature's evasion risk is that the config is
-# committed and therefore reviewable.
-#
-# Re-including them does NOT work — git's exclude magic beats a positive
-# pathspec, verified rather than assumed — so the floor is enforced over each
-# rule's own match set instead, which is a call the per-rule disclosure already
-# makes. A violating rule is DROPPED and disclosed as dropped: the offending
-# rule only, never the whole run.
-my %protected = map { $_ => 1 } grep { defined }
-    ($phase_file, defined $top ? 'implementation-guide/cwf-project.json' : undef);
-
-# And the two owner-only stores (Task 307, D9), by NAME: a phase baseline can
-# hide an approval, so an approval added and baselined in one commit must reach
-# the reviewer as a diff, not only as a count. The baseline store sits at the
-# fixed implementation-guide/, the approvals store under the task base path, so
-# a name test covers both under any base-path at either end of the window, with
-# no config read. The names come from their definitions, so a rename cannot
-# empty the floor; a same-named file elsewhere only keeps more in the review.
-my %protected_name = map { $_ => 1 } (CWF::PhaseBaseline::store_file(), CWF::PhaseSetHistory::approvals_file());
-
-my @kept;
-for my $r (@rules) {
-    my ($matched, $ok) = rule_matches($anchor, $r);
-    $r->{count} = scalar @$matched;
-    unless ($ok) {
-        # An unmatchable rule is disclosed and dropped: its breadth is unknown,
-        # and an unknown breadth must not narrow anything.
-        $r->{dropped} = 'unmatchable';
-        push @kept, $r;
-        next;
-    }
-    if (my ($hit) = grep { $protected{$_} || $protected_name{ basename($_) } } @$matched) {
-        $r->{dropped} = 'floor';
-        push @kept, $r;
-        next;
-    }
-    $r->{active} = 1;
-    push @kept, $r;
-}
-@rules = @kept;
-
-# `.review` implies `.cap`: a file nobody reviews cannot contribute to "how much
-# is there to review". Derived, so the two lists cannot drift. The converse does
-# NOT hold — tests are reviewed and discounted, deliberately.
-my @body_specs = map { $_->{spec} } grep { $_->{active} } @rules;
-my @cap_specs  = (@body_specs, map { $_->{spec} } @cap_only_rules);
 
 # --- Prior review verdicts ---------------------------------------------------
 # Summaries cross the boundary; bodies never do. Read from the wf files of this
@@ -912,19 +864,14 @@ my $out = "$scratch/security-review-changeset-$opt{phase_stem}.out";
 # minus any path matching a consumer-declared exclude glob. Git owns the
 # matching (:(glob,exclude) magic pathspecs) — no Perl path classification.
 #
-# FR1 (Task 223): task-doc markdown under directory-structure.base-path is
-# ALSO discounted always-on (unioned with the configurable excludes above).
-# Derive the pathspec ONCE — one config read, one guard pass, one diagnostic at
-# most. undef => no discount (docs count).
+# The exclude list already carries the task-doc discount (assemble_rules).
 #
 # COUNTED BEFORE THE BLOCK IS RENDERED, and that ordering is the whole of Task
 # 275's Step 7. It used to run after the block had been rendered AND the .out
 # written — so by the time the breach was known, the artefact that has to carry
 # the breach record was already on disk. Moving the count up is what makes the
 # `breach` record reachable at all. Still ONE numstat pass.
-my $doc = doc_pathspec();
-my @exclude = (@cap_specs, (defined $doc ? $doc : ()));
-my $production = count_production_lines($anchor, $end, \@exclude);
+my $production = count_production_lines($anchor, $end, $cap_exclude);
 
 # The window identity: the `# window-record` on every run, and the `# breach`
 # record too when the cap was exceeded. One value, so the two records and the
@@ -1120,6 +1067,11 @@ Options:
                    testing-exec, with --task-num): prints one line,
                    `post-round files <n> worktree <n> index <n> integrity <n>` or
                    `end-unusable <reason>`, and writes no .out, marker or ref.
+  --measure        f-'s size for cwf-exec-size (with --task-num; no --phase-stem
+                   or --probe): prints one line, `measured <n> <start> <end>`
+                   or `measurement failed: anchor missing|anchor rejected`, and
+                   writes nothing. Exit 0, or 1 on a git error or a
+                   cut-short Task Reference.
   --help           Show this message.
 
 Output:
@@ -2116,6 +2068,151 @@ sub derived_stub_rules {
 }
 
 # ---------------------------------------------------------------------------
+# --measure (Task 312.4): f-'s production edit-lines over its whole window, on
+# the cap's counting basis, for cwf-exec-size. Runs before the round stop, the
+# scratch directory, the private index and the run boundary, and every git call
+# here compares two commits, so it writes nothing. Prints exactly one line:
+#   measured <n> <start40> <end40>
+#   measurement failed: anchor missing | anchor rejected
+# and exits 0; a git failure or a cut-short Task Reference exits 1.
+#
+# Start: f-'s recorded Review Anchor, with every check the normal run applies.
+# End: the newest commit touching f-'s wf file, which the start must strictly
+# precede. A later commit that touches f-'s file (one in g-) widens the window;
+# the printed end sha shows it.
+# ---------------------------------------------------------------------------
+sub measure_and_exit {
+    my @note;
+    my ($start) = resolve_anchor_recorded($phase_file, \@note);
+    unless (defined $start) {
+        my $why = $note[0] // '';
+        if ($why eq 'no-phase-file' || $why eq 'no-recorded-anchor') {
+            print "measurement failed: anchor missing\n";
+            exit 0;
+        }
+        if ($why eq 'anchor-unreadable') {
+            warn "$PROG: cannot read the recorded anchor's commit\n";
+            exit 1;
+        }
+        print "measurement failed: anchor rejected\n";
+        exit 0;
+    }
+
+    my $end = capture_git('log', '-1', '--format=%H', 'HEAD', '--', ":(top,literal)$phase_file");
+    chomp $end;
+    unless (length $end) {
+        print "measurement failed: anchor missing\n";
+        exit 0;
+    }
+    unless ($end =~ /\A[0-9a-f]{40}\z/a) {
+        warn "$PROG: git log did not name a commit\n";
+        exit 1;
+    }
+    my (undef, $code) = CWF::Common::capture_git({ stderr => 'inherit' }, @NO_HOOKS,
+                                                 'merge-base', '--is-ancestor', $start, $end);
+    if ($code == 1 || $start eq $end) {
+        print "measurement failed: anchor rejected\n";
+        exit 0;
+    }
+    if ($code != 0) {
+        warn "$PROG: git merge-base failed (code $code)\n";
+        exit 1;
+    }
+
+    my (undef, undef, undef, $cap_exclude) = assemble_rules($start, $end, [], match_end => $end);
+    my $lines = count_production_lines($start, $end, $cap_exclude);
+    print "measured $lines $start $end\n";
+    exit 0;
+}
+
+# ---------------------------------------------------------------------------
+# The exclusion rules and both spec lists, shared by the normal run and
+# --measure (Task 312.4) so the two count on one basis. $end_tree is the tree
+# CWF::Upstream compares with the release. match_end => <commit> (--measure
+# only) makes rule_matches compare two commits; absent, it compares the anchor
+# with the worktree, as the normal run always has.
+#
+# Four classes, one mechanism: git pathspecs. Every step fails toward
+# SUPPLYING. An unresolvable task directory, an unreadable config, a
+# --phase-stem this task type does not have, and a rule that fails the charset
+# scrub all yield no exclusion and therefore the wider diff.
+#
+# The cap exclude list also carries the task-doc discount (FR1, Task 223):
+# markdown under directory-structure.base-path is discounted always-on, from
+# ONE doc_pathspec call (one config read, one diagnostic at most); undef means
+# no discount (docs count).
+#
+# Returns ($upstream, \@rules, \@body_specs, \@cap_exclude).
+# ---------------------------------------------------------------------------
+sub assemble_rules {
+    my ($anchor, $end_tree, $untracked, %o) = @_;
+    my $match_end = $o{match_end};
+    my $upstream = defined $rel_task_dir
+        ? CWF::Upstream::classify(git_root => $wt_top, anchor => $anchor, end => $end_tree,
+                                  task_plan => "$rel_task_dir/a-task-plan.md")
+        : { state => 'none', paths => [] };
+    my @rules = (
+        declared_rules('review', 'declared-review'),
+        derived_stub_rules($rel_task_dir, $task_info->{type}, $opt{phase_stem}, $untracked),
+        upstream_rules($upstream),
+    );
+    my @cap_only_rules = declared_rules('cap', 'declared-cap');
+    my (@body_specs, @cap_specs);
+
+    # The floor: two paths a review exclusion may never remove. The first is the
+    # difference between "adding a glob is a reviewable diff" and "adding a glob
+    # turns this phase's review off"; the second closes self-exclusion, since the
+    # whole first bound on this feature's evasion risk is that the config is
+    # committed and therefore reviewable.
+    #
+    # Re-including them does NOT work — git's exclude magic beats a positive
+    # pathspec, verified rather than assumed — so the floor is enforced over each
+    # rule's own match set instead, which is a call the per-rule disclosure already
+    # makes. A violating rule is DROPPED and disclosed as dropped: the offending
+    # rule only, never the whole run.
+    my %protected = map { $_ => 1 } grep { defined }
+        ($phase_file, defined $top ? 'implementation-guide/cwf-project.json' : undef);
+
+    # And the two owner-only stores (Task 307, D9), by NAME: a phase baseline can
+    # hide an approval, so an approval added and baselined in one commit must reach
+    # the reviewer as a diff, not only as a count. The baseline store sits at the
+    # fixed implementation-guide/, the approvals store under the task base path, so
+    # a name test covers both under any base-path at either end of the window, with
+    # no config read. The names come from their definitions, so a rename cannot
+    # empty the floor; a same-named file elsewhere only keeps more in the review.
+    my %protected_name = map { $_ => 1 } (CWF::PhaseBaseline::store_file(), CWF::PhaseSetHistory::approvals_file());
+
+    my @kept;
+    for my $r (@rules) {
+        my ($matched, $ok) = rule_matches($anchor, $r, $match_end);
+        $r->{count} = scalar @$matched;
+        unless ($ok) {
+            # An unmatchable rule is disclosed and dropped: its breadth is unknown,
+            # and an unknown breadth must not narrow anything.
+            $r->{dropped} = 'unmatchable';
+            push @kept, $r;
+            next;
+        }
+        if (my ($hit) = grep { $protected{$_} || $protected_name{ basename($_) } } @$matched) {
+            $r->{dropped} = 'floor';
+            push @kept, $r;
+            next;
+        }
+        $r->{active} = 1;
+        push @kept, $r;
+    }
+    @rules = @kept;
+
+    # `.review` implies `.cap`: a file nobody reviews cannot contribute to "how much
+    # is there to review". Derived, so the two lists cannot drift. The converse does
+    # NOT hold — tests are reviewed and discounted, deliberately.
+    @body_specs = map { $_->{spec} } grep { $_->{active} } @rules;
+    @cap_specs  = (@body_specs, map { $_->{spec} } @cap_only_rules);
+    my $doc = doc_pathspec();
+    return ($upstream, \@rules, \@body_specs, [@cap_specs, (defined $doc ? $doc : ())]);
+}
+
+# ---------------------------------------------------------------------------
 # One rule's own match set. Supplies BOTH the disclosure fraction and the floor
 # check from the same call, which is why the honest per-run cost is 4 + R git
 # invocations rather than two.
@@ -2124,11 +2221,14 @@ sub derived_stub_rules {
 # rule as unmatchable, because an unknown breadth must not narrow anything.
 # ---------------------------------------------------------------------------
 sub rule_matches {
-    my ($anchor, $r) = @_;
+    my ($anchor, $r, $end) = @_;
     return ([$r->{rule}], 1) if $r->{resolved};
 
+    # $end (the --measure mode only) makes it a two-tree diff, which reads no
+    # index; undef keeps the normal run's anchor-to-worktree match.
     my ($out, $ok) = capture_git_soft(
-        'diff', '--name-only', '-z', $anchor, '--', ":(top,glob)$r->{rule}");
+        'diff', '--name-only', '-z', $anchor, (defined $end ? $end : ()),
+        '--', ":(top,glob)$r->{rule}");
     return ([], 0) unless $ok;
     return ([ grep { length } split /\0/, $out ], 1);
 }

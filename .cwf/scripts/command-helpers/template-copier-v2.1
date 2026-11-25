@@ -829,7 +829,7 @@ sub copy_templates {
         my $dest_file = "$dest/$filename";
 
         # Read pool template, as characters: md_section's spliced convention
-        # text is characters too (`**R1 — Correct**`), and the write encodes
+        # text is characters too (it is non-ASCII: an em-dash), and the write encodes
         # once. Mixing bytes with it would latin-1-upgrade any non-ASCII in
         # {{description}} into mojibake, and plan-mechanical-check would then
         # report a standing-requirements deviation on that task forever.

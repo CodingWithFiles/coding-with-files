@@ -308,8 +308,8 @@ template, not here.
 
 ## Standing requirements
 
-Every task carries four standing requirements — `R1 Correct`, `R2 Clear`,
-`R3 Simple`, `R4 Efficient` — which precede and outrank its own, and rank
+Every task carries four standing requirements — `Useful`, `Correct`,
+`Simple`, `Efficient` — which precede and outrank its own, and rank
 against each other in that order. They are defined **once**, in
 `.cwf/docs/conventions/standing-requirements.md`, and appear verbatim in the
 task's `b-requirements-plan.md`.
@@ -319,13 +319,48 @@ this file would fail the Inclusion bar's second gate by creating a second
 definitional home that can drift from the first — which is the defect the
 convention exists to prevent.
 
-When a finding turns on one of them, **cite it by identifier** (`R3`, not "it
-is too complex"): the identifier tells the author which standard the finding
+When a finding turns on one of them, **cite it by name** (`Simple`, not "it
+is too complex"): the name tells the author which standard the finding
 appeals to and where the argument was already settled.
 
-`R` is its own namespace. It is unrelated to `FR`/`NFR`, which number a task's
-own requirements, and to `FR4(a–e)`, which are CWF's security threat
-categories.
+**Grade every finding.** Close each numbered finding with one line of its own:
+
+```
+Grade: <Objective>, <weight>
+```
+
+`<Objective>` is the one the finding's fix serves: `Useful`, `Correct`, `Simple` or
+`Efficient`. `<weight>` is `important` or `minor`: a size on that objective, as the
+[important finding](../glossary.md#important-finding) entry defines it. Nothing else goes
+on the line. The grade is your proposal; the author weighs it.
+
+**Every lens but security also raises `Simple` and `Efficient` findings** within its
+own domain, as well as its focus:
+
+- improvements: a step whose output nothing reads;
+- misalignment: a new check that repeats one an existing helper already makes;
+- robustness: a guard that can never fire, because an earlier check already rejects
+  the case;
+- best-practice: a hand-rolled routine where the language's core library has one.
+
+**"Remove this" is a finding.** A non-security lens may propose removing or reducing
+code the plan or changeset touches. For existing code, the evidence is that no live
+caller exists in any of the [caller
+categories](../dead-code-audit.md#caller-categories); a grep hit alone is not enough.
+For proposed code, use the [plan-time
+heuristics](../dead-code-audit.md#plan-time-heuristics). State what the removal loses.
+Report it; never cut it yourself. A doubt about the goal itself goes to the owner
+([Goal integrity and scope changes](#goal-integrity-and-scope-changes)).
+
+**Security** is weighed as [Applying the
+model](../conventions/standing-requirements.md#applying-the-model) says, not restated
+here:
+
+- a security-lens finding grades `Correct, important`;
+- another lens's finding named in its `security:` key keeps its own objective and is
+  `important`;
+- a finding that proposes removing or weakening a security control goes in the
+  `security:` key.
 
 ## Goal integrity and scope changes
 

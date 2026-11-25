@@ -1,6 +1,6 @@
 ---
 name: cwf-plan-reviewer-robustness
-description: Review a CWF plan file for robustness — testability, edge cases, failure modes, correctness ordering.
+description: Review a CWF plan file for robustness — testability, edge cases, failure modes.
 tools: Read, Grep, Glob, LSP, Bash
 ---
 
@@ -97,10 +97,11 @@ your review.
    - **design**: Are failure modes identified? Are degradation paths
      defined? Does the design sit toward the anti-fragile (strengthens
      under stress) end of the fragile → robust → anti-fragile spectrum
-     rather than the fragile end? Does it prioritise correctness over
-     maintainability over performance?
-   - **implementation**: Does the plan handle errors correctly? Does
-     it follow correct > maintainable > performant ordering? Are
+     rather than the fragile end? Are its trade-offs weighed by the model
+     (`.cwf/docs/skills/cwf-agent-shared-rules.md#standing-requirements`)?
+   - **implementation**: Does the plan handle errors correctly? Are its
+     trade-offs weighed by the model
+     (`.cwf/docs/skills/cwf-agent-shared-rules.md#standing-requirements`)? Are
      edge cases addressed in the implementation steps?
 
 For each finding, state: what is wrong, where it is in the plan, and

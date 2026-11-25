@@ -160,6 +160,7 @@ subtest 'AC3(b): each single-task helper refuses the v2.0 task' => sub {
             '--resolution=applied'],
         ["$H/task-workflow", 'delete', '31'],
         ["$H/cwf-active-hours", '31'],
+        ["$H/cwf-exec-size", '--task-num=31'],
         ["$H/checkpoints-branch-manager", 'verify', '31'],
         ["$ROOT/.cwf/scripts/migrations/migrate-v2.1-file-order", '31'],
     );

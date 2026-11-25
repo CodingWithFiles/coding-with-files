@@ -29,6 +29,14 @@
 
 **Structure**: Defined in workflow file template (`.cwf/templates/pool/`).
 
+**Size against plan**: run `.cwf/scripts/command-helpers/cwf-exec-size --task-num=<num>`
+before this phase's review round and paste its block under `### Size against plan`. It
+compares f-'s production edit-lines, counted as the review cap counts them, with d-'s
+`**Expected size**`. The outcome is `over` when measured exceeds 1.5 × expected; the
+factor is provisional, set from one data point, and later retrospectives revisit it.
+For `over`, replace the reason slot with one line: `bought:` and what the excess bought,
+or `estimate:` and why the estimate was wrong. Neither outcome blocks the phase.
+
 **Checkpoint Commit**: See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 
 **Transition Triggers**:

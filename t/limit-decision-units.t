@@ -111,8 +111,11 @@ subtest 'TC-4: resolutions carry dropped and designations' => sub {
         key => ('c' x 12) . '-1', flags => [['security', $k, 'dropped']],
         security => [['robustness', CWF::TaskState::finding_key('robustness-1')]]);
     ok(defined $o, 'composes') or diag $why;
-    like($o, qr/^finding security $k dropped$/m, 'the dropped line');
+    like($o, qr/^finding security $k dropped$/m, 'the legacy dropped line');
     like($o, qr/^security robustness [0-9a-f]{12}$/m, 'the security line');
+    my ($o2, $why2) = CWF::TaskState::compose_resolutions(task => '1', letter => 'f',
+        key => ('c' x 12) . '-1', flags => [['security', $k, 'declined']]);
+    like($o2 // $why2, qr/^finding security $k declined$/m, 'the declined line (312.3)');
     ok(!defined((CWF::TaskState::compose_resolutions(task => '1', letter => 'f',
         key => ('c' x 12) . '-1', flags => [],
         security => [['robustness', $k], ['robustness', $k]]))[0]), 'a duplicate designation refused');
@@ -209,16 +212,16 @@ subtest 'TC-3: author_response_line reads the author\'s region only' => sub {
                 rev => 'a' x 40, key => 'k', over_cap => 'no', version => '2.2' };
     my $header = CWF::ReportPreserve::compose_header($run, 'robustness', 'findings');
     my $body = CWF::IO::encode_text(
-        "1. **x**\n- robustness-1: dropped \x{2014} the reviewer wrote this\n", 'body');
+        "1. **x**\n- robustness-1: declined \x{2014} the reviewer wrote this\n", 'body');
     my $kept = $header . "\n" . $body;
     my $bound = CWF::ReportPreserve::body_bound($kept);
     is($bound->[0], length("\n$body"), 'the bound is the octets after the stub');
     my ($l, $why) = CWF::ReportPreserve::author_response_line($kept, 'robustness-1', $bound);
     ok(!$l, 'a line in the reviewer body supplies nothing') and like($why, qr/no Author Response line/);
-    my $line = CWF::IO::encode_text("- robustness-1: dropped \x{2014} not worth it\n", 'line');
+    my $line = CWF::IO::encode_text("- robustness-1: declined \x{2014} not worth it\n", 'line');
     (my $filled = $kept) =~ s/(# Author Response\n)/$1$line/;
     ($l) = CWF::ReportPreserve::author_response_line($filled, 'robustness-1', $bound);
-    is_deeply($l, { verb => 'dropped', reason => 'not worth it' }, 'the author\'s line reads');
+    is_deeply($l, { verb => 'declined', reason => 'not worth it' }, 'the author\'s line reads');
     ($l, $why) = CWF::ReportPreserve::author_response_line($filled . 'x', 'robustness-1', $bound);
     ok(!$l, 'a body that no longer matches its digest is refused');
     ($l, $why) = CWF::ReportPreserve::author_response_line($filled, 'robustness-1', undef);
@@ -230,13 +233,30 @@ subtest 'TC-16: one home for the rule and the raise criterion' => sub {
     my $root = "$FindBin::Bin/..";
     my $g = must_read_text("$root/.cwf/docs/glossary.md");
     like($g, qr/^## round limit$/m, 'the glossary states the rule');
-    like($g, qr/\*\*only an important finding that is truly ambivalent\*\*/, 'and the raise criterion');
+    my ($raised) = $g =~ /^(- `raised` — .*?)^This entry is the one statement of when to raise\.$/ms;
+    ok(defined $raised, 'the flag entry has one raised item, closed by the one-statement line');
+    like($raised // '', qr/\A- `raised` — \*\*an important finding that is truly ambivalent\*\*/,
+         'and the raise criterion');
+    like($raised // '', qr/removing\s+or\s+weakening\s+a\s+security\s+control/,
+         'which names the security exception (312.2)');
+    my $only = qr/only\s+(?:for\s+)?an\s+important/;
+    for my $p ('.cwf/docs/glossary.md', '.cwf/docs/skills/plan-review.md',
+               '.cwf/scripts/command-helpers/cwf-record-finding-resolution') {
+        unlike(must_read_text("$root/$p"), $only, "$p keeps no \"only an important\" criterion (312.2)");
+    }
     for my $s (qw(requirements-plan design-plan implementation-plan implementation-exec testing-exec)) {
         my $t = must_read_text("$root/.claude/skills/cwf-$s/SKILL.md");
         like($t, qr{glossary\.md#flag}, "cwf-$s links the flag entry");
         like($t, qr{glossary\.md#round-limit}, "cwf-$s links the round limit");
         unlike($t, qr/a raised flag sends the phase/, "cwf-$s does not restate the criterion");
+        unlike($t, $only, "cwf-$s keeps no \"only an important\" criterion (312.2)");
+        like($t, qr{plan-review\.md#weighing-a-finding}, "cwf-$s links the weighing home (312.3)");
+        unlike($t, qr/Never drop an important|resolution=<[a-z|]*dropped/,
+               "cwf-$s restates no weighing rule and offers no dropped value");
     }
+    my $pr = must_read_text("$root/.cwf/docs/skills/plan-review.md");
+    is(scalar(() = $pr =~ /^#### Weighing a finding$/mg), 1, 'plan-review.md holds the one home');
+    like($g, qr{plan-review\.md#weighing-a-finding}, 'the glossary flag entry links it');
     like(must_read_text("$root/.cwf/scripts/command-helpers/cwf-record-finding-resolution"),
          qr{glossary\.md#flag}, 'the helper POD links the flag entry');
     done_testing;

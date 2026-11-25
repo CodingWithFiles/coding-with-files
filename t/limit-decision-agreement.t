@@ -193,8 +193,25 @@ my %REPORTS = (robustness => report(2, 2), security => report(1, undef));
 my ($root, $dir, $scratch, $parent) = repo();
 my $wf = "$dir/f-implementation-exec.md";
 
+# The kept report of $lens with @lines added to its Author Response block (or,
+# with body => 1, above its ## Findings, inside the reviewer's own text); the
+# restore sub puts the kept bytes back.
+my $DASH = "\xe2\x80\x94";
+sub with_lines {
+    my ($dir, $key, $lens, $lines, %o) = @_;
+    my $report = "$dir/changeset-reviews/implementation-exec/$key/$lens.md";
+    my $kept = must_read_bytes($report);
+    my $add = join '', map { "$_\n" } @$lines;
+    my $new = $o{body} ? $kept =~ s/(\n## Findings\n)/\n$add$1/r
+                       : $kept =~ s/(# Author Response\n)/$1$add/r;
+    die "no insertion point in $report" if $new eq $kept;
+    write_file_bytes($report, $new);
+    return sub { write_file_bytes($report, $kept) };
+}
+
+my $key1;
 subtest 'below the limit: the old rules, and dropped is refused (AC1, AC2)' => sub {
-    my $key = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+    my $key = $key1 = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
     my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $key);
     is($rec->{limit}, 3, 'the round records its limit');
     like($rec->{ignored} // '', qr/\A[0-9a-f]{12}\z/, 'and the ignored digest');
@@ -204,18 +221,199 @@ subtest 'below the limit: the old rules, and dropped is refused (AC1, AC2)' => s
     is((CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf))[0], 'not-at-limit',
        'the decision says not-at-limit');
     my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
-    isnt($rc, 0, 'dropped is refused below the limit');
-    like($e, qr/only for a round at the round limit/, '...naming why');
+    isnt($rc, 0, 'dropped is no longer written');
+    like($e, qr/use --resolution=declined/, '...naming its replacement');
     is_deeply(control_of($root, 'f'),
               ['continue', 'record a flag for each finding (cwf-record-finding-resolution)'],
               'control answers as before');
     done_testing;
 };
 
+# Task 312.3: declined below the limit, at the recorder (TC-1, TC-2, TC-4).
+subtest 'declined below the limit: the recorder' => sub {
+    my $key = $key1;
+    put_flags($dir, 'f', $key, []);
+    my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'no Author Response line: refused');
+    like($e, qr/'- robustness-1: declined \x{2014} <reason naming an objective>'/,
+         '...naming the line to write');
+    my $restore = with_lines($dir, $key, 'robustness', ["- robustness-1: declined $DASH not worth it"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'a reason naming no objective: refused');
+    like($e, qr/names no objective.*Useful, Correct, Simple or Efficient/, '...naming them');
+    $restore->();
+    $restore = with_lines($dir, $key, 'robustness', ["- robustness-1: declined $DASH correct already"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'a lower-case objective is not one');
+    $restore->();
+    $restore = with_lines($dir, $key, 'robustness', ["- robustness-1: applied $DASH fixed"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'another verb: refused');
+    like($e, qr/says 'applied', not declined/, '...naming it');
+    $restore->();
+    $restore = with_lines($dir, $key, 'robustness', ["- robustness-1: declined $DASH "]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'an empty reason: refused');
+    $restore->();
+    $restore = with_lines($dir, $key, 'robustness',
+                          ["- robustness-1: declined $DASH the guard costs more than it saves (Simple)"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--security', '--resolution=declined');
+    isnt($rc, 0, 'declined with --security in the same call: refused');
+    put_flags($dir, 'f', $key, []);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    is($rc, 0, 'a reason naming an objective: recorded below the limit') or diag "$o$e";
+    my ($res) = CWF::TaskState::resolutions_read($dir, family => 'changeset', letter => 'f', key => $key);
+    is($res->{flags}[0]{resolution}, 'declined', '...as declined');
+    $restore->();
+    $restore = with_lines($dir, $key, 'robustness', ["- robustness-2: declined $DASH not needed (Simple)"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-2', '--resolution=declined');
+    isnt($rc, 0, 'a reviewer-designated security finding is never declined');
+    like($e, qr/security finding: it is never declined/, '...naming why');
+    $restore->();
+    ($rc, $o, $e) = flag($root, 'f', $key, 'security-1', '--resolution=declined');
+    isnt($rc, 0, 'a security-lens finding is never declined');
+    like($e, qr/security finding: it is never declined/, '...for that reason');
+    for my $how ('applied', 'declined') {
+        ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-3', "--resolution=$how");
+        isnt($rc, 0, "$how on a label past the count: refused");
+        like($e, qr/robustness-3 is not a finding of round \S+: the robustness report has 2/,
+             '...naming the count');
+    }
+    # A lens whose count cannot be read: declined only is refused.
+    my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $key);
+    my $back = rewrite_round($dir, 'f', $key,
+        detail => { robustness => { %{ $rec->{lens_detail}{robustness} }, count => undef } });
+    put_flags($dir, 'f', $key, []);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'declined on a lens with no readable count: refused');
+    like($e, qr/no readable finding count/, '...naming the cause');
+    for my $r (['applied'], ['backlog', "--backlog-uid=$UID"], ['raised']) {
+        ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', "--resolution=$r->[0]", @$r[1 .. $#$r]);
+        is($rc, 0, "$r->[0] on that lens: recorded") or diag "$o$e";
+        put_flags($dir, 'f', $key, []);
+    }
+    $back->();
+    put_flags($dir, 'f', $key, []);
+    done_testing;
+};
+
+# Task 312.3: a round holding a decline is settled finding by finding (TC-6).
+subtest 'declined below the limit: the gate' => sub {
+    my $key = $key1;
+    my $NOUID = 'B' x 22;
+    my @gate = (
+        ['declined and backlogged: closes', [[robustness => 1, 'declined'],
+            [robustness => 2, 'backlog', $UID], [security => 1, 'backlog', $UID]], undef, undef],
+        ['backlog only, no decline: closes as before', [[robustness => 1, 'backlog', $UID],
+            [security => 1, 'backlog', $UID]], undef, undef],
+        ['a decline and an applied: fix', [[robustness => 1, 'declined'],
+            [robustness => 2, 'applied'], [security => 1, 'backlog', $UID]], undef, 'fix'],
+        ['a lens partly flagged: flag', [[robustness => 1, 'declined'],
+            [security => 1, 'backlog', $UID]], undef, 'flag'],
+        ['a decline and a raised: owner', [[robustness => 1, 'declined'],
+            [robustness => 2, 'raised'], [security => 1, 'backlog', $UID]], undef, 'owner'],
+        ['raised with an unflagged finding: owner, not flag', [[robustness => 1, 'declined'],
+            [robustness => 2, 'raised']], undef, 'owner'],
+        ['raised with an applied: owner, not fix', [[robustness => 1, 'declined'],
+            [robustness => 2, 'raised'], [security => 1, 'applied']], undef, 'owner'],
+        ['an unmapped decline: owner', [[robustness => 1, 'declined'], [robustness => 3, 'declined'],
+            [robustness => 2, 'backlog', $UID], [security => 1, 'backlog', $UID]], undef, 'owner'],
+        ['a declined security finding: owner', [[robustness => 1, 'declined'],
+            [robustness => 2, 'declined'], [security => 1, 'backlog', $UID]], undef, 'owner'],
+        ['a decline then --security: owner', [[robustness => 1, 'declined'],
+            [robustness => 2, 'backlog', $UID], [security => 1, 'backlog', $UID]],
+            [[robustness => 1]], 'owner'],
+        ['owner and unflagged mixed: owner', [[robustness => 1, 'declined'],
+            [robustness => 3, 'declined']], undef, 'owner'],
+        ['a backlog flag with no entry: owner', [[robustness => 1, 'declined'],
+            [robustness => 2, 'backlog', $NOUID], [security => 1, 'backlog', $UID]], undef, 'owner'],
+        ['a legacy dropped flag is a decline', [[robustness => 1, 'dropped'],
+            [robustness => 2, 'backlog', $UID], [security => 1, 'backlog', $UID]], undef, undef],
+    );
+    for my $g (@gate) {
+        my ($label, $flags, $sec, $route) = @$g;
+        put_flags($dir, 'f', $key, $flags, $sec);
+        my ($class, $d) = CWF::TaskState::finding_resolution_refusal($wf, 'f');
+        is(defined $class ? $d->{route} : 'closes', $route // 'closes', $label);
+    }
+    my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $key);
+    my $back = rewrite_round($dir, 'f', $key,
+        detail => { robustness => { %{ $rec->{lens_detail}{robustness} }, count => undef } });
+    put_flags($dir, 'f', $key, [[robustness => 1, 'declined'], [robustness => 2, 'backlog', $UID],
+                                [security => 1, 'backlog', $UID]]);
+    my ($class, $d) = CWF::TaskState::finding_resolution_refusal($wf, 'f');
+    is(defined $class ? $d->{route} : 'closes', 'owner', 'a decline on a lens with no count: owner');
+    # The migration's shape (TC-9): a count-less round, one backlog per lens, no
+    # decline, is judged per lens as before and closes.
+    put_flags($dir, 'f', $key, [[robustness => 1, 'backlog', $UID], [security => 1, 'backlog', $UID]]);
+    ($class, $d) = CWF::TaskState::finding_resolution_refusal($wf, 'f');
+    is(defined $class ? $d->{route} : 'closes', 'closes', 'no decline, no count, a backlog per lens: closes');
+    $back->();
+    put_flags($dir, 'f', $key, [[robustness => 1, 'declined'], [robustness => 2, 'backlog', $UID],
+                                [security => 1, 'backlog', $UID]]);
+    my ($rounds) = CWF::TaskState::phase_review_audit($wf);
+    is($rounds->[-1]{resolutions}{declined}, 1, 'the walk counts the decline (TC-8)');
+    put_flags($dir, 'f', $key, [[robustness => 1, 'dropped']]);
+    ($rounds) = CWF::TaskState::phase_review_audit($wf);
+    is($rounds->[-1]{resolutions}{declined}, 1, '...and a legacy dropped as one');
+    put_flags($dir, 'f', $key, []);
+    done_testing;
+};
+
 my $key;
 subtest 'three rounds reach the limit' => sub {
     sleep 1;
-    round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+    my $key2 = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+
+    # Task 312.3: the step back, from the second counted round (TC-5).
+    my ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    isnt($rc, 0, 'round 2 with no step-back line: refused');
+    like($e, qr/'- step-back: yes \x{2014} <what changes>'/, '...naming the line to write');
+    like($e, qr/robustness: .*; security: /, '...and each report with its own cause');
+    my $restore = with_lines($dir, $key2, 'robustness', ["- step-back: no $DASH none"], body => 1);
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    isnt($rc, 0, 'a step-back line only in a reviewer body: refused');
+    $restore->();
+    $restore = with_lines($dir, $key2, 'robustness', ["- step-back: maybe $DASH none"]);
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    isnt($rc, 0, 'a wrong verb: refused');
+    like($e, qr/says 'maybe', not yes or no/, '...naming it');
+    $restore->();
+    $restore = with_lines($dir, $key2, 'robustness', ["- step-back: no $DASH "]);
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    isnt($rc, 0, 'an empty text: refused');
+    $restore->();
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=raised');
+    is($rc, 0, 'raised is not gated') or diag "$o$e";
+    put_flags($dir, 'f', $key2, []);
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--security');
+    is($rc, 0, '--security alone is not gated') or diag "$o$e";
+    rename $wf, "$wf.away" or die "rename: $!";
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--security');
+    is($rc, 0, '...nor with the phase file missing') or diag "$o$e";
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    isnt($rc, 0, 'applied with the phase file missing: refused');
+    like($e, qr/cannot count.*Put this to the owner/, '...to the owner');
+    rename "$wf.away", $wf or die "rename: $!";
+    put_flags($dir, 'f', $key2, []);
+    my $mig = "$dir/changeset-reviews/implementation-exec/migrated";
+    write_file($mig, "not a migrated record\n");
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    isnt($rc, 0, 'an unreadable migrated-rounds record: refused');
+    like($e, qr/migrated-rounds record cannot be read.*Put this to the owner/, '...with its cause');
+    my ($m, $mwhy) = CWF::TaskState::compose_migrated_record(task => '1', letter => 'f', keys => [$key1]);
+    die "compose_migrated_record: $mwhy" unless defined $m;
+    write_file_bytes($mig, $m);
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    is($rc, 0, 'a migrated predecessor does not count: not gated') or diag "$o$e";
+    unlink $mig or die "unlink: $!";
+    put_flags($dir, 'f', $key2, []);
+    $restore = with_lines($dir, $key2, 'security', ["- step-back: no $DASH the findings are local"]);
+    ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
+    is($rc, 0, 'the line in another findings report: recorded') or diag "$o$e";
+    $restore->();
+    put_flags($dir, 'f', $key2, []);
+
     sleep 1;
     $key = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
     is(CWF::TaskState::at_limit($dir, 'changeset', 'f', $wf), 1, 'at the limit');
@@ -244,6 +442,15 @@ my @CASES = (
      'owner flags', 'limit-needs-owner flags'],
     ['a flag out of range', sub { put_flags($dir, 'f', $key,
         [@all_applied, [robustness => 3, 'applied']]) },
+     'owner flags', 'limit-needs-owner flags'],
+    ['a legacy minor dropped flag', sub { put_flags($dir, 'f', $key,
+        [[robustness => 1, 'dropped'], @all_applied[1, 2]]) },
+     'agent-close', 'closes'],
+    ['a minor finding declined', sub { put_flags($dir, 'f', $key,
+        [[robustness => 1, 'declined'], @all_applied[1, 2]]) },
+     'agent-close', 'closes'],
+    ['a decline then --security', sub { put_flags($dir, 'f', $key,
+        [[robustness => 1, 'declined'], @all_applied[1, 2]], [[robustness => 1]]) },
      'owner flags', 'limit-needs-owner flags'],
 );
 
@@ -406,44 +613,50 @@ subtest 'AC12: an owner waiver stands in place of the close' => sub {
     done_testing;
 };
 
-subtest 'AC2: the dropped flag and its Author Response line' => sub {
+subtest 'AC2: the declined flag and its Author Response line, at the limit' => sub {
     put_flags($dir, 'f', $key, []);
-    my $report = "$dir/changeset-reviews/implementation-exec/$key/robustness.md";
-    my $kept = must_read_bytes($report);
-    my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    my $sb = "- step-back: no $DASH the findings are local";
+    my $restore = with_lines($dir, $key, 'robustness', [$sb]);
+    my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
     isnt($rc, 0, 'no Author Response line: refused');
     like($e, qr/Author Response line/, '...naming it');
+    $restore->();
 
     # A line inside the reviewer's own body supplies nothing.
-    # Octets: the kept report is bytes, so the dash goes in as its UTF-8.
-    my $dash = "\xe2\x80\x94";
-    my $forged = $kept =~ s/(\n## Findings\n)/\n- robustness-1: dropped $dash the reviewer says so$1/r;
-    write_file_bytes($report, $forged);
-    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    my $r1 = with_lines($dir, $key, 'robustness', ["- robustness-1: declined $DASH says so (Simple)"],
+                        body => 1);
+    my $r2 = with_lines($dir, $key, 'robustness', [$sb]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
     isnt($rc, 0, 'a line in the reviewer body: refused');
+    $r2->();
+    $r1->();
 
-    my $stub = "# Author Response\n";
-    my $with = sub { my ($line) = @_; (my $x = $kept) =~ s/\Q$stub\E/$stub$line/; $x };
-    write_file_bytes($report, $with->("- robustness-1: dropped $dash \n"));
-    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
-    isnt($rc, 0, 'an empty reason: refused');
-    write_file_bytes($report, $with->("- robustness-1: applied $dash fixed\n"));
-    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
-    isnt($rc, 0, 'another verb: refused');
-    write_file_bytes($report, $with->("- robustness-1: dropped $dash not worth it\n"));
-    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    $restore = with_lines($dir, $key, 'robustness', [$sb, "- robustness-1: declined $DASH not worth it (Simple)"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
     is($rc, 0, 'a valid line: recorded') or diag "$o$e";
-    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-2', '--resolution=dropped');
-    isnt($rc, 0, 'a reviewer-designated security finding is never dropped');
+    $restore->();
+    $restore = with_lines($dir, $key, 'robustness', [$sb, "- robustness-2: declined $DASH no (Simple)"]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-2', '--resolution=declined');
+    isnt($rc, 0, 'a reviewer-designated security finding is never declined');
     like($e, qr/security finding/, '...naming why');
-    ($rc, $o, $e) = flag($root, 'f', $key, 'security-1', '--resolution=dropped');
-    isnt($rc, 0, 'a security-lens finding is never dropped');
-    write_file_bytes($report, $kept);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'security-1', '--resolution=declined');
+    isnt($rc, 0, 'a security-lens finding is never declined');
+    like($e, qr/security finding: it is never declined/, '...for that reason');
+
+    # A legacy record keeps its value when a flag is added (FR6).
+    put_flags($dir, 'f', $key, [[robustness => 1, 'dropped']]);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'security-1', '--resolution=applied');
+    is($rc, 0, 'a flag added to a legacy record') or diag "$o$e";
+    my ($res) = CWF::TaskState::resolutions_read($dir, family => 'changeset', letter => 'f', key => $key);
+    my ($legacy) = grep { $_->{lens} eq 'robustness' } @{ $res->{flags} };
+    is($legacy->{resolution}, 'dropped', '...leaves its dropped line');
+    $restore->();
     done_testing;
 };
 
 subtest 'AC2, NFR4: --security is raise-only' => sub {
     put_flags($dir, 'f', $key, []);
+    my $restore = with_lines($dir, $key, 'robustness', ["- step-back: no $DASH the findings are local"]);
     my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--security');
     is($rc, 0, 'a designation is recorded') or diag "$o$e";
     ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=applied');
@@ -451,6 +664,7 @@ subtest 'AC2, NFR4: --security is raise-only' => sub {
     my ($res) = CWF::TaskState::resolutions_read($dir, family => 'changeset', letter => 'f', key => $key);
     ok($res->{security}{ 'robustness ' . CWF::TaskState::finding_key('robustness-1') },
        'keeps the designation');
+    $restore->();
     done_testing;
 };
 
@@ -537,7 +751,7 @@ subtest 'TC-11: the walk names the close, and the close only once Finished' => s
     is(walk_of($root), "code review: agent close eligible (round $key)", 'In Progress: eligible');
     my $t = must_read_text($wf);
     CWF::TaskState::status_set($wf, 'Finished');
-    like(walk_of($root), qr/\Acode review: AGENT-CLOSED \(round \Q$key\E; fixed unreviewed 3, dropped 0\b/,
+    like(walk_of($root), qr/\Acode review: AGENT-CLOSED \(round \Q$key\E; fixed unreviewed 3, declined 0\b/,
          'Finished: AGENT-CLOSED with its counts');
     write_file($wf, $t);
     put_flags($dir, 'f', $key, []);
@@ -585,6 +799,9 @@ subtest 'TC-5: in g-, a security fix at the limit is the owner\'s' => sub {
         sleep 1 if $i > 1;
         $gk = round($gr, $gd, $gs, $gp, 'g', \%REPORTS);
     }
+    my $report = "$gd/changeset-reviews/testing-exec/$gk/robustness.md";
+    write_file_bytes($report, must_read_bytes($report)
+        =~ s/(# Author Response\n)/$1- step-back: no $DASH the findings are local\n/r);
     my ($rc, $o, $e) = flag($gr, 'g', $gk, 'security-1', '--resolution=applied');
     isnt($rc, 0, 'applied on a security-lens finding: refused');
     like($e, qr/put it to the owner/, '...naming the owner');
@@ -592,6 +809,21 @@ subtest 'TC-5: in g-, a security fix at the limit is the owner\'s' => sub {
     isnt($rc, 0, 'applied on a designated one: refused');
     ($rc, $o, $e) = flag($gr, 'g', $gk, 'robustness-1', '--resolution=applied');
     is($rc, 0, 'applied on a minor one: recorded') or diag "$o$e";
+    done_testing;
+};
+
+subtest 'a lens that reported no findings takes no flag (312.3)' => sub {
+    my ($nr, $nd, $ns, $np) = repo();
+    my $clean = "# Report\n\nNothing.\n\n```cwf-review\nstate: no findings\nsummary: s\n```\n";
+    my $nk = round($nr, $nd, $ns, $np, 'f', { robustness => report(1, undef), misalignment => $clean });
+    for my $r (['applied'], ['backlog', "--backlog-uid=$UID"], ['raised']) {
+        my ($rc, $o, $e) = flag($nr, 'f', $nk, 'misalignment-1', "--resolution=$r->[0]", @$r[1 .. $#$r]);
+        isnt($rc, 0, "$r->[0] on a no-findings lens: refused");
+        like($e, qr/lens misalignment reported 'no findings' in round \S+, not findings/,
+             '...naming the lens state');
+    }
+    my ($rc, $o, $e) = flag($nr, 'f', $nk, 'robustness-1', '--resolution=applied');
+    is($rc, 0, 'a findings lens in the same round still takes one') or diag "$o$e";
     done_testing;
 };
 

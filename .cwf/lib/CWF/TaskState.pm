@@ -130,6 +130,8 @@ our @EXPORT_OK = qw(
     at_limit
     limit_decision
     is_security_finding
+    round_labels
+    counted_rounds
 );
 
 our $VERSION = '1.0.0';
@@ -1621,9 +1623,10 @@ C<compose_round> is with C<round_record_read>.
 =cut
 
 my $RESOLUTIONS_MAX_BYTES = 65536;
-my %RESOLUTION = map { $_ => 1 } qw(applied backlog raised dropped);
+# `dropped` is the pre-312.3 spelling of `declined`: still read, never newly written.
+my %RESOLUTION = map { $_ => 1 } qw(applied backlog raised declined dropped);
 my $RESOLUTION_LINE_RE =
-    qr/\Afinding (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12}) (?:(?<res>applied|raised|dropped)|(?<res>backlog) (?<uid>[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?))\z/a;
+    qr/\Afinding (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12}) (?:(?<res>applied|raised|declined|dropped)|(?<res>backlog) (?<uid>[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?))\z/a;
 # The author's security designation of one finding (Task 305, c- D3): raise-only.
 my $SECURITY_LINE_RE = qr/\Asecurity (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12})\z/a;
 
@@ -3372,7 +3375,11 @@ Every C<findings> lens needs at least one flag in the round's C<resolutions>
 record, and every flag must be C<backlog> with its UID in C<BACKLOG.md>. The one
 route, decided here: C<flag> (some C<findings> lens has no flag yet), C<owner> (a
 C<raised> flag, or an open flag that is not C<applied>), C<fix> (every open flag
-is C<applied>). A verified Waived owner record naming the round clears both
+is C<applied>). A round holding a C<declined> (or legacy C<dropped>) flag is
+judged per finding instead: every finding of C<round_labels> flagged, each
+C<declined> (never a security finding) or C<backlog> with its entry, else
+C<owner> (an unmapped flag, an uncounted lens, C<raised>, a missing entry, a
+declined security finding), C<flag> or C<fix>, in that order. A verified Waived owner record naming the round clears both
 classes. No round, or a latest round with no usable record, is the empty list:
 the other clauses govern those. A C<resolutions> record that is present but does
 not verify B<dies> naming its cause, as does an owner record that cannot be read.
@@ -3409,6 +3416,14 @@ sub finding_resolution_refusal {
     my @flags = $res ? @{ $res->{flags} } : ();
     my $uids  = grep({ $_->{resolution} eq 'backlog' } @flags) ? backlog_uids($file_path) : {};
 
+    # A round holding a decline is settled finding by finding (Task 312.3, c- DD4):
+    # one decline must not close a lens with other findings open. A round with
+    # none is judged per lens, as before, so older verdicts stand.
+    if (grep { _is_declined_resolution($_->{resolution}) } @flags) {
+        my $route = _declined_round_route($rec, $res, \@flags, $uids);
+        return defined $route ? (REFUSAL_FINDING_UNRESOLVED, {route => $route}) : ();
+    }
+
     my ($unflagged, @open);
     for my $lens (@findings) {
         my @mine = grep { $_->{lens} eq $lens } @flags;
@@ -3420,6 +3435,44 @@ sub finding_resolution_refusal {
               : (grep { $_->{resolution} ne 'applied' } @open)      ? 'owner'
               :                                                      'fix';
     return (REFUSAL_FINDING_UNRESOLVED, {route => $route});
+}
+
+# The route for a below-limit round holding a decline, or undef when every
+# finding is settled. Owner first (fail closed), then flag, then fix: flagging
+# cannot clear an owner condition, so the author is not sent to flag first.
+sub _declined_round_route {
+    my ($rec, $res, $flags, $uids) = @_;
+    my ($label, $uncounted) = round_labels($rec);
+    return 'owner' if @$uncounted;
+    my %flagged;
+    for my $f (@$flags) {
+        my ($condition) = _flag_owner_cause($f, $label, $rec, $res, $uids);
+        return 'owner' if defined $condition;
+        $flagged{"$f->{lens} $f->{finding}"} = $f->{resolution};
+    }
+    return 'flag' if grep { !exists $flagged{$_} } keys %$label;
+    return 'fix'  if grep { $_ eq 'applied' } values %flagged;
+    return;
+}
+
+# The owner checks one flag must pass in both gates, so the below-limit route
+# and the at-limit decision cannot drift: (condition, detail) when the flag
+# needs the owner, else (undef, [lens, n]). $uids undef skips the backlog-entry
+# check, which the at-limit decision makes later, and only outside records_only.
+# $key, when given, names the round in the detail.
+sub _flag_owner_cause {
+    my ($f, $label, $rec, $res, $uids, $key) = @_;
+    my $l = $label->{"$f->{lens} $f->{finding}"}
+        or return ('flags', "a $f->{lens} flag names no finding of "
+                            . (defined $key ? "round $key" : 'the round'));
+    my ($lens, $n) = @$l;
+    my $how = $f->{resolution};
+    return ('raised', "$lens-$n") if $how eq 'raised';
+    return ('flags', "$lens-$n is a security finding flagged declined")
+        if _is_declined_resolution($how) && is_security_finding($lens, $n, $rec, $res);
+    return ('flags', "$lens-$n names backlog UID $f->{uid}, not in BACKLOG.md")
+        if $uids && $how eq 'backlog' && !$uids->{ $f->{uid} };
+    return (undef, $l);
 }
 
 # The lenses of the round the gate requires a resolution record for, sorted, or
@@ -3450,7 +3503,7 @@ C<round_family> gives no family.
 
 Each round: C<< { key, shape, why, resolutions, resolutions_why, flags_owed } >>.
 C<shape> is C<round_shape>'s value, undef with C<why> set when the record does
-not verify. C<resolutions> is C<< { applied => n, backlog => [uids], raised => n } >>,
+not verify. C<resolutions> is C<< { applied => n, backlog => [uids], raised => n, declined => n } >>,
 or undef: absent (no C<resolutions_why>), or unreadable (C<resolutions_why> its
 reason). C<flags_owed> is true only on the round the gate requires a record for
 (C<_flags_owed_round>, under a binding owner record only).
@@ -3488,6 +3541,7 @@ sub phase_review_audit {
             my @f = @{ $res->{flags} };
             $r{resolutions} = { applied => scalar(grep { $_->{resolution} eq 'applied' } @f),
                                 raised  => scalar(grep { $_->{resolution} eq 'raised' } @f),
+                                declined => scalar(grep { _is_declined_resolution($_->{resolution}) } @f),
                                 backlog => [map { $_->{uid} } grep { $_->{resolution} eq 'backlog' } @f] };
         }
         elsif ($rwhy ne 'resolutions-absent') {
@@ -3626,7 +3680,7 @@ sub owner_question {
     # At the round limit (Task 305, c- D7), limit_decision's answer decides.
     if ($ld && @$ld && $ld->[0] ne 'not-at-limit') {
         my ($ans, $d) = @$ld;
-        return ['continue', 'agent close: flag each finding (applied, dropped, or backlog), then '
+        return ['continue', 'agent close: flag each finding (applied, declined, or backlog), then '
                           . 'commit the phase; still to flag: '
                           . _one_cause(join(', ', @{ $d->{labels} // [] }))]
             if $ans eq 'flags-pending';
@@ -3884,10 +3938,58 @@ sub is_security_finding {
     return 0;
 }
 
+# The one place the legacy alias is known (Task 312.3, c- DD2): a `dropped` flag
+# written before 312.3 means what `declined` means now.
+sub _is_declined_resolution {
+    my ($r) = @_;
+    return defined $r && ($r eq 'declined' || $r eq 'dropped') ? 1 : 0;
+}
+
+=head2 round_labels(\%rec)
+
+The round's findings by label (Task 312.3, c- DD4): C<(\%label, \@uncounted)>.
+C<%label> maps C<"E<lt>lensE<gt> E<lt>sha12E<gt>"> (a C<resolutions> flag's key)
+to C<[lens, n]> for C<n> in 1 .. the lens's recorded C<findings:> count, over
+every C<findings> lens with a readable count; C<@uncounted> lists, sorted, the
+C<findings> lenses whose count cannot be read.
+
+=cut
+
+sub round_labels {
+    my ($rec) = @_;
+    my (%label, @uncounted);
+    for my $lens (sort grep { $rec->{lenses}{$_} eq 'findings' } keys %{ $rec->{lenses} }) {
+        my $d = $rec->{lens_detail}{$lens};
+        unless ($d && defined $d->{count}) { push @uncounted, $lens; next }
+        $label{ "$lens " . finding_key("$lens-$_") } = [$lens, $_] for 1 .. $d->{count};
+    }
+    return (\%label, \@uncounted);
+}
+
+=head2 counted_rounds($task_dir, $family, $letter, $file_path)
+
+The phase's counted rounds, the count C<at_limit> compares with the limit:
+migrated runs and non-terminal runs with a usable record do not count. Unlike
+C<at_limit>, a v2.1 phase is counted too: the step back applies wherever
+findings are flagged. B<Dies> with a one-line cause when the rounds cannot be
+counted; croaks when C<$family> is not the letter's own.
+
+=cut
+
+sub counted_rounds {
+    my ($task_dir, $family, $letter, $file_path) = @_;
+    croak "counted_rounds: family '" . ($family // '') . "' is not phase $letter\'s"
+        unless ($family // '') eq (round_family($letter, $task_dir) // '');
+    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path,
+                                   CWF::TaskPath::detect_format($task_dir));
+    die "the rounds cannot be counted ($cause)\n" unless $c;
+    return $c->{counted};
+}
+
 =head2 limit_decision($task_dir, $family, $letter, $file_path, %opt)
 
 The one decision at the round limit (Task 305, c- D1, D6): C<('not-at-limit')>,
-C<('flags-pending', {labels})>, C<('agent-close', {round, fixed, dropped})> or
+C<('flags-pending', {labels})>, C<('agent-close', {round, fixed, declined})> or
 C<('owner', {condition, detail})>, the first owner condition that holds. Every
 failure is an C<owner> answer with a one-line C<detail>: condition C<uncountable>
 when the rounds cannot be counted, C<limit-config> when the C<max_review_rounds>
@@ -3977,26 +4079,19 @@ sub _limit_decision {
     }
 
     # Step 5: a readable count for every findings lens.
-    my %label;    # "lens sha12" => [lens, n]
-    for my $lens (@findings) {
-        my $d = $rec->{lens_detail}{$lens};
-        return $owner->('count', "lens $lens of round $latest->{key}")
-            unless $d && defined $d->{count};
-        $label{ "$lens " . finding_key("$lens-$_") } = [$lens, $_] for 1 .. $d->{count};
-    }
+    my ($lab, $uncounted) = round_labels($rec);
+    return $owner->('count', "lens $uncounted->[0] of round $latest->{key}") if @$uncounted;
+    my %label = %$lab;
 
     # Steps 6-7: the flags.
     my @flags = $res ? @{ $res->{flags} } : ();
-    my (%flagged, $fixed, $dropped);
+    my (%flagged, $fixed, $declined);
     for my $f (@flags) {
         my $k = "$f->{lens} $f->{finding}";
-        my $l = $label{$k}
-            or return $owner->('flags', "a $f->{lens} flag names no finding of round $latest->{key}");
+        my ($condition, $l) = _flag_owner_cause($f, \%label, $rec, $res, undef, $latest->{key});
+        return $owner->($condition, $l) if defined $condition;
         my ($lens, $n) = @$l;
         my $sec = is_security_finding($lens, $n, $rec, $res);
-        return $owner->('raised', "$lens-$n") if $f->{resolution} eq 'raised';
-        return $owner->('flags', "$lens-$n is a security finding flagged dropped")
-            if $sec && $f->{resolution} eq 'dropped';
         return $owner->('flags', "$lens-$n is a security finding flagged applied in g-")
             if $sec && $f->{resolution} eq 'applied' && $letter eq 'g';
         $flagged{$k} = $f;
@@ -4008,7 +4103,7 @@ sub _limit_decision {
         my $sec = is_security_finding($lens, $n, $rec, $res);
         return $owner->('security', "$lens-$n is flagged backlog") if $sec && $how eq 'backlog';
         $fixed++   if $how eq 'applied';
-        $dropped++ if $how eq 'dropped';
+        $declined++ if _is_declined_resolution($how);
         push @sec_fixed, "$lens-$n" if $sec && $how eq 'applied';
     }
 
@@ -4061,7 +4156,7 @@ sub _limit_decision {
                   sort { $label{$a}[0] cmp $label{$b}[0] || $label{$a}[1] <=> $label{$b}[1] }
                   grep { !$flagged{$_} } keys %label;
     return ('flags-pending', {labels => \@missing}) if @missing;
-    return ('agent-close', {round => $latest->{key}, fixed => $fixed // 0, dropped => $dropped // 0,
+    return ('agent-close', {round => $latest->{key}, fixed => $fixed // 0, declined => $declined // 0,
                             security => \@sec_fixed});
 }
 

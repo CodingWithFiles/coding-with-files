@@ -374,7 +374,7 @@ sub limit_code_review {
     my $ld = $audit && $audit->{limit} or return undef;
     my ($ans, $d) = @$ld;
     if ($ans eq 'agent-close') {
-        my %cr = (round => $d->{round}, fixed => $d->{fixed}, dropped => $d->{dropped},
+        my %cr = (round => $d->{round}, fixed => $d->{fixed}, declined => $d->{declined},
                   security => $d->{security} // []);
         return { %cr, kind => 'agent-closed' } if ($status // '') eq 'Finished';
         return { %cr, kind => 'agent-close-eligible' };
@@ -387,7 +387,7 @@ sub limit_code_review_text {
     my ($cr) = @_;
     my $k = $cr->{kind};
     my $sec = @{ $cr->{security} // [] } ? '; security ' . join(',', @{ $cr->{security} }) : '';
-    return "AGENT-CLOSED (round $cr->{round}; fixed unreviewed $cr->{fixed}, dropped $cr->{dropped}$sec)"
+    return "AGENT-CLOSED (round $cr->{round}; fixed unreviewed $cr->{fixed}, declined $cr->{declined}$sec)"
         if $k eq 'agent-closed';
     return "agent close eligible (round $cr->{round})" if $k eq 'agent-close-eligible';
     return 'flags pending (' . join(', ', @{ $cr->{labels} }) . ')' if $k eq 'flags-pending';
@@ -433,7 +433,7 @@ sub round_lines {
             my @uids = $res ? @{ $res->{backlog} } : ();
             $line .= !$res ? '; flags: absent'
                    : "; flags: applied $res->{applied}, backlog " . scalar(@uids)
-                     . (@uids ? ' (' . join(', ', @uids) . ')' : '') . ", raised $res->{raised}";
+                     . (@uids ? ' (' . join(', ', @uids) . ')' : '') . ", raised $res->{raised}, declined $res->{declined}";
         }
         push @out, $line;
     }
@@ -685,7 +685,7 @@ sub limit_code_review_json {
     my ($cr) = @_;
     return { kind => $cr->{kind},
              map { exists $cr->{$_} ? ($_ => $cr->{$_}) : () }
-                 qw(round fixed dropped security labels condition) };
+                 qw(round fixed declined security labels condition) };
 }
 
 # The disposition for the JSON document: null when the phase carries none,

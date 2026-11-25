@@ -1562,7 +1562,7 @@ subtest 'TC-S2: phase_review_audit — shapes, flags, unverified rounds' => sub 
 
     my $uid = 'B' x 22;
     write_resolutions($dir, $key, ['f1', 'applied'], ['f2', 'backlog', $uid]);
-    is_deeply(audit($wf)->[0][1]{resolutions}, {applied => 1, raised => 0, backlog => [$uid]},
+    is_deeply(audit($wf)->[0][1]{resolutions}, {applied => 1, raised => 0, declined => 0, backlog => [$uid]},
               'flags counted, the backlog UID named');
     my ($ok, $why) = CWF::IO::append_text("$dir/changeset-reviews/testing-exec/$key/resolutions",
                                           'x', create => 1);

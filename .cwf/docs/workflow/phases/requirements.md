@@ -9,15 +9,18 @@ requirements reach a task through its requirements file. A task with nothing of 
 to elicit still has a b-phase; it is short.
 
 **Focus on**:
-- **Standing requirements (`R1`–`R4`)** — the block at the top of the file, above
+- **Standing requirements (`Useful`, `Correct`, `Simple`, `Efficient`)** — the block at the top of the file, above
   `## Functional Requirements`. It is spliced in at task creation from
   `.cwf/docs/conventions/standing-requirements.md`, and it is **not yours to edit**:
-  do not reword, reorder, renumber or delete it. It belongs to the project, not to this
+  do not reword, reorder or delete it. It belongs to the project, not to this
   task; to change it everywhere, edit that convention file. `plan-mechanical-check`
   reports a difference between the two at requirements review.
-  `R` is its own namespace: `R1`–`R4` are unrelated to the `FR`/`NFR` numbering below,
-  and to `FR4(a–e)`, which are CWF's security threat categories.
-  Your task's own requirements go beneath it, starting at `FR1`.
+  Your task's own requirements go beneath it: first `## Trade-offs`, then `FR1` onward.
+- **Trade-off statement** — under `## Trade-offs`, state once which standing
+  requirements this task's own requirements trade against which, and roughly by how
+  much. Task-specific weighting factors go here too, each with its reason, never in
+  the standing block ([Applying the model](../../conventions/standing-requirements.md#applying-the-model),
+  the "A task's own factors" bullet).
 - Functional requirements (FR1-FRn) with specific acceptance criteria
 - Non-functional requirements across 5 dimensions:
   - NFR1: Performance (response time, throughput, resource usage)
