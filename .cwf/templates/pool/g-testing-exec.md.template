@@ -31,6 +31,10 @@ Execute the tests defined in e-testing-plan.md and verify implementation from d-
 ### Non-Functional Tests
 [Performance, security, usability, reliability test results]
 
+### Size against plan
+<!-- See `testing-execution.md`, "Size against plan". -->
+<paste: cwf-exec-size --task-num=<num>>
+
 ## Test Failures
 
 [Detailed documentation of any test failures with reproduction steps]

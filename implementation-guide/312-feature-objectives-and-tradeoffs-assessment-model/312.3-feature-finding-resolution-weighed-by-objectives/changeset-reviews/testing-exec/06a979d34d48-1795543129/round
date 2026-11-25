@@ -1,0 +1,9 @@
+task 312.3 phase g
+start 06a979d34d4810ebc2ed65cf28740f6d16b13969
+end 045446c4a425fe7527ec2ddf91f081213638559a
+lens security no findings
+lens best-practice findings 1 body 3427 5607d4dc915f
+limit 3
+ignored cc3d768c64ef
+head 200607082431fc3edcca12f39cd278c2c9c931d2
+digest c392e97f550d

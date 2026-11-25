@@ -1,0 +1,165 @@
+#!/usr/bin/env perl
+#
+# cwf-exec-size - compare f-'s measured size with d-'s expected size (Task
+# 312.4), for g-'s `### Size against plan`.
+#
+# ADVISORY ONLY: it prints a block for the author to paste and writes no file.
+# Every outcome exits 0; the comparison informs, the author's reason settles it.
+# The 1.5 factor and the reason rule are stated in
+# .cwf/docs/workflow/phases/testing-execution.md, "Size against plan".
+#
+# The measured number comes from `security-review-changeset --measure`, so it
+# counts on the review cap's basis. Nothing from d- but a strict integer, and
+# nothing from git but a count and two checked shas, reaches the output.
+#
+# Exit: 0 block printed; 1 usage error or unresolved task; 66 a v2.0 task.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Getopt::Long qw(GetOptionsFromArray);
+use CWF::Common qw(find_git_root capture_git);
+use CWF::TaskPath ();
+use CWF::TaskLayout ();
+use CWF::TaskState ();
+use CWF::CommittedStore ();
+use CWF::MarkdownParser ();
+use CWF::IO qw(init_script capture_cmd read_text);
+init_script();
+
+# Every git read below, and the measure child, must name one repository: the
+# one the cwd is in. An inherited GIT_DIR or object-store variable would let the
+# closed check and the count read different HEADs (as CWF::Common::head_commit).
+delete @ENV{@CWF::Common::GIT_LOCATION_VARS};
+
+my $PROG = 'cwf-exec-size';
+
+# The provisional 1.5 factor as a ratio, so the test stays in integers. Stated
+# in testing-execution.md, "Size against plan"; change both together.
+my ($FACTOR_NUM, $FACTOR_DEN) = (3, 2);
+
+sub usage_exit {
+    print STDERR "Usage: $PROG --task-num=<num> | --help\n";
+    exit 1;
+}
+
+Getopt::Long::Configure(qw(no_auto_abbrev no_ignore_case));
+my ($num, $help);
+{
+    # GetOptions warns with the unknown option's text; silenced so no
+    # caller-supplied value is echoed.
+    local $SIG{__WARN__} = sub { };
+    GetOptionsFromArray(\@ARGV, 'task-num=s' => \$num, 'help' => \$help) or usage_exit();
+}
+if ($help) {
+    print <<"EOF";
+Usage: $PROG --task-num=<num> | --help
+
+Prints g-'s "Size against plan" block: d-'s expected size, f-'s measured
+production edit-lines and the outcome. Writes nothing.
+
+Exit status: 0 for every outcome; 1 usage error or unresolved task;
+66 a task in the old v2.0 layout.
+EOF
+    exit 0;
+}
+usage_exit() if @ARGV || !defined $num;
+unless (CWF::TaskPath::validate($num)) {
+    print STDERR "$PROG: invalid --task-num\n";
+    exit 1;
+}
+
+my $root = find_git_root();
+my $task = defined $root ? CWF::TaskPath::resolve_num($num) : undef;
+unless ($task && $task->{full_path} && index($task->{full_path}, "$root/") == 0) {
+    print STDERR "$PROG: task not found\n";
+    exit 1;
+}
+CWF::TaskPath::refuse_if_unsupported($task);
+my $dir = $task->{full_path};
+my $layout = CWF::TaskLayout::resolve($dir);
+emit_and_exit(undef, undef, 'no comparison: phase set undeterminable')
+    unless $layout->{determined};
+my ($d_name, $f_name) = map {
+    my $at = CWF::TaskLayout::index_of($layout, $_);
+    defined $at->{index} ? $layout->{files}[ $at->{index} ] : undef;
+} qw(implementation-plan implementation-exec);
+
+# The tree under review: in a linked worktree this is not $root (the main tree),
+# and HEAD must be this worktree's.
+my ($wt_top, $wt_code) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+chomp $wt_top if defined $wt_top;
+
+my $expected = expected_size(defined $d_name ? "$dir/$d_name" : undef);
+unless ($expected =~ /\A[0-9]+\z/) {
+    emit_and_exit(undef, undef, "no comparison: $expected");
+}
+my $closed = !defined $f_name ? 'f- not closed'
+           : $wt_code != 0 || $wt_top !~ m{\A/} ? 'measurement failed: helper error'
+           : f_closed(substr("$dir/$f_name", length($root) + 1));
+emit_and_exit($expected, undef, "no comparison: $closed") if $closed ne 'ok';
+
+my ($measured, $range, $failure) = measure();
+emit_and_exit($expected, undef, "no comparison: $failure") if defined $failure;
+
+my $within = $FACTOR_DEN * $measured <= $FACTOR_NUM * $expected;
+emit_and_exit($expected, [$measured, $range], $within ? 'within' : 'over');
+
+# d-'s **Expected size** under ## Trade-offs: the integer, or the cause token.
+sub expected_size {
+    my ($path) = @_;
+    return 'd- missing' unless defined $path;
+    my ($text) = read_text($path);
+    return 'd- missing' unless defined $text;
+    my @lines = split /^/m, $text;
+    my $fence = CWF::MarkdownParser::fence_map(\@lines);
+    my ($s, $e) = CWF::MarkdownParser::section_bounds(\@lines, qr/\A##\s+Trade-offs\s*\z/, $fence);
+    return 'd- missing' unless defined $s;
+    my @values;
+    for my $i ($s + 1 .. $e) {
+        next if $fence->[$i];
+        push @values, $1 if $lines[$i] =~ /\A\s*-\s+\*\*Expected size\*\*:\s*(.*?)\s*\z/;
+    }
+    return 'd- missing'   unless @values;
+    return 'd- duplicate' if @values > 1;
+    return 'd- unknown'   if $values[0] =~ /\Aunknown: /;
+    return $values[0] =~ /\A(?:0|[1-9][0-9]*)\z/ ? $values[0] : 'd- not an integer';
+}
+
+# f- must be Finished in the commit the measure reads, not only on disk.
+sub f_closed {
+    my ($rel) = @_;
+    my $res = CWF::CommittedStore::load($wt_top, $rel, sub {
+        my @lines = split /^/m, $_[0];
+        return ([ CWF::TaskState::status_of_lines(\@lines) ]);
+    });
+    return 'f- not closed' if $res->{state} eq 'none';
+    return 'measurement failed: helper error' if $res->{state} ne 'ok';
+    return $res->{entries}[0] eq 'Finished' ? 'ok' : 'f- not closed';
+}
+
+# ($measured, "<start7>..<end7>") or (undef, undef, $failure). Run from the
+# caller's cwd, so the child resolves this worktree's top itself.
+sub measure {
+    my ($out, $code) = capture_cmd(
+        { stderr => 'discard' },
+        "$FindBin::Bin/security-review-changeset", '--measure', "--task-num=$num");
+    return (undef, undef, 'measurement failed: helper error') if $code != 0;
+    return ($1, substr($2, 0, 7) . '..' . substr($3, 0, 7))
+        if $out =~ /\Ameasured (0|[1-9][0-9]*) ([0-9a-f]{40}) ([0-9a-f]{40})\n\z/;
+    return (undef, undef, "measurement failed: $1")
+        if $out =~ /\Ameasurement failed: (anchor missing|anchor rejected)\n\z/;
+    return (undef, undef, 'measurement failed: helper error');
+}
+
+sub emit_and_exit {
+    my ($exp, $m, $outcome) = @_;
+    print '- **Expected size**: ' . (defined $exp ? "$exp (d-)" : '-') . "\n";
+    print '- **Measured size**: '
+        . (defined $m ? "$m->[0] production edit-lines (f-, $m->[1])" : '-') . "\n";
+    print "- **Outcome**: $outcome\n";
+    print "- **Reason**: <bought: … | estimate: …>\n" if $outcome eq 'over';
+    exit 0;
+}

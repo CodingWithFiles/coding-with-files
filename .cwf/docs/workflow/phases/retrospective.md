@@ -38,6 +38,15 @@
 
 **Structure**: Defined in workflow file template (`.cwf/templates/pool/`).
 
+**Overrides**: under `### Overrides`, list each decision that put a lower standing
+requirement ahead of a higher one (see
+[Applying the model](../../conventions/standing-requirements.md#applying-the-model)),
+with its reason, or write "none". Whether a decision is one is your judgement. Check
+two sources: g-'s `### Size against plan` reason line (an `over` whose slot is still
+unfilled is reported as such, never as "none"), and the waivers and declines that
+[Step 6a](../../skills/retrospective-extras.md#code-review-that-did-not-happen-step-6a)
+already has you report.
+
 **Transition Triggers**:
 - **Primary → Complete**: Retrospective done, archive materials
 - **Alternative → Follow-up Tasks**: Recommendations create new tasks

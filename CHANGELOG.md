@@ -2,6 +2,110 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 312: objectives and tradeoffs assessment model
+
+### Status: Complete (2026-11-25)
+### Impact: CwF had no shared way to weigh a decision; it now judges plans, review findings and their resolution against four ranked objectives (Useful, Correct, Simple, Efficient), each roughly 3–30× less important than the one before.
+
+### Changes
+- `.cwf/docs/conventions/standing-requirements.md`: the four objectives and their weights replace R1–R4 in the spliced b- block; `## Applying the model` holds how to use them, with security cuts settled by the owner.
+- `phases/design.md`, the design skill and the c- template: the design-priority list is retired; the model is the only ranking.
+- Subtasks 312.1–312.4 (entries above): plan-phase trade-off prompts, reviewer grading, the `declined` resolution and step back, and the exec size check.
+- `cwf-record-finding-resolution`: the step-back refusal message gives the `; reversal:` ending as the expected form, matching the code, which does not check it.
+- Duration: 7.0 active hours on 312's own phases against 28 estimated for the whole; most of the work ran in the subtasks.
+
+### Retired Backlog Items
+#### Make "objectives and their tradeoffs" a first-class assessment model for every CwF decision
+
+<!-- UID: -Lx6bjfn-ttHY_LVc2Z-Cw -->
+
+CwF has no shared model for weighing a decision. As a result, review findings are applied without weighing them, plans grow with every round, and nothing asks whether an addition should exist at all. This entry makes one assessment model first-class: every decision CwF makes or prompts is judged against it, for the project as a whole, for each task, and for each part of a task.
+
+##### The model
+Four objectives, in order:
+1. **Useful?** Is it worth having at all?
+2. **Correct?** Security is one of several kinds of correctness, not a separate rank.
+3. **Simple?** Simple to understand, and simple to use.
+4. **Efficient?** Least code, least maintenance, least run time.
+
+Each objective is 1 ± 0.5 orders of magnitude (about 3–30×) less important than the one before it, so efficiency sits roughly 27–27,000× below usefulness. The factors are approximate, and a project or task may set its own. The weighting is the point: a decision states which objectives it trades against which, and roughly by how much.
+
+##### Where it must apply
+- **Standing requirements.** Replace R1 Correct / R2 Clear / R3 Simple / R4 Efficient in `.cwf/docs/conventions/standing-requirements.md` with the four objectives and their weights. Clarity folds into "simple to understand". Security folds into "correct".
+- **Plan phases.** a- asks "is it useful?" of the task and of each deliverable. b-, c- and d- state their trade-offs against the model, and design.md's priority list (Testability → Readability → Consistency → Simplicity → Reversibility) is placed under it.
+- **Reviewers.** Each lens grades a finding by the objective it serves and its rough weight. The improvements lens stops being the only voice for simplicity and efficiency. A conflict between lenses, such as improvements cutting what security adds, is settled by the model rather than by applying both in turn.
+- **Finding resolution.** Before `applied`, the author weighs each finding:
+  - Is it useful?
+  - What does it trade, against which objective?
+  - Is there a simpler way to meet the reviewer's concern? Prefer one that removes the failure mode, and one that also fits other project components or lasts long term.
+  - What could it break? Check that against the code it relies on before applying, so knock-on effects don't surface a round late.
+
+  Add a `declined` resolution with its reason, so declining is as cheap as applying. When findings chain across rounds, prompt a step back to the plan's shape rather than another round.
+- **Exec and retrospective.** Exec compares the size of the result against the plan's own trade-off statement. j- records where the model was overridden and why.
+
+##### Evidence: Task 303.3 d-
+The implementation plan for a one-off chore ran 7 review rounds. Findings per round went 14, 13, 6, 7, 7, 6, 6, and every one of them was resolved as `applied`.
+- **Fixes caused the next round's findings.** Round 3 committed f- before a re-run, which moved HEAD and broke the "another HEAD" remedy (round 4). The fix for that deleted a committed record and lost its `reason:` lines (round 5). Restoring one tree then left other trees' records naming the old HEAD (round 6).
+- **The lenses contradicted each other, and nothing reconciled them.** Improvements removed a name check (round 3) and security put it back (round 4).
+- **A fix went in that its reviewer could not justify.** `--text` was applied although the security reviewer said it could not verify the need.
+- **The plan's own test rule multiplied findings.** "One failing fixture per refusal cause" meant every new refusal drew a "no fixture" finding.
+- **A simpler shape went unexamined.** The plan grew to three scratch scripts, a clone comparison and a stop/restore protocol. Doing the write in a scratch clone and bringing the finished commit back would cover the same correctness risks with far less. No step asked.
+
+Related: "Weigh inverting the improvements reviewer's input — generate the simplest design, then compare" covers part of this for one lens. The 303.3 d- rounds and their resolutions files are data for this entry.
+
+##### Related (Task 303 f- review)
+Overlaps "Give the exec-phase improvements reviewer the trade-off and ongoing-cost prior" on reviewer weighting; scope the two together.
+
+##### Existing code is not exempt
+Code that is already there does not pass the model just because it exists. Anything that cannot stand up to the four objectives is a candidate for removal, the same as a proposed addition would be.
+
+The time to judge it is when a change is proposed that touches it. That is the moment its value is in question and its context is loaded, and removing it there costs less than a separate clean-up. So:
+- a- and c- ask of the code a task touches, not only of what it adds: is it still useful, and does it still earn its weight?
+- Reviewers may raise "remove this" against touched code, graded by the model like any other finding.
+- A removal states what it trades, as an addition does. "It has always been done this way" is not a reason to keep it.
+
+Task 312: the design.md bullet above (keep the design priorities, subordinate to the model) is superseded by 312 c- DD5 — the owner retired the list; the model is the only ranking.
+
+## Task 312.4: Exec size checked against stated trade-offs
+
+### Status: Complete (2026-11-25)
+### Impact: d-'s expected size was never checked; g- now compares it with f-'s measured size on the review cap's basis, and j- lists where the model was overridden and why.
+
+### Changes
+- security-review-changeset --measure: f-'s whole window counted on the cap basis, read-only; rule assembly shared via assemble_rules
+- New cwf-exec-size helper: prints g-'s Size against plan block (within / over at 1.5x / no comparison: <cause>)
+- g- template ### Size against plan and testing-execution.md paragraph; j- template ### Overrides and retrospective.md paragraph
+- t/exec-size.t; t/unsupported-layout.t covers the new helper; hashes refreshed
+- 1.3 active hours against 2.3 estimated
+
+## Task 312.1: Plan-phase prompts for objectives and trade-offs
+
+### Status: Complete (2026-11-25)
+### Impact: Plans never asked whether a task, a deliverable or touched code should exist; the a- to d- phases now ask, once each, and d- states an expected size for 312.4 to check.
+
+### Changes
+- Prompt paragraphs in planning.md, requirements.md, design.md and implementation-planning.md, citing standing-requirements.md without copying it; hashes re-recorded
+- Pool a- to d- templates: Useful? / Existing code touched, b- and d- Trade-offs sections, c- Existing code (from a-), d- Expected size (integer or unknown: reason)
+- t/template-copier-standing-requirements.t: TC-O, TC-P, TC-Q
+- 0.9 active hours against a 2.1 h estimate; 62 production edit-lines against 60 expected
+
+## Task 312.2: Reviewer grading by objective and weight
+
+### Status: Complete (2026-11-24)
+### Impact: Until now improvements was the only lens that argued for simplicity or efficiency; now every finding carries a one-line objective and weight grade, every non-security lens can propose removing touched code, and raised flags are kept for important, truly ambivalent findings and the security exception.
+
+### Changes
+- Shared rules § "Standing requirements": the grade rule, Simple/Efficient examples for each lens, removal as a finding, and security grading.
+- Glossary: `grade` entry; `important finding` is now a size; `raised` is narrowed and carries the security exception.
+- plan-review.md and the five skills: the reversal question and a `; reversal:` part on step-back lines. `cwf-record-finding-resolution` requires the step-back line's verb and some text; it does not check the reversal part.
+- Robustness agents defer the ordering to the model.
+- A/B replay: 15 of 17 test cases pass; TC-11 and TC-14 went to backlog. About 2.0 active hours against an estimate of about 10.
+
+## Task 312.3: Finding resolution weighed by objectives
+
+### Status: Complete (2026-11-24)
+### Impact: A minor finding can now be declined in any round, with a reason naming an objective, and from a phase's second round each flag needs a step-back answer, so review rounds stop chasing their own fixes.
+
 ## Task 311: missing versioning majorminor is silent
 
 ### Status: Complete (2026-11-22)

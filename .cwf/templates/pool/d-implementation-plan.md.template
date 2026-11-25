@@ -11,6 +11,12 @@
 ## Goal
 Implement {{description}} following the approved design and requirements.
 
+## Trade-offs
+<!-- See `implementation-planning.md`, "Trade-offs and size". -->
+- **Spends / buys**: <which standing requirements the change spends and which it buys>
+- **Expected size**: <n | unknown: reason>
+- **Existing code (from a-)**: <chore and hotfix only: each a- item: stays | changes | goes — trade-off; other types write "see c-">
+
 ## Workflow
 Patterns first → Test → Minimal impl → Refactor green → Commit message explains "why"
 

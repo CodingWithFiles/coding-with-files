@@ -29,7 +29,7 @@ Every task type includes `a, b, d, e, f, g, j`. Rationale:
 
 - `a` frames the work — without it the rest is undirected.
 - `b` carries the standing requirements. Every task is judged against
-  `R1`–`R4` whether or not it elicits requirements of its own, and they reach
+  them whether or not it elicits requirements of its own, and they reach
   the task through its b-file — so `b` is not a discriminator and cannot be
   skipped. A task with nothing of its own to elicit still has a b-phase; it is
   short.

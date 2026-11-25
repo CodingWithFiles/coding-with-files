@@ -38,7 +38,7 @@ Examples:
 **Requirements is the exception, and it is not skippable in the same sense.** Every task
 type carries `b-`, because the standing requirements reach a task through it — see
 [Requirements](phases/requirements.md). The block is spliced in at task creation
-whatever status the phase later carries, so marking it `Skipped` never removes `R1`–`R4`;
+whatever status the phase later carries, so marking it `Skipped` never removes the standing requirements;
 it only records that the task had no requirements of *its own* to elicit.
 
 "Skipped" phases are excluded from progress calculation. Example: 9 completed + 1 skipped = 9/9 = 100% (not 9/10 = 90%).

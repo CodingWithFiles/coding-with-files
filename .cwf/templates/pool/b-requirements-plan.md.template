@@ -19,6 +19,10 @@ Define functional and non-functional specifications for {{description}}.
      than emitting a requirements file with no standing requirements.
      To change the standing requirements, edit the convention file, not this. -->
 
+## Trade-offs
+<!-- See `requirements.md`, "Trade-off statement". -->
+<which standing requirements this task's requirements trade against which, roughly by how much; any task-specific weighting factors, with their reason>
+
 ## Functional Requirements
 ### Core Features
 - **FR1**: Requirement description with clear acceptance criteria

@@ -15,6 +15,11 @@
 
 **Why (intent):** <why this matters>
 **Explicit request:** <deliverables the user named, verbatim; "none stated" if none>
+<!-- Useful? and Existing code touched: see `planning.md`, "Objectives prompt".
+     Leave the Explicit request line as written; answer each item below it. -->
+**Useful?** <the task: what having it costs, or the alternative>
+- "<Explicit request item, quoted>": <cost or alternative>
+**Existing code touched:** <paths or areas, or "none" and why>
 
 <!-- The goal is owner-owned. Do not unilaterally narrow or widen it. Surface any
      scope change (either direction) or goal/why tension to the owner as a decision. -->

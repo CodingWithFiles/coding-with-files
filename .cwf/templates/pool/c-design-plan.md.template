@@ -11,21 +11,18 @@
 ## Goal
 Define architecture and design decisions for {{description}}.
 
-## Design Priorities
-Testability → Readability → Consistency → Simplicity → Reversibility
-
-Subordinate to the standing requirements in this task's `b-requirements-plan.md`:
-`R1`–`R4` rank the outcome, these rank how to reach it. See
-`.cwf/docs/workflow/phases/design.md` for how the two lists relate.
-
 ## Architecture Preferences
 Composition over inheritance. Interfaces over singletons. Explicit over implicit.
 
 ## Key Decisions
+### Existing code (from a-)
+<!-- See `design.md`, "Existing code". -->
+- <each a- item>: stays | changes | goes — <trade-off>
+
 ### Architecture Choice
 - **Decision**: Architecture pattern selected
 - **Rationale**: Why this approach was chosen
-- **Trade-offs**: Benefits and drawbacks
+- **Trade-offs**: Which standing requirements (b-) this trades against which, and roughly by how much
 
 ### Technology Stack
 - **Frontend**: Technology and rationale

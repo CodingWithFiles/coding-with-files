@@ -113,7 +113,70 @@ sub section_of {
     return $rc < 0 ? undef : $t;
 }
 
-plan tests => 14;
+plan tests => 17;
+
+# Task 312.1: the plan-phase objectives slots. These check slots and labels,
+# never the prompt wording, which lives in the phase docs.
+subtest 'TC-O: a new feature task carries the objectives and trade-off slots' => sub {
+    plan tests => 6;
+    my $repo = make_repo();
+    my ($dest, $err, $rc) = create_task($repo, type => 'feature');
+    is($rc, 0, 'task created') or diag $err;
+
+    my $goal = section_of("$dest/a-task-plan.md", 'Goal') // '';
+    like($goal, qr/^\*\*Useful\?\*\* /m, 'a-: Useful? line in Goal');
+    like($goal, qr/^\*\*Existing code touched:\*\* /m, 'a-: Existing code touched line in Goal');
+    # section_of returns '' for a missing heading, so match content, not definedness.
+    like(section_of("$dest/b-requirements-plan.md", 'Trade-offs') // '',
+         qr/requirements\.md/, 'b-: Trade-offs section with its pointer');
+    like(section_of("$dest/c-design-plan.md", 'Key Decisions') // '',
+         qr/^### Existing code \(from a-\)$/m, 'c-: Existing code entry in Key Decisions');
+    like(section_of("$dest/d-implementation-plan.md", 'Trade-offs') // '',
+         qr/\*\*Spends \/ buys\*\*.*\*\*Expected size\*\*/s, 'd-: Spends / buys and Expected size');
+};
+
+# Chore and hotfix have no c-, so d- is where the touched-code answer goes.
+subtest 'TC-P: a chore task answers for touched code in d-' => sub {
+    plan tests => 3;
+    my $repo = make_repo();
+    my ($dest, $err, $rc) = create_task($repo, type => 'chore');
+    is($rc, 0, 'task created') or diag $err;
+    ok(!-e "$dest/c-design-plan.md", 'no c- file');
+    like(section_of("$dest/d-implementation-plan.md", 'Trade-offs') // '',
+         qr/\*\*Existing code \(from a-\)\*\*/, 'd-: Existing code (from a-) line');
+};
+
+# The live repo, not a synthetic copy: the shipped files are what must not
+# restate the convention. must_read_text dies on a missing file, and the
+# positive control proves the same reader and patterns can match.
+subtest 'TC-Q: the plan-phase prompts cite the convention, never copy it' => sub {
+    my @banned = (qr/3–30×/, qr/orders of magnitude/, qr/always been done this way/);
+    my %label = (
+        'planning.md'                => '**Objectives prompt**',
+        'requirements.md'            => '**Trade-off statement**',
+        'design.md'                  => '**Existing code**',
+        'implementation-planning.md' => '**Trade-offs and size**',
+    );
+    my @templates = map { ".cwf/templates/pool/$_.md.template" }
+        qw(a-task-plan b-requirements-plan c-design-plan d-implementation-plan);
+    my @docs = map { ".cwf/docs/workflow/phases/$_" } sort keys %label;
+    plan tests => 2 + @banned * (@templates + @docs) + 2 * @docs;
+
+    my $conv = CWFTest::Fixtures::must_read_text("$REPO/$CONVENTION");
+    like($conv, $banned[0], 'control: the convention has the weighting ratio');
+    like($conv, $banned[2], 'control: the convention has the habit phrase');
+
+    for my $rel (@templates, @docs) {
+        my $text = CWFTest::Fixtures::must_read_text("$REPO/$rel");
+        unlike($text, $_, "$rel: does not copy $_") for @banned;
+    }
+    for my $rel (@docs) {
+        my $text = CWFTest::Fixtures::must_read_text("$REPO/$rel");
+        my ($name) = $rel =~ m{([^/]+)\z};
+        like($text, qr/standing-requirements\.md/, "$name: cites the convention");
+        like($text, qr/\Q$label{$name}\E/, "$name: carries $label{$name}");
+    }
+};
 
 # Task 280 (TC-1, FR1/FR2). This file already copies the real pool through the
 # production copier, which is what a new task's a- and j- files come from.
@@ -155,11 +218,11 @@ subtest 'TC-M: the splice survives with PERL5OPT unset' => sub {
     unlike($err, qr/Wide character/, 'and emits no wide-character warning');
 
     my $decoded = CWFTest::Fixtures::must_read_text("$dest/b-requirements-plan.md");
-    like($decoded, qr/\*\*R1 \x{2014} Correct\*\*/,
+    like($decoded, qr/\*\*Useful\*\* \x{2014}/,
          'the em-dash is still one character, so the declared layers did the work');
 };
 
-# The spliced block is non-ASCII by construction (`**R1 — Correct**`, U+2014), and
+# The spliced block is non-ASCII by construction (`**Useful** —`, U+2014), and
 # md_section returns a decoded CHARACTER string while the copier reads and writes
 # the template. TC-A's byte comparison would pass on a mojibake round trip if both
 # sides were mangled identically, so pin the codepoint itself.
@@ -170,8 +233,8 @@ subtest 'TC-L: the em-dash round-trips as one character, not mojibake' => sub {
     is($rc, 0, 'helper exits 0');
 
     my $decoded = CWFTest::Fixtures::must_read_text("$dest/b-requirements-plan.md");
-    like($decoded, qr/\*\*R1 \x{2014} Correct\*\*/,
-         'R1 carries a real U+2014, decoded from the file');
+    like($decoded, qr/\*\*Useful\*\* \x{2014}/,
+         'Useful carries a real U+2014, decoded from the file');
     unlike($decoded, qr/\x{c3}\x{a2}|\x{e2}\x{80}\x{94}/,
            'and no latin-1-upgraded double encoding survived the splice');
 };
@@ -318,8 +381,8 @@ subtest 'TC-H: {{-shaped text in the convention survives unsubstituted' => sub {
     plan tests => 2;
     my $repo = make_repo();
     my $conv = read_file("$repo/$CONVENTION");
-    $conv =~ s/^(\*\*R4 — Efficient\*\*)/Literal: {{taskNum}} and {{description}}.\n$1/m
-        or die 'fixture: R4 line not found';
+    $conv =~ s/^(\*\*Efficient\*\*)/Literal: {{taskNum}} and {{description}}.\n$1/m
+        or die 'fixture: Efficient line not found';
     spew("$repo/$CONVENTION", $conv);
 
     my ($dest, $err, $rc) = create_task($repo);

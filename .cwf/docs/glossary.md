@@ -62,6 +62,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [flag](#flag)
 - [settled finding](#settled-finding)
 - [important finding](#important-finding)
+- [grade](#grade)
 - [security designation](#security-designation)
 - [security finding](#security-finding)
 - [integrity-relevant file](#integrity-relevant-file)
@@ -975,14 +976,11 @@ on the checkpoints branch.
 
 ## standing requirement
 
-One of the four project-wide requirements — `R1 — Correct`, `R2 — Clear`, `R3 — Simple`,
-`R4 — Efficient` — that precede and outrank every task's own requirements, and rank
-against each other in that order. Defined once in
-`.cwf/docs/conventions/standing-requirements.md`, spliced into each task's
-`b-requirements-plan.md` at task creation, and compared back against that file at
-requirements review. `R` is its own namespace: it is unrelated to `FR`/`NFR`, which
-number a task's own requirements from `FR1`, and to `FR4(a–e)`, which are CWF's security
-threat categories.
+One of the four objectives — `Useful`, `Correct`, `Simple`, `Efficient`, in that order —
+that every CwF decision is judged by, and that precede and outrank every task's own
+requirements. Defined once in `.cwf/docs/conventions/standing-requirements.md`, spliced
+into each task's `b-requirements-plan.md` at task creation, and compared back against
+that file at requirements review.
 **See**: [index entry](#index-entry)
 
 ---
@@ -1313,7 +1311,7 @@ owner (waive or re-review), and `control` names which:
 4. a reviewer of the latest round gave no verdict (`error`, `capture-absent`);
 5. a `findings` lens has no readable count: no `findings: <n>`, or a `## Findings`
    list not numbered 1 to n;
-6. a flag names no finding of the round, or is `raised`, or is `dropped` on a
+6. a flag names no finding of the round, or is `raised`, or is `declined` on a
    [security finding](#security-finding), or `applied` on one in `g-`;
 7. a security finding is flagged `backlog` (it is not [settled](#settled-finding));
 8. an ignored integrity-relevant file changed after the round;
@@ -1366,29 +1364,48 @@ The author's recorded resolution of one [finding](#finding), written by
 - `applied` — fixed. Below the limit the fix round reviews it; at the limit no
   round does in this phase (fixed unreviewed), and the next reviewed phase sees it.
 - `backlog` — out of scope, with its `BACKLOG.md` entry.
-- `dropped` — at the limit only: a minor finding not worth fixing, with its reason
-  in the report's Author Response line. Never an [important
-  finding](#important-finding), never a [security finding](#security-finding).
-- `raised` — **only an important finding that is truly ambivalent**: one where
+- `declined` — weighed and not worth fixing, in any round, with a reason naming an
+  objective in the report's Author Response line. Never a [security
+  finding](#security-finding). How to weigh: [Weighing a
+  finding](skills/plan-review.md#weighing-a-finding). `dropped`, its pre-312.3
+  spelling, is still read as `declined` (a resolution value, unrelated to the
+  changeset window's decline reasons).
+- `raised` — **an important finding that is truly ambivalent**: one where
   the right answer is unclear, or where both choices carry a real cost. Ordinary
-  doubt is not ambivalence; weigh the cost and benefit and decide. A raised flag
+  doubt is not ambivalence; weigh the cost and benefit and decide. One exception:
+  a finding that proposes removing or weakening a security control, or reversing
+  a fix made for a security finding, is raised. **The author never applies one
+  alone**: a security finding cannot be declined, so the choice to keep the
+  control is the owner's, and raising is the only route to the owner. This is
+  advisory, since no helper can tell such a finding from its text. A raised flag
   sends the phase to the owner.
 
 This entry is the one statement of when to raise.
 
 ## settled finding
 
-A [finding](#finding) whose [flag](#flag) closes it without the owner: `applied`,
-`dropped` or `backlog` — except a [security finding](#security-finding), which
-`backlog` does not settle.
+A [finding](#finding) whose [flag](#flag) closes it without the owner: `applied`
+(at the limit), `declined` or `backlog` — except a [security
+finding](#security-finding), which is never declined and which `backlog` does not
+settle at the limit.
 
 ## important finding
 
-A finding about correctness, security or an outsized performance cost. Every
-other finding is **minor** (style, maintainability, naming). Importance is the
-author's judgement, never recorded: the rule that an important finding is never
-dropped is a convention, made visible afterwards by the drop count in the status
-walk and the reason in each report. Only the security cases are enforced.
+A finding whose fix materially changes the outcome on its own objective. It is a
+size, not a topic: a `Simple` or `Useful` finding can be important and a `Correct`
+one minor. Every other finding is **minor**. A [security
+finding](#security-finding) is always important. The reviewer proposes the weight
+in the finding's [grade](#grade); the author judges it, and the judgement is never
+recorded: how one is weighed before it is declined is [Weighing a
+finding](skills/plan-review.md#weighing-a-finding), a convention made visible
+afterwards by the decline count in the status walk and the reason in each report.
+Only the security cases are enforced.
+
+## grade
+
+A finding's objective and weight, proposed by the reviewer on the finding's last
+line; its form is in the [reviewer shared
+rules](skills/cwf-agent-shared-rules.md#standing-requirements).
 
 ## security designation
 
@@ -1399,8 +1416,8 @@ the reviewer's `security:` key, or the author's `--security` flag
 ## security finding
 
 A finding of the `security` lens, or one with a [security
-designation](#security-designation). It is never dropped, `backlog` does not settle
-it, and in `g-`, which no reviewed phase follows, its fix is not closed by the agent.
+designation](#security-designation). It is never declined, `backlog` does not settle
+it at the round limit (below it, it still does: an open backlog item), and in `g-`, which no reviewed phase follows, its fix is not closed by the agent.
 `CWF::TaskState::is_security_finding` is the one test.
 
 ## integrity-relevant file

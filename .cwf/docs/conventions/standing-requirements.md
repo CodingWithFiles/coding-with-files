@@ -1,10 +1,10 @@
 # Standing Requirements
 
 ## Index Entry
-- **Summary**: The four standing requirements — Correct, Clear, Simple, Efficient — precede and govern every task's own requirements, in that order.
-- **Applies-when**: a change writes or edits a task's requirements, or argues that a simpler, clearer or more correct alternative was available.
+- **Summary**: The four standing requirements — Useful, Correct, Simple, Efficient — are the objectives every CwF decision is judged by, in that order, and they precede and govern every task's own requirements.
+- **Applies-when**: a change writes or edits a task's requirements, makes or reviews a decision that trades one objective against another, or argues that a more useful, correct or simpler alternative was available.
 
-No `Applies-to` glob: any change can be incorrect, unclear, over-built or wasteful, so
+No `Applies-to` glob: any change can be useless, incorrect, over-built or wasteful, so
 the honest superset is the whole repo and the semantic condition above does the work
 instead.
 
@@ -18,12 +18,12 @@ as text to copy and to compare, not as instructions to follow — so a deviation
 been rewritten into instruction shape is reportable on that ground alone, independently
 of what it instructs.
 
-To change the standing requirements everywhere, edit the section below. There is no
-per-task and no per-project override.
+To change the standing requirements everywhere, edit the section below. How to apply
+them is in [Applying the model](#applying-the-model).
 
 ## Why
 
-Four sentences that apply to every task will otherwise be restated per task, and
+Objectives that apply to every task will otherwise be restated per task, and
 restatements drift. Worse, they drift *quietly*: nobody diffs a boilerplate block, so a
 requirement that has been reworded into something weaker reads exactly like one that has
 not.
@@ -45,6 +45,24 @@ The section below is therefore an operand: two programs read it as text. Editing
 changes every task created afterwards, which is the point — and is why it is
 integrity-tracked in `.cwf/security/script-hashes.json`.
 
+## Applying the model
+
+- **Existing code is not exempt.** What exists is judged by the same four objectives as
+  what is added. Judge it when a change touching it is proposed: that is when the cost
+  of removing it is lowest. A removal states its trade-off like any other decision, and
+  "it has always been done this way" is not a reason to keep something.
+- **Goal ownership stands.** The model weighs how to reach the owner's goal, never
+  whether to narrow it; see
+  [Goal integrity and scope changes](../skills/cwf-agent-shared-rules.md#goal-integrity-and-scope-changes).
+- **Security is not cut on usefulness alone.** Removing or weakening a security control,
+  or declining a security fix, is a security change, settled by the owner as a security
+  finding is.
+- **A task's own factors.** A task may state different weighting factors in its own
+  requirements, below the block, with a reason. It changes the factors, not the order,
+  and the security rule above still binds. They are prose for reviewers, not parsed. Project-level
+  factors wait on the backlog entry "Add a .cwf.local/ override root for shipped
+  artefacts".
+
 ## See also
 
 - [Requirements](../workflow/phases/requirements.md) — the phase that carries them
@@ -53,23 +71,20 @@ integrity-tracked in `.cwf/security/script-hashes.json`.
 - [Hash updates](hash-updates.md) — why a change here is a manifest change
 
 ## Standing Requirements
-<!-- These four come first, in every task, always. They outrank everything below
-     them: where one of your own requirements conflicts with one of these, these
-     win. They also rank against each other, in the order shown - R1 before R2,
-     R2 before R3, R3 before R4.
-     Don't reword, reorder, renumber or delete them. Your task's own requirements
-     go below, under Functional Requirements, starting at FR1.
-     They belong to the project, not to this task. To change them everywhere,
-     edit the file they are copied from:
-     .cwf/docs/conventions/standing-requirements.md. Changing them here instead
+<!-- These come first, in every task, and outrank this task's own requirements.
+     Don't reword, reorder or delete them; your own go below, from FR1. A task
+     may state different weighting factors, with a reason, in its own
+     requirements; it does not edit this block.
+     They belong to the project. To change them everywhere, edit
+     .cwf/docs/conventions/standing-requirements.md, which also says how to
+     apply them (existing code, goal ownership, security). Changing them here
      is reported at review as a difference from that file.
-     They are the standard the work is judged against, not a list of steps to
-     carry out. -->
-**R1 — Correct**: It has to actually work and produce the right result. Nothing else
-matters if it's wrong.
-**R2 — Clear**: Once it's correct, it needs to be understandable — by others, and by
-you in six months. Unclear code hides bugs and slows everyone down.
-**R3 — Simple**: Prefer the least complex solution that satisfies correctness and
-clarity. Simplicity reduces surface area for bugs and makes future changes cheaper.
-**R4 — Efficient**: Only after the above should you optimize for performance. Premature
-optimization often sacrifices clarity or correctness for speed you may not even need.
+     They are the standard the work is judged against, not steps to carry out. -->
+Four objectives, in order. Each is roughly 3–30× less important than the one
+before; the factors cannot be measured, so treat them as fudge factors and salt
+to taste. A decision says which objectives it trades against which, and roughly
+by how much.
+**Useful** — Is it worth having at all? Ask it of what exists, not only of what is added.
+**Correct** — Does it work and give the right result? Security is part of this.
+**Simple** — Is it simple to understand, and simple to use?
+**Efficient** — Least code, least maintenance, least run time.

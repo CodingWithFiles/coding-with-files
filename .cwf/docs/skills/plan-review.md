@@ -579,7 +579,7 @@ Then:
  **Dig into a finding's supporting detail only when there is a contradiction**: two reviewers disagreeing, a finding that contradicts the plan or the tree, or a finding you are about to reject. Otherwise the finding as stated is what you weigh in step 3.
 2. Collect their findings, **plus** the mechanical findings from step 0a (if any) — treat each as an additional finding to weigh
 3. Identify tradeoffs between competing suggestions
-4. Use your judgement to decide which findings to apply
+4. Weigh each finding ([Weighing a finding](#weighing-a-finding)) and decide which to apply
 5. Apply chosen changes to the plan file using the Edit tool
 6. Present a summary to the user: what was changed, any unapplied suggestions, and **every reviewer that reported `error` or `missing:`, named**
 7. If no actionable findings and no reviewer shortfall: output "Plan review: no changes needed"
@@ -835,26 +835,71 @@ changeset-review report carries `yes`, `no`, or `unknown (<reason>)` there — s
 
 **The Author Response block is yours to fill in**, and it is the one part of a review that
 cannot be reconstructed afterwards — the only thing distinguishing a finding that was
-*declined* from one silently *dropped*. One line per finding, labelled `<lens>-<n>`:
+*declined* from one silently *ignored*. One line per finding, labelled `<lens>-<n>`:
 
 ```
 - <lens>-<n>: applied | declined — <one line why>
 ```
 
-**In `d-` and `g-` the vocabulary is the flag's** (Task 302.4), and the line is its
-*why*; what the closure gate reads is the flag `cwf-record-finding-resolution` records
-for the same label: `applied` (it derives from a requirement and is fixed — the next
-round reviews it), `backlog <UID>` (it does not, and is clearly out of scope; the entry
-is created first), or `raised` (it does not, and is not clearly out of scope — the
-owner decides). There, a finding the author does not fix is backlogged or put to the
-owner, never simply declined. Other phases keep `applied | declined`. In a v2.2 task
-every reviewed phase uses the flag's vocabulary, and at the [round
-limit](../glossary.md#round-limit) it gains `dropped`: a minor finding not worth fixing,
-never a security finding. The flag helper refuses `dropped` unless this block holds
-`- <lens>-<n>: dropped — <reason>` with a reason, so write the line before the flag.
+**Where findings are flagged** (v2.1 `d-` and `g-`; every reviewed phase of a v2.2
+task), the line is the *why* of the flag `cwf-record-finding-resolution` records for
+the same label, and the closure gate reads the flag: `applied` (fixed; the next round
+reviews it), `declined` (weighed and not worth fixing), `backlog <UID>` (clearly out of
+scope; the entry is created first) or `raised` (an important, truly ambivalent finding,
+or the security exception; the [flag](../glossary.md#flag) entry is the one
+statement of when to raise). Weigh each finding first ([Weighing a finding](#weighing-a-finding)).
+Records written before Task 312.3 may say `dropped`; it is read as `declined` and is no
+longer written.
 Write the block **before** anything stages the report again: once a report holding a
 response is staged, a later edit to the response is a change to a kept report, and the
 round becomes unusable until it is re-run.
+
+#### Weighing a finding
+
+The one home of the weighing rule for review findings (Task 312.3). The objectives and
+how they apply in general are the [standing
+requirements](../conventions/standing-requirements.md#applying-the-model); this section
+holds only what is particular to a finding. Before flagging one, ask:
+
+1. **Is it useful?** Would fixing it change the outcome, or only the text?
+2. **What does it trade?** Name the objectives the fix serves and costs, by name.
+3. **Is there a simpler way to meet the concern?** Prefer one that removes the failure
+   mode rather than guarding it, and one that fits the other components or lasts.
+4. **What could the fix break?** Check it against the code it relies on.
+5. **From the phase's second round on: do this round's findings arise from the previous
+   round's fixes?** If so, step back: what could be removed or restructured so the class
+   of finding cannot recur? And **does any finding reverse a fix applied in an earlier
+   round of this phase, from any lens?** If so, name it in the finding's Author
+   Response line and settle it once: decline it, naming the earlier finding, or raise
+   it. A reversal of a security fix is raised ([flag](../glossary.md#flag)).
+
+Then write one line per finding, naming the objective its resolution serves or trades:
+
+```
+- <lens>-<n>: applied — <why> (<objective>)
+- <lens>-<n>: declined — <reason naming Useful, Correct, Simple or Efficient>
+```
+
+`declined` is for a finding weighing shows is not worth its cost, is wrong about the
+code, or loses to a conflicting finding of another lens (name it). The flag helper
+refuses it without this line, with another verb, with no reason, or with a reason that
+names no objective (whole word, capitalised). A `Correct` concern is not declined for
+`Simple` or `Efficient`, and a security finding is never declined: fix it or raise it.
+
+From the second counted round on (in every format that flags findings, v2.1 `d-` and
+`g-` included), one `findings` report of the round also holds the step-back answer,
+once, in its Author Response block:
+
+```
+- step-back: yes — <what changes in the plan's shape>; reversal: none
+- step-back: no — <why none applies>; reversal: <lens>-<n> of round <k>
+```
+
+The `reversal:` part answers step 5's second question: `none`, or the finding that
+reverses an earlier round's fix.
+
+The flag helper refuses `applied`, `declined` and `backlog` until it is there; `raised`
+and `--security` are not gated.
 
 `Author Response`, not `Disposition`: throughout CwF a *disposition* is the **reviewer's**
 verdict classification, and this block is the opposite party's decision. For a

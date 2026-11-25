@@ -49,6 +49,10 @@ Measured by: `cwf-active-hours <num>` on YYYY-MM-DD (advisory; see `.cwf/docs/gl
 - **Defect Rate**: Bugs found during testing and post-release
 - **Performance**: Actual vs. target performance metrics
 
+### Overrides
+<!-- See `retrospective.md`, "Overrides". -->
+<each override and its reason, or "none">
+
 ## What Went Well
 - Successes and positive outcomes achieved
 - Effective processes and practices that worked

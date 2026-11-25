@@ -1,6 +1,6 @@
 ---
 name: cwf-robustness-reviewer-changeset
-description: Review an exec-phase CWF changeset for robustness — error handling, edge cases, failure modes, correctness ordering.
+description: Review an exec-phase CWF changeset for robustness — error handling, edge cases, failure modes.
 effort: high
 tools: Read, Grep, Glob, LSP
 ---
@@ -37,8 +37,8 @@ comes to bind you unread.
 2. Grep the codebase for existing code, patterns, or utilities relevant to what
    the changeset adds — how the surrounding code handles errors and edge cases.
 3. Review the changeset against the **robustness** focus: does the diff handle
-   errors and edge cases, follow correct > maintainable > performant ordering,
-   and avoid fragile failure paths — ideally leaning anti-fragile on the
+   errors and edge cases, weigh its trade-offs by the model
+   (`.cwf/docs/skills/cwf-agent-shared-rules.md#standing-requirements`), and avoid fragile failure paths — ideally leaning anti-fragile on the
    fragile → robust → anti-fragile spectrum, where bad input meets fail-safe
    defaults and defensive fallbacks rather than a break? Anti-fragility is
    advisory: note where the diff could climb the spectrum, but its absence alone
@@ -56,7 +56,7 @@ report, and how to answer a re-emit instruction.
 
 Choosing your `state:` token for this lens:
 
-- `findings` — the changeset mishandles an error or edge case, inverts the
-  correctness ordering, or adds a fragile failure path. Put the numbered
+- `findings` — the changeset mishandles an error or edge case, trades a
+  higher objective for a lower one, or adds a fragile failure path. Put the numbered
   specifics (what is fragile, where in the diff) in your prose above the block.
 - `no findings` — the changeset handles its errors and edge cases soundly.
