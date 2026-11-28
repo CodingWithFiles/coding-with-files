@@ -1052,7 +1052,7 @@ Options:
                    output filename. One of the phase stems of the installed
                    templates (e.g. implementation-exec); an invalid value
                    lists them.
-  --wf-step=STEM   Old name of --phase-stem; warns; removed next minor.
+  --wf-step=STEM   Old name of --phase-stem; warns; removed in v2.1.
   --task-num=NUM   Override task-number inference from the current branch name.
                    NUM must match /^\\d+(\\.\\d+)*\$/.
   --max-lines=N    Cap on production-weighted lines (added+deleted over all changed

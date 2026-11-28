@@ -1491,8 +1491,8 @@ sub _validate_tree {
     for my $r ($validator_ok{Config} ? CWF::Validate::Config::deprecated_keys() : ()) {
         next if $is_covered->('config-renamed', $r);
         log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which is renamed "
-              . "'$r->{by}' and is read until the next minor release (reported, not a "
-              . "violation); "
+              . "'$r->{by}' and is read until v2.1; v2.0.314 is the last release that "
+              . "reads it (reported, not a violation); "
               . ($r->{both} ? "it also sets '$r->{by}', whose values win; merge them into '$r->{by}'"
                             : "rename it to '$r->{by}'"));
     }

@@ -2,7 +2,23 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
-## Task 313: upgrade path fixes for the last 20 release
+## Task 314: pre-release clean-up and version bump
+
+### Status: Complete (2026-11-28)
+### Impact: The last 2.0 release names v2.1 as the release that removes the Task 306 old names, and its CHANGELOG headings read as written.
+
+### Changes
+- Twelve user-visible "next minor" removal statements (docs, help text,
+  `cwf-manage validate` message) now name v2.1; the six full-form ones name
+  `v2.0.314` as the last release with the old name. Nine hashes refreshed.
+- CHANGELOG headings for Tasks 310, 311 and 313 retitled; README versioning
+  example is a 2.0 value.
+- Backlog: the Task 306 alias entry names v2.1; new entry for slug-derived
+  CHANGELOG titles losing dots and hyphens.
+- `versioning.last_released` set to `v2.0.314`.
+- 0.8 active hours against 1.2 estimated.
+
+## Task 313: upgrade path fixes for the last 2.0 release
 
 ### Status: Complete (2026-11-28)
 ### Impact: Rehearsed the full upgrade from v2.0.308 and from 313.3's updater to the release candidate; an adopter on an old updater now has a working INSTALL.md remedy when it refuses over CwF's own runtime files.
@@ -241,7 +257,7 @@ Task 312: the design.md bullet above (keep the design priorities, subordinate to
 ### Status: Complete (2026-11-24)
 ### Impact: A minor finding can now be declined in any round, with a reason naming an objective, and from a phase's second round each flag needs a step-back answer, so review rounds stop chasing their own fixes.
 
-## Task 311: missing versioning majorminor is silent
+## Task 311: a missing versioning.major_minor is reported, not silent
 
 ### Status: Complete (2026-11-22)
 ### Impact: A missing versioning.major_minor no longer silently disables review exclusions, the review line cap or directory-structure.base-path: validate reports it, callers read only the keys they need, and fresh installs seed it.
@@ -262,7 +278,7 @@ Task 312: the design.md bullet above (keep the design priorities, subordinate to
 
 Fix: `validate` reports a missing or malformed `versioning.major_minor`, and callers that swallow the error either name it or stop relying on `read_config` for keys it does not own. Audit every `eval { read_config() }` caller.
 
-## Task 310: cwf init fails on symlinked rules and base path
+## Task 310: fresh cwf-init passes on symlinked rules and absent base-path
 
 ### Status: Complete (2026-11-20)
 ### Impact: A fresh /cwf-init no longer fails on a symlinked .claude/rules/ or drops the .gitattributes entry when base-path is absent; cwf-apply-artefacts now validates every manifest path, container and marker at load.

@@ -11391,6 +11391,9 @@ The compatibility links
 permanent (`docs/conventions/design-alignment.md` §4), so do not remove them or
 their validate check.
 
+v2.1 is the release that removes the aliases listed above (not the compatibility
+links); `v2.0.314` is the last release that has them.
+
 ## Task: Over-cap waiver does not advance the next phase inherited review anchor
 
 ### UID: KCMcxFK09JDahPwRrrjsGA
@@ -11674,3 +11677,18 @@ that repository's config or attributes. The mechanism is the fixing task's choic
 no override closes a path (the filter path may not have one), the entry's fix states
 that `--base-dir` must be trusted and the docs say so. Check, against the same outcome,
 every git call a human runs unsandboxed against a directory they may not control.
+
+## Task: CHANGELOG titles derived from the task directory drop dots and hyphens
+
+### UID: 3xV3v1Y4xoaV0nR1i2PzHg
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 314
+
+`backlog-manager changelog` derives a top-level task's CHANGELOG heading from its
+directory slug through `resolve_task_title_from_dir`, and the slug has already lost
+every dot and hyphen. Three headings came out wrong this way: Task 310 ("cwf init"
+for `cwf-init`), Task 311 ("majorminor" for `major_minor`) and Task 313 ("20" for
+"2.0"). Task 314 retitled them by hand.
+
+Workaround: pass the title with `changelog --title` or `--title-file`.

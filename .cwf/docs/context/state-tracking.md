@@ -198,13 +198,13 @@ File modification times with exponential decay:
 - `task_num`: single integer - The determined task number
 - `task_slug`: single string - The task slug
 - `phase`: single string - The inferred phase (its file name without `.md`)
-- `workflow_step`: the old name of `phase`, printed with the same value until the next minor release
+- `workflow_step`: the old name of `phase`, printed with the same value until v2.1 (`v2.0.314` is the last release that prints it)
 
 ### Inconclusive Fields (current=inconclusive)
 - `task_nums`: comma-separated integers or "unknown" - Candidate task numbers
 - `task_slugs`: comma-separated strings or "unknown" - Candidate task slugs
 - `phases`: comma-separated strings or "unknown" - Candidate phases
-- `workflow_steps`: the old name of `phases`, printed with the same value until the next minor release
+- `workflow_steps`: the old name of `phases`, printed with the same value until v2.1 (`v2.0.314` is the last release that prints it)
 - `reasons`: comma-separated signal names - Which signals contributed candidates
 
 ## Parsing Output

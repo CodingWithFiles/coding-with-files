@@ -197,7 +197,7 @@ Options:
                    One of the two is REQUIRED. The group becomes a component
                    of the output filename so a planning run and the two exec
                    runs for one task never clobber each other.
-  --phase=SEL      Old name of --phase-glob; warns; removed next minor.
+  --phase=SEL      Old name of --phase-glob; warns; removed in v2.1.
   --help           Show this message.
 
 Output:
