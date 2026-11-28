@@ -193,8 +193,8 @@ Minimal `cwf-project.json` in the validated schema (see `CWF-PROJECT-SPEC.md` fo
 {
   "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
   "versioning": {
-    "major_minor": "v1.1",
-    "last_released": "v1.1.232"
+    "major_minor": "v2.0",
+    "last_released": "v2.0.313"
   }
 }
 ```

@@ -136,7 +136,7 @@ sub usage {
          . "    order). --dir and --phase-stem must be given together. <DIR> is trusted.\n"
          . "    <STEM> is a reviewed phase stem (requirements-plan, ..., testing-exec).\n"
          . "    --phase <TOKEN> is its old name, taking the review token (requirements,\n"
-         . "    ..., testing-exec); it warns and is removed next minor.\n"
+         . "    ..., testing-exec); it warns and is removed in v2.1.\n"
          . "    --expect is REQUIRED: a comma-separated list of the reviewer names\n"
          . "    that were launched (e.g. --expect security,improvements). Each\n"
          . "    expected reviewer with no report gets a 'missing: <reviewer>' line,\n"

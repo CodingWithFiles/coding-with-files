@@ -772,7 +772,7 @@ this reason and is refused.
 B<--phase-stem> is optional and cross-checked against the marker when given, as
 its review token (C<implementation-exec>; C<requirements> for
 C<requirements-plan>). Its old name B<--phase>, taking the token itself, is
-accepted with a warning until the next minor release. Pass it
+accepted with a warning until v2.1. Pass it
 from an exec phase: the changeset family shares one marker between f and g, so a
 stale one files this round under the other phase's directory with nothing else
 to notice.

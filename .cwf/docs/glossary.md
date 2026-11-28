@@ -1566,10 +1566,11 @@ that name phases:
   without `.md` (`c-design-plan`).
 
 The old names `--wf-step`, `--phase` and `--current-step` are accepted with a
-warning until the next minor release. The old `--phase` takes what it always
-took: a review token on classify and `review-report-preserve`, a phase group or
-glob (read as `--phase-glob`) on the resolvers. `workflow-manager control`
-names the next phase on a `Next phase:` line.
+warning until v2.1 (`v2.0.314` is the last release that accepts them). The old
+`--phase` takes what it always took: a review token on classify and
+`review-report-preserve`, a phase group or glob (read as `--phase-glob`) on the
+resolvers. `workflow-manager control` names the next phase on a `Next phase:`
+line.
 
 **See**: [wf](#wf), [phase set](#phase-set), [layout](#layout), [phase group](#phase-group), [review token](#review-token)
 

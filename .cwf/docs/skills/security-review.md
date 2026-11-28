@@ -265,11 +265,11 @@ so configuring the key cannot switch the built-ins off.
   contribute to "how much is there to review". Derived, so the two cannot drift.
   **The converse does not hold**: tests are reviewed *and* discounted.
 - **`max-lines-exclude-paths` is a deprecated alias** for `.cap`, honoured with a
-  warning when the new key is absent, and removed in the next minor per
-  `docs/conventions/design-alignment.md` § 4. The new keys are `(top)`-anchored
-  (repo-root-relative regardless of cwd); the alias keeps the cwd-relative
-  construction it shipped with, so an upgrade cannot silently change what an
-  existing config matches.
+  warning when the new key is absent, and removed in v2.1 (`v2.0.314` is the
+  last release that honours it) per `docs/conventions/design-alignment.md` § 4.
+  The new keys are `(top)`-anchored (repo-root-relative regardless of cwd); the
+  alias keeps the cwd-relative construction it shipped with, so an upgrade cannot
+  silently change what an existing config matches.
 - **The derived class**: untracked wf files lettered *later* than `--phase-stem`.
   Git cannot tell "untracked and unchanged since task creation" from "untracked
   and new", so pristine stubs would otherwise land in every window regardless of

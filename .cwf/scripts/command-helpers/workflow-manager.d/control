@@ -45,7 +45,7 @@ my $spec = {
     description => "Determine workflow continuation based on the current phase's status",
     options => [
         { long => 'current-phase', type => 'value', desc => 'Current phase file name without .md (e.g., c-design-plan)' },
-        { long => 'current-step', type => 'value', desc => 'Old name of --current-phase; warns; removed next minor' },
+        { long => 'current-step', type => 'value', desc => 'Old name of --current-phase; warns; removed in v2.1' },
         { long => 'task-path', type => 'value', desc => 'Task-id: task-num, slug, branch, or task-path (e.g., 28, 1.2, 28-feature-foo)' },
         { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (takes any task-id); if both given they must agree' },
     ],

@@ -36,9 +36,10 @@ they never modify `major_minor`.
 }
 ```
 
-`phase_config` was called `wf_step_config` before Task 306. The old key is still read until
-the next minor release, and `cwf-manage validate` reports it (not a violation). When both
-are present they are merged setting by setting, with `phase_config` winning.
+`phase_config` was called `wf_step_config` before Task 306. The old key is still read in
+v2.0 and removed in v2.1 (`v2.0.314` is the last release that reads it), and
+`cwf-manage validate` reports it (not a violation). When both are present they are
+merged setting by setting, with `phase_config` winning.
 
 | Field | Required | Default | Effect |
 |-------|----------|---------|--------|
