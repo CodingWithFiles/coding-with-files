@@ -1,0 +1,159 @@
+#!/usr/bin/env perl
+#
+# cwf-laydown-prepare - make the consumer's four CwF directories ready for a
+# release's files, keeping the owner's kept files (Task 313.3).
+#
+#   cwf-laydown-prepare --source=<clone> [--list-kept=<file>] <src>:<dest>...
+#
+# Run by install.bash from the release's own clone, in the consumer root:
+#   1. refuses (exit 5) when the release itself carries a kept path, before
+#      anything changes: a release must not overwrite the owner's files;
+#   2. clears each <dest> except the kept paths and the directories leading to
+#      them, never following a link;
+#   3. creates every directory of the release under <dest> at 0700, so the
+#      files written next under umask 0277 land in directories the owner can
+#      still write;
+#   4. with --list-kept, writes the kept files present (NUL-separated), for
+#      install.bash to save and restore their index entries.
+#
+# Exit 0 done, 5 release refused, 1 any other failure.
+
+use strict;
+use warnings;
+use utf8;
+use Getopt::Long ();
+use File::Path ();
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::IO qw(display init_script read_bytes write_bytes);
+use CWF::KeptPaths ();
+init_script();
+
+sub parse_pair {
+    my ($arg) = @_;
+    my ($src, $dest) = $arg =~ /\A([^:]+):([^:]+)\z/
+        or die "not a <src>:<dest> pair: " . $arg . "\n";
+    for my $p ($src, $dest) {
+        die "unsafe path in pair: " . $arg . "\n"
+            if $p =~ m{\A/} || grep { !CWF::KeptPaths::safe_component($_) } split m{/}, $p, -1;
+    }
+    return [$src, $dest];
+}
+
+sub matchers_from {
+    my ($source) = @_;
+    my ($bytes, $why, undef, $detail) = read_bytes("$source/.cwf/install-manifest.json");
+    return CWF::KeptPaths::lock_matchers() if !defined $bytes && $why eq 'absent';
+    die "cannot read the release's install manifest: $detail\n" unless defined $bytes;
+    return CWF::KeptPaths::runtime_matchers($bytes);
+}
+
+# Remove everything under $dir except kept leaves and their ancestors.
+sub clear_dir {
+    my ($dir, $kept, $ancestors) = @_;
+    opendir(my $dh, $dir) or die "cannot list $dir: $!\n";
+    my @names = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+    closedir $dh;
+    for my $n (@names) {
+        my $rel = "$dir/$n";
+        next if $kept->{$rel};
+        lstat $rel or die "cannot inspect $rel: $!\n";
+        if (-d _ && $ancestors->{$rel}) {
+            clear_dir($rel, $kept, $ancestors);
+        } elsif (-d _) {
+            File::Path::remove_tree($rel, { error => \my $err });
+            if ($err && @$err) {
+                my ($file, $msg) = %{ $err->[0] };
+                die "cannot remove $rel ("
+                  . (length $file ? $file : $rel) . ": $msg)\n";
+            }
+        } else {
+            unlink $rel or die "cannot remove $rel: $!\n";
+        }
+    }
+    return;
+}
+
+sub clear_dest {
+    my ($dest, $kept, $ancestors) = @_;
+    unless (lstat $dest) {
+        return if $!{ENOENT};
+        die "cannot inspect $dest: $!\n";
+    }
+    if (-d _) { clear_dir($dest, $kept, $ancestors); return }
+    unlink $dest or die "cannot remove $dest: $!\n";
+    return;
+}
+
+sub make_dir_0700 {
+    my ($path) = @_;
+    if (lstat $path) {
+        die "$path is a link or not a directory; refusing to lay down into it\n" if -l _ || !-d _;
+    } else {
+        die "cannot inspect $path: $!\n" unless $!{ENOENT};
+        mkdir $path, 0700 or die "cannot create $path: $!\n";
+    }
+    chmod 0700, $path or die "cannot set the mode of $path: $!\n";
+    return;
+}
+
+sub make_dirs {
+    my ($src_dir, $dest_dir) = @_;
+    make_dir_0700($dest_dir);
+    opendir(my $dh, $src_dir) or die "cannot list $src_dir: $!\n";
+    my @names = sort grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+    closedir $dh;
+    for my $n (@names) {
+        lstat "$src_dir/$n" or die "cannot inspect $src_dir/$n: $!\n";
+        make_dirs("$src_dir/$n", "$dest_dir/$n") if -d _ && !-l _;
+    }
+    return;
+}
+
+sub run {
+    my ($source, $list_kept);
+    Getopt::Long::GetOptionsFromArray(\@ARGV, 'source=s' => \$source, 'list-kept=s' => \$list_kept)
+        or die "usage: cwf-laydown-prepare --source=<clone> [--list-kept=<file>] <src>:<dest>...\n";
+    die "--source is required\n" unless defined $source && length $source;
+    die "no <src>:<dest> pairs given\n" unless @ARGV;
+    my @pairs = map { parse_pair($_) } @ARGV;
+    my $m = matchers_from($source);
+
+    if (my @hits = CWF::KeptPaths::release_hits($source, $m, @pairs)) {
+        print STDERR "[CWF] ERROR: the release carries a path CwF keeps in your tree: "
+            . display($_) . "\n" for @hits;
+        return 5;
+    }
+
+    my $present = CWF::KeptPaths::present('.', $m);
+    my %kept = map { $_ => 1 } grep { $present->{$_}{leaf} } keys %$present;
+    my %ancestors;
+    for my $k (keys %kept) {
+        my @c = split m{/}, $k;
+        $ancestors{ join '/', @c[0 .. $_] } = 1 for 0 .. $#c - 1;
+    }
+    clear_dest($_->[1], \%kept, \%ancestors) for @pairs;
+
+    for my $p (@pairs) {
+        make_dirs("$source/$p->[0]", $p->[1]) if -d "$source/$p->[0]" && !-l "$source/$p->[0]";
+    }
+
+    if (defined $list_kept) {
+        my @files = sort grep { $present->{$_}{type} eq 'file' || $present->{$_}{type} eq 'link' }
+                    keys %kept;
+        write_bytes($list_kept, join('', map { "$_\0" } @files), mode => 0600);
+    }
+    return 0;
+}
+
+my $rc;
+eval { $rc = run(); 1 } or do {
+    my $err = $@;
+    $err = 'unknown error' unless defined $err && length $err;
+    chomp $err;
+    # Every message may carry a name read from disk or from the release: escape
+    # it once here (display maps its own output to itself), not per die.
+    print STDERR "[CWF] ERROR: cwf-laydown-prepare: " . display($err) . "\n";
+    exit 1;
+};
+exit $rc;

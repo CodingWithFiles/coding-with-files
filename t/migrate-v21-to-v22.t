@@ -98,13 +98,31 @@ sub run_m { my ($repo, @a) = @_; return run_cmd({ chdir => $repo }, $SCRIPT, "--
 # writes all of stdin before the child starts). No prompt, no answer: the
 # child's output then says why.
 my $HAVE_PTY = (run_cmd({ stdin => "y\n" }, 'script', '-c', 'read x && test "$x" = y', '-qe', '/dev/null'))[0] == 0;
+# Whether script(1) passes a closed stdin on to the pty as end of input.
+# Time-bounded: on a script(1) that does not, the read would wait for ever
+# (run_cmd's reader ends and reaps the child when the alarm dies).
+my $PTY_EOF = $HAVE_PTY && do {
+    my $ok = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 10;
+        my ($rc) = run_cmd({ stdin => '' }, 'script', '-c', 'read x; test $? -ne 0', '-qe', '/dev/null');
+        alarm 0;
+        $rc == 0;
+    };
+    alarm 0;
+    # Only the timeout means "does not"; anything else is a real failure.
+    die $@ if !defined $ok && $@ !~ /\Atimeout\b/;
+    $ok;
+};
 sub run_write_at_tty {
-    my ($repo, $answer, $during) = @_;
+    my ($repo, $answer, $during, $stdout_file) = @_;
     local $ENV{CWF_T_SCRIPT} = $SCRIPT;
     local $ENV{CWF_T_BASE}   = "$repo/implementation-guide";
+    # With $stdout_file the run's stdout is a file, not the pty (FR1).
+    local $ENV{CWF_T_OUT}    = $stdout_file // '/dev/stdout';
     local $SIG{PIPE} = 'IGNORE';
     my $pid = IPC::Open3::open3(my $to, my $from, undef,
-        'script', '-c', '"$CWF_T_SCRIPT" --base-dir="$CWF_T_BASE" --write', '-qe', '/dev/null');
+        'script', '-c', '"$CWF_T_SCRIPT" --base-dir="$CWF_T_BASE" --write > "$CWF_T_OUT"', '-qe', '/dev/null');
     my ($out, $sel) = ('', IO::Select->new($from));
     # Reads until $stop matches, EOF, or 30 seconds of silence.
     my $read_until = sub {
@@ -118,7 +136,7 @@ sub run_write_at_tty {
     if ($read_until->(qr/Type '[^']*' to write it: /)) {
         if (!eval { $during->() if $during; 1 }) {
             $died = $@ || 'died';
-        } elsif (!print {$to} "$answer\n") {
+        } elsif (defined $answer && !print {$to} "$answer\n") {
             $died = "answer not typed: $!";
         }
     }
@@ -254,12 +272,23 @@ subtest 'closure items: the owner\'s committed reason settles them' => sub {
         commit_all($repo, 'the owner\'s reason', 1_700_000_100);
         ($rc, $out, $err) = run_m($repo, '--write');
         is($rc, 2, "$class: with no terminal, exit 2") or diag "$out$err";
-        like($out, qr/^1-feature-tree: not written: 1 closure refusal\(s\) waived, which the owner confirms at a terminal: /m,
+        like($out, qr/^1-feature-tree: not written: 1 closure refusal\(s\) waived; the owner confirms them by typing at a terminal, and stdin is not one: /m,
              "$class: the waived write waits for the owner");
         is(CWF::TaskPath::detect_format($dir), '2.1', "$class: nothing converted");
         is(status_of($repo), '', "$class: nothing written, the record included");
         SKIP: {
-        skip 'script(1) cannot type into a pseudo-terminal here', 15 unless $HAVE_PTY;
+        skip 'script(1) cannot type into a pseudo-terminal here', 18 unless $HAVE_PTY;
+        # FR1: stdout a file; the prompt is on the terminal, not in the file.
+        my $piped = "$repo/../piped-$class.out";
+        ($rc, $out) = run_write_at_tty($repo, 'yes', undef, $piped);
+        like($out, qr/Type '1-feature-tree 1' to write it: /, "$class: the prompt is on the terminal");
+        unlike(read_file($piped) // '', qr/Type '/, "$class: and not in the piped stdout");
+        # End of input at the prompt (no answer typed, stdin closed).
+        SKIP: {
+            skip 'script(1) does not pass end of input to the pty', 1 unless $PTY_EOF;
+            ($rc, $out) = run_write_at_tty($repo, undef);
+            like($out, qr/not written: no answer \(end of input\)/, "$class: end of input is refused") or diag $out;
+        }
         ($rc, $out, $err) = run_write_at_tty($repo, 'yes');
         is($rc, 2, "$class: a wrong answer, exit 2") or diag "$out$err";
         like($out, qr/not written: the confirmation did not match/, "$class: saying why");
@@ -320,6 +349,9 @@ subtest 'closure items: the owner\'s committed reason settles them' => sub {
     ($rc, $out, my $err) = run_m($repo, '--write');
     like($out, qr/^  closure:\S+: reason not counted: the committed record is not valid UTF-8$/m,
          'an undecodable committed record is named as such');
+    like($out, qr/record not written: .*\n(?:  .*\n)*  migration record not written: the committed record cannot be read \(the committed record is not valid UTF-8\); commit a valid record/,
+         'and the report refuses to write the record, saying how to fix it');
+    unlike($out, qr/differs from HEAD: commit it/, 'with no commit advice');
     like($err, qr/record for 1-feature-tree at HEAD is not valid UTF-8/, 'and the warning names HEAD\'s copy');
 
     # A reason given for another refusal settles nothing, and is dropped, so
@@ -435,7 +467,7 @@ subtest 'a dirty tree is refused, a stopped write is undone and redone byte-iden
     put($rec, read_file($rec) =~ s/^State: written$/State: writing/mr =~ s/^HEAD: \S+$/HEAD: ${\('0' x 40)}/mr);
     ($rc, $out) = run_m($r2, '--write');
     is($rc, 2, 'a run stopped at another commit is refused');
-    like($out, qr/stopped at another commit; restore the tree's files to HEAD \(do not commit them\)/,
+    like($out, qr/stopped at another commit; do not commit its output\. To undo it:\n  restore the tree's files /,
          'saying to restore, not commit');
 
     # The same bytes written by hand, with no run recorded as writing, are not
@@ -506,6 +538,131 @@ subtest 'the allowlist seeds never admit --write' => sub {
     done_testing;
 };
 
+# FR3 / D4: a report run after the judgement commit leaves HEAD's record alone.
+subtest 'report mode keeps a committed record that still describes the plan' => sub {
+    my ($repo, $base, $dir) = fixture();
+    my $rec = "$base/.migrations/v2.2/1-feature-tree.md";
+    run_m($repo);
+    fill_reason($rec, 'header-less', 'the migration writes the header');
+    commit_all($repo, 'judgement', 1_700_000_100);
+    my $head = read_file($rec);
+    my ($rc, $out) = run_m($repo);
+    like($out, qr/record unchanged: /, 'record unchanged') or diag $out;
+    is(read_file($rec), $head, 'byte-identical to HEAD');
+    is(status_of($repo), '', 'nothing to commit');
+    ($rc, $out) = run_m($repo, '--write');
+    like($out, qr/1-feature-tree: written/, '--write then writes the tree, no restore step') or diag $out;
+
+    # Working copy missing: written back from HEAD's reasons.
+    ($repo, $base, $dir) = fixture(c_status => 'In Progress', j_header => 1);
+    run_m($repo);
+    fill_reason($rec = "$base/.migrations/v2.2/1-feature-tree.md", 'phase-open', 'kept');
+    commit_all($repo, 'judgement', 1_700_000_100);
+    unlink $rec or die;
+    ($rc, $out) = run_m($repo);
+    like(read_file($rec), qr/reason: kept\n/, 'a missing working copy is rewritten with HEAD\'s reason');
+
+    # Working copy not valid UTF-8: refused, never overwritten.
+    write_file_bytes($rec, "\xff\n");
+    ($rc, $out) = run_m($repo);
+    is($rc, 2, 'an undecodable working copy: exit 2');
+    like($out, qr/^1-feature-tree: not migrated: its migration record cannot be read \(not valid UTF-8\); fix or remove it$/m,
+         'naming the cause');
+    is(must_read_bytes($rec), "\xff\n", 'and not overwritten');
+    ($rc, $out) = run_m($repo, '--write');
+    is($rc, 2, '--write refuses it too');
+    is(must_read_bytes($rec), "\xff\n", 'and does not overwrite it');
+    SKIP: {
+        skip 'modes do not bind root', 2 if $> == 0;
+        chmod 0000, $rec;
+        ($rc, $out) = run_m($repo);
+        chmod 0600, $rec;
+        is($rc, 2, 'an unreadable working copy: exit 2');
+        like($out, qr/cannot be read \(Permission denied\)/, 'naming the permission cause');
+    }
+
+    # A changed plan (an item removed) is rewritten, with commit advice.
+    run_cmd({ chdir => $repo }, 'git', 'checkout', '--', '.');
+    put("$dir/c-design-plan.md", read_file("$dir/c-design-plan.md") =~ s/In Progress/Finished/r);
+    commit_all($repo, 'c finished', 1_700_000_200);
+    ($rc, $out) = run_m($repo);
+    like($out, qr/record written: .*\n  the migration record differs from HEAD: commit it, then run --write/,
+         'a record that no longer describes the plan is rewritten, saying commit it') or diag $out;
+    unlike($out, qr/restore/, 'never saying restore');
+    done_testing;
+};
+
+# D3: the remedy for a stopped run names only the steps that apply.
+subtest 'a stopped run is undone by steps that apply to it' => sub {
+    my ($repo, $base, $dir) = fixture(j_header => 1);
+    my $rec = "$base/.migrations/v2.2/1-feature-tree.md";
+    run_m($repo, '--write');
+    put($rec, read_file($rec) =~ s/^State: written$/State: writing/mr =~ s/^HEAD: \S+$/HEAD: ${\('0' x 40)}/mr);
+    put("$dir/plan-reviews/design/notes", "unrelated\n");
+    my ($rc, $out) = run_m($repo);
+    is($rc, 2, 'refused, exit 2');
+    like($out, qr/^  restore the tree's files to HEAD and remove its migration record/m, 'no record at HEAD: remove it');
+    like($out, qr{^    implementation-guide/1-feature-tree/plan-reviews/design/blank$}m, 'lists the blank record it created');
+    unlike($out, qr{design/notes}, 'not an unrelated untracked file');
+    unlike($out, qr/`|\\$/m, 'no command printed');
+
+    # HEAD holds a record: restore both, nothing to remove.
+    my ($r2, $b2) = fixture(j_header => 1);
+    my $rec2 = "$b2/.migrations/v2.2/1-feature-tree.md";
+    run_m($r2);
+    commit_all($r2, 'report', 1_700_000_100);
+    put($rec2, read_file($rec2) =~ s/^State: report$/State: writing\n\nHEAD: ${\('0' x 40)}/mr);
+    ($rc, $out) = run_m($r2);
+    is($rc, 2, 'HEAD holds a record: exit 2');
+    like($out, qr/^  restore the tree's files and its migration record \(\S+\) to HEAD$/m, 'restore both');
+    unlike($out, qr/remove its migration record/, 'not remove it');
+
+    # Its output committed: a revert, and nothing written.
+    put($rec, read_file($rec) =~ s/^HEAD: \S+$/HEAD: 1/mr);
+    commit_all($repo, 'stopped output', 1_700_000_300);
+    unlink $rec;
+    ($rc, $out) = run_m($repo);
+    is($rc, 2, 'a committed stopped run: exit 2');
+    like($out, qr/HEAD holds a stopped --write's output.*revert the commit/, 'saying revert');
+    ok(!-e $rec, 'nothing written');
+    done_testing;
+};
+
+# FR1 / security: a waived tree whose name is not a plain task name is refused
+# before any prompt: a look-alike letter, or a quote that breaks the prompt's
+# quoting of the answer (printable ASCII, so the earlier check let it through).
+subtest 'a waived tree whose name is not a plain task name is refused before the prompt' => sub {
+    plan skip_all => 'script(1) cannot type into a pseudo-terminal here' unless $HAVE_PTY;
+    for my $case (['cyrillic', "1-feature-tr\x{0435}e"], ['quote', "1-feature-tr'ee"]) {
+        my ($label, $evil) = @$case;
+        my ($repo, $base) = fixture(j_header => 1, refuse => 'evidence-free');
+        rename("$base/1-feature-tree", "$base/$evil") or die "rename: $!";
+        commit_all($repo, 'renamed', 1_700_000_050);
+        my $rec = "$base/.migrations/v2.2/$evil.md";
+        my ($rc, $out, $err) = run_m($repo);
+        like($out, qr/1 open item/, "$label: one open item") or diag "$out$err";
+        fill_reason($rec, 'closure', $REASON);
+        commit_all($repo, 'the owner\'s reason', 1_700_000_100);
+        ($rc, $out) = run_write_at_tty($repo, 'anything');
+        is($rc, 2, "$label: exit 2") or diag $out;
+        like($out, qr/not written: its directory name is not a plain task name, so it cannot be confirmed safely/,
+             "$label: refused, naming why");
+        unlike($out, qr/Type '/, "$label: with no prompt");
+    }
+    done_testing;
+};
+
+# NFR2: a tree name is printed through display on every changed line.
+subtest 'a tree name with controls is escaped' => sub {
+    my ($repo, $base) = fixture(j_header => 1);
+    my $evil = "2-feature-x\e[31m\x{202e}\x{061c}";
+    put("$base/$evil/a-task-plan.md", wf(num => 2));
+    commit_all($repo, 'evil', 1_700_000_100);
+    my ($rc, $out) = run_m($repo);
+    unlike($out, qr/[\e\x{202e}\x{061c}]/, 'no raw control or bidi byte');
+    done_testing;
+};
+
 subtest 'record converters' => sub {
     my ($plan) = CWF::TaskState::compose_round(family => 'plan', task => 1, letter => 'd',
         lenses => [['security', 'findings']], masked => 'c' x 64);
@@ -525,6 +682,18 @@ subtest 'record converters' => sub {
     is($st, 'unverifiable', 'a record that does not verify is not repaired');
     like($new, qr/\Atask 1 phase f\nrun \Q$KEY\E\nthis record could not be verified\n\z/,
          'its identity kept, its body replaced');
+    # AC4: the per-lens detail survives the reseal, in every partial form.
+    my $sha = 'd' x 12;
+    for my $d ({ count => 3, security => [1, 2], body => [120, $sha] },
+               { count => 2, security => [] }, { count => 1, security => [], body => [40, $sha] }) {
+        my ($v21) = CWF::TaskState::compose_round(family => 'plan', task => 1, letter => 'd',
+            lenses => [['security', 'findings', $d], ['robustness', 'no findings']], masked => 'c' x 64);
+        my ($want) = $v21 =~ /^(lens security findings.*)$/m;
+        ($new, $st) = CWF::TaskState::migrate_round_record($v21, family => 'plan', num => 1,
+            letter => 'd', key => $KEY);
+        is($st, 'resealed', "resealed: $want");
+        like($new, qr/^\Q$want\E$/m, "the lens line is kept: $want");
+    }
     done_testing;
 };
 

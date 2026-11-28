@@ -209,6 +209,23 @@ create_cwf_symlinks() {
 
 # --- Install methods ----------------------------------------------------------
 
+# Run the release's cwf-laydown-prepare: refuse a release that carries a kept
+# path (exit 5, nothing changed), clear the four directories except the owner's
+# kept files, and create the release's directories at 0700, so the files written
+# next under umask 0277 still land in directories the owner can write.
+laydown_prepare() {
+    local clone_dir="$1"; shift
+    local helper="$clone_dir/.cwf/scripts/command-helpers/cwf-laydown-prepare"
+    [[ -x "$helper" ]] || die "laydown helper missing from source tree ($helper); cannot safely install"
+    local rc=0
+    "$helper" --source="$clone_dir" "$@" "${CWF_PAIRS[@]}" || rc=$?
+    if [[ "$rc" == "5" ]]; then
+        echo "[CWF] ERROR: this release carries a file at a path CwF keeps in your tree (named above). Nothing in your tree was changed. Do not re-run against this release; check the source ($CWF_SOURCE)." >&2
+        exit 5
+    fi
+    [[ "$rc" == "0" ]] || die "laydown preparation failed (exit $rc)"
+}
+
 install_read_tree() {
     local clone_dir="$1"
     local ref="$2"
@@ -241,15 +258,32 @@ install_read_tree() {
     # at a ref tip is not fetchable by name on the local transport.
     git fetch --no-tags "$clone_dir" HEAD >/dev/null || die "git fetch from clone failed"
 
-    # Clear all four dest prefixes (index + worktree) FIRST, unconditionally:
-    # read-tree --prefix refuses to overlay an existing prefix, so the clear is
-    # not CWF_FORCE-gated. --ignore-unmatch makes it a no-op on a fresh repo.
-    # Fail-closed (&&) so a partial clear cannot silently precede read-tree.
-    # Clearing all four before reading any keeps a mid-laydown failure recoverable.
+    # Clear the worktree (keeping the owner's kept files) and make the release's
+    # directories; the helper lists the kept files present.
+    local kept_list="$TMPDIR_CWF/kept-list" kept_index="$TMPDIR_CWF/kept-index" k
+    local -a kept=()
+    laydown_prepare "$clone_dir" --list-kept="$kept_list"
+    while IFS= read -r -d '' k; do kept+=("$k"); done < "$kept_list"
+
+    # Save the tracked kept files' index entries, from HEAD when there is one: a
+    # resumed run's index may already have lost them. Literal pathspecs, because
+    # a name read from disk may hold glob characters.
+    if (( ${#kept[@]} )); then
+        if git rev-parse --verify --quiet HEAD >/dev/null; then
+            git --literal-pathspecs ls-tree -r -z HEAD -- "${kept[@]}" > "$kept_index" \
+                || die "cannot save the index entries of kept files"
+        else
+            git --literal-pathspecs ls-files -s -z -- "${kept[@]}" > "$kept_index" \
+                || die "cannot save the index entries of kept files"
+        fi
+    fi
+
+    # Clear all four dest prefixes from the index: read-tree --prefix refuses to
+    # overlay an existing prefix. --ignore-unmatch makes it a no-op on a fresh repo.
     for p in "${CWF_PAIRS[@]}"; do
         dest="${p##*:}"
         git rm -r --cached --quiet --ignore-unmatch -- "$dest" >/dev/null \
-            && rm -rf -- "$dest" || die "failed to clear prefix $dest before laydown"
+            || die "failed to clear prefix $dest before laydown"
     done
 
     # Read each mapped source subtree into the index at its dest prefix. Use the
@@ -265,8 +299,16 @@ install_read_tree() {
     # Materialise ONLY the four laid-down prefixes into the worktree, NUL-safe
     # (no shell word-split/glob). NOT `-a`: the fresh-install path has no
     # clean-tree precondition, so `-a` could overwrite unrelated dirty files.
-    git ls-files -z -- .cwf .cwf-skills .cwf-rules .cwf-agents \
-        | git checkout-index -f -z --stdin || die "checkout-index materialise failed"
+    # Owner-only files; the umask stays inside the subshell.
+    ( umask 0277
+      git ls-files -z -- .cwf .cwf-skills .cwf-rules .cwf-agents \
+          | git checkout-index -f -z --stdin ) || die "checkout-index materialise failed"
+
+    # Put the tracked kept files back in the index; their worktree files were never touched.
+    if [[ -s "$kept_index" ]]; then
+        git update-index -z --index-info < "$kept_index" \
+            || die "cannot restore the index entries of kept files"
+    fi
 
     log "Laid down .cwf/, .cwf-skills/, .cwf-rules/, .cwf-agents/ (staged, not committed)"
 }
@@ -303,21 +345,19 @@ install_copy() {
     git fetch --no-tags "$clone_dir" HEAD >/dev/null 2>&1 \
         || log "NOTE: could not keep the release commit; an upgrade review will review CwF's files in full"
 
-    # Remove existing if force
-    if [[ "$CWF_FORCE" == "1" ]]; then
-        rm -rf .cwf .cwf-skills .cwf-rules .cwf-agents
-    fi
+    # Clear the four directories (keeping the owner's kept files) and make the
+    # release's directories at 0700.
+    laydown_prepare "$clone_dir"
 
-    # Copy each present source to its staging dest
+    # Copy each present source into its dest, owner-only; cp keeps the source's
+    # exec bits under the umask, and post_install's fix-security clamps the rest.
     for p in "${CWF_PAIRS[@]}"; do
         src="$clone_dir/${p%%:*}"
-        [[ -d "$src" ]] && { cp -r "$src" "${p##*:}"; log "Copied ${p##*:}/"; }
+        if [[ -d "$src" ]]; then
+            ( umask 0277; cp -R "$src/." "${p##*:}/" ) || die "copy failed for ${p##*:}"
+            log "Copied ${p##*:}/"
+        fi
     done
-
-    # Fix permissions. Raise-then-clamp: cp -r may drop the exec bit; post_install's
-    # fix-security then clamps every recorded file down to its ceiling.
-    find .cwf/scripts -type f -exec chmod u+rx {} \;
-    log "Fixed script permissions"
 }
 
 # --- Post-install setup -------------------------------------------------------

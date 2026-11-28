@@ -1,0 +1,12 @@
+task 313.2 phase f
+start 77fa127c8549fb19531e8a598c50cbe49e3d3389
+end 613a8b78639010bf9fa519aad3017d7b17e84d2e
+lens security no findings
+lens best-practice findings 2 body 4068 e412dc47842a
+lens improvements findings 1 body 3493 bf8b4abb2beb
+lens robustness findings 4 body 6143 43314d81f8d6
+lens misalignment findings 1 body 3345 cc47669d0da5
+limit 3
+ignored cc3d768c64ef
+head 514e1801cacf339463672f95c11cff71fefb2dc9
+digest b590568ad86e

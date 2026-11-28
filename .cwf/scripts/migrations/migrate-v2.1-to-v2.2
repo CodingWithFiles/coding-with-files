@@ -40,7 +40,7 @@ use Getopt::Long qw(GetOptions);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root pinned_git);
-use CWF::IO qw(decode_text display encode_text init_script pod_usage read_stdin_line);
+use CWF::IO qw(decode_text display encode_text init_script pod_usage read_tty_line);
 use CWF::TaskPath qw(enumerate_tasks find_base_dir);
 use CWF::TaskState ();
 use CWF::TaskLayout ();
@@ -54,6 +54,9 @@ my $PROG = 'migrate-v2.1-to-v2.2';
 my $HIDDEN_CHANGE = ' (git status shows it unchanged: an index flag, see git ls-files -v,'
                   . ' or a checkout conversion such as eol or a clean filter, see git check-attr -a)';
 my $TARGET = '2.2';
+# Why HEAD's migration record could not be read, by record_state's state.
+my %CAUSE = ('git-failed' => 'git could not read the committed record',
+             unreadable   => 'the committed record is not valid UTF-8');
 
 my %opt;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
@@ -122,23 +125,40 @@ my %unreadable_in = map { my ($t) = split m{/}, $_; ($t => 1) } @unreadable;
 my $status = EX_OK;
 print "$PROG: " . ($opt{write} ? 'write' : 'report only') . "\n";
 for my $tree (sort keys %tasks_of) {
-    if ($exclude{$tree}) { print "$tree: excluded\n"; next }
+    if ($exclude{$tree}) { tree_line($tree, 'excluded'); next }
     my $rec = record_state($tree);
+    my $committed = record_state($tree, 1);
+    # A stopped run's output was committed. The plan reads its inputs at HEAD,
+    # so it would re-plan that partial output (a converted round record reads
+    # as unverifiable v2.1), whatever the working copy now holds; only a commit
+    # undoes it.
+    if (($committed->{state} // '') eq 'writing') {
+        tree_line($tree, "HEAD holds a stopped --write's output (its committed migration record"
+                  . ' says writing): revert the commit that added it, keeping later changes,'
+                  . ' commit the revert, then re-run');
+        $status = EX_WRITE;
+        next;
+    }
+    # An unreadable working record may hide a `writing` state; it is never
+    # overwritten, in either mode.
+    if (($rec->{state} // '') eq 'unreadable') {
+        tree_line($tree, "not migrated: its migration record cannot be read ($rec->{why}); fix or remove it");
+        $status = EX_WRITE;
+        next;
+    }
     my $stopped = ($rec->{state} // '') eq 'writing';
 
     if ($stopped && ($rec->{head} // '') ne $head) {
-        print "$tree: a --write stopped at another commit; restore the tree's files to HEAD"
-            . " (do not commit them) and remove its migration record"
-            . ' (' . record_rel($tree) . "; report mode writes a new one), then re-run\n";
+        stopped_elsewhere($tree, $committed);
         $status = EX_WRITE;
         next;
     }
     if ($stopped && !$opt{write}) {
-        print "$tree: a --write stopped part way; re-run with --write to finish it\n";
+        tree_line($tree, 'a --write stopped part way; re-run with --write to finish it');
         next;
     }
     if ($unreadable_in{$tree}) {
-        print "$tree: not migrated: part of the tree cannot be read (listed below)\n";
+        tree_line($tree, 'not migrated: part of the tree cannot be read (listed below)');
         $status = EX_WRITE;
         next;
     }
@@ -149,7 +169,7 @@ for my $tree (sort keys %tasks_of) {
     if ($stopped) {
         my $why = roll_back($tree);
         if ($why) {
-            print "$tree: not resumed: $why\n";
+            tree_line($tree, "not resumed: $why");
             $status = EX_WRITE;
             next;
         }
@@ -160,12 +180,12 @@ for my $tree (sort keys %tasks_of) {
         print unsupported_label("$base_rel/$tree") . ': ' . unsupported_text() . "\n";
         next;
     }
-    if ($plan->{state} ne 'migrate') { print "$tree: $plan->{state}\n"; next }
+    if ($plan->{state} ne 'migrate') { tree_line($tree, $plan->{state}); next }
     # A --write starts from HEAD exactly, so the closure gate read what HEAD holds.
     if ($opt{write}) {
         my ($dirty) = changed_paths($tree);
         if (@$dirty) {
-            print "$tree: not written: the tree differs from HEAD (commit or restore these first):\n";
+            tree_line($tree, 'not written: the tree differs from HEAD (commit or restore these first):');
             print "  $_\n" for @$dirty;
             $status = EX_WRITE;
             next;
@@ -174,20 +194,36 @@ for my $tree (sort keys %tasks_of) {
 
     my @open = grep { $_->{state} eq 'open' } @{ $plan->{items} };
     if (!$opt{write} || @open) {
-        my $why = write_record($tree, $plan, 'report');
-        if ($why) { print "$tree: migration record not written ($why)\n"; $status = EX_WRITE; next }
-        printf "%s: %s; %d change(s), %d open item(s), %d settled by reason, %d closure refusal(s) waived;"
-             . " record %s\n",
-               $tree, ($opt{write} ? 'not written (open items)' : 'report'), scalar @{ $plan->{writes} },
-               scalar @open, $plan->{settled} // 0, $plan->{waived} // 0, record_rel($tree);
+        # A record HEAD holds is the owner's judgement commit: it is rewritten
+        # only when it no longer describes this plan (FR3).
+        my ($act, $msg) = record_disposition($tree, $plan, $rec, $committed);
+        my $word = 'record unchanged';
+        if ($act eq 'refuse') {
+            $word = 'record not written';
+            $status = EX_WRITE;
+        } elsif ($act eq 'write') {
+            my $why = write_record($tree, $plan, 'report');
+            if ($why) { tree_line($tree, "migration record not written ($why)"); $status = EX_WRITE; next }
+            $word = 'record written';
+        }
+        tree_line($tree, sprintf('%s; %d change(s), %d open item(s), %d settled by reason,'
+                                 . ' %d closure refusal(s) waived; %s: %s',
+            ($opt{write} ? 'not written (open items)' : 'report'), scalar @{ $plan->{writes} },
+            scalar @open, $plan->{settled} // 0, $plan->{waived} // 0, $word, record_rel($tree)));
         print '  ' . display($_) . "\n" for @{ $plan->{not_counted} // [] };
+        if ($act eq 'refuse') {
+            print '  ' . display($msg) . "\n";
+        } elsif ($committed->{present}
+                 && ($act eq 'write' ? record_text($tree, $plan, 'report') : $rec->{text}) ne ($committed->{text} // '')) {
+            print "  the migration record differs from HEAD: commit it, then run --write\n";
+        }
         next;
     }
     # A waived refusal is the owner's decision, so its write waits for the owner
     # at a terminal. An agent's shell has none, so its run stops here.
     if ($plan->{waived}) {
         my $why = owner_confirms($tree, $plan->{waived});
-        if ($why) { print "$tree: not written: $why\n"; $status = EX_WRITE; next }
+        if ($why) { tree_line($tree, "not written: $why"); $status = EX_WRITE; next }
     }
 
     # Every input was read and decoded by plan_tree before this first write
@@ -208,39 +244,87 @@ for my $tree (sort keys %tasks_of) {
     }
     $failed ||= do { my $w = write_record($tree, $plan, 'written'); $w ? "the migration record: $w" : '' };
     if ($failed) {
-        print "$tree: write stopped at " . display($failed) . "; re-run with --write to resume\n";
+        tree_line($tree, "write stopped at $failed; re-run with --write to resume (do not commit its output)");
         print '  wrote: ' . display($_) . "\n" for @wrote;
         print '  not written: ' . display($_->{path}) . "\n" for @order[$next .. $#order];
         $status = EX_WRITE;
         next;
     }
-    printf "%s: written; %d change(s), %d settled by reason, %d closure refusal(s) waived\n", $tree,
-           scalar @{ $plan->{writes} }, $plan->{settled} // 0, $plan->{waived} // 0;
+    tree_line($tree, sprintf('written; %d change(s), %d settled by reason, %d closure refusal(s) waived',
+              scalar @{ $plan->{writes} }, $plan->{settled} // 0, $plan->{waived} // 0));
 }
 if (@unreadable) {
     print "unreadable (its tasks not examined):\n";
-    print '  ' . CWF::TaskPath::diag_path($_) . "\n" for @unreadable;
+    print '  ' . display($_) . "\n" for @unreadable;
 }
 exit($status != EX_OK ? $status : @unreadable ? EX_UNREADABLE : EX_OK);
 
 # ===========================================================================
 
+# One line about a tree, the whole of it through display: a reason may carry a
+# path from a task directory name, which a pulled branch controls. One line of
+# text; continuation and listing lines are printed separately.
+sub tree_line {
+    my ($tree, $text) = @_;
+    print display("$tree: $text") . "\n";
+}
+
+# The remedy for a --write that stopped at another commit: only the steps that
+# apply to this tree, in words, with no command to paste.
+sub stopped_elsewhere {
+    my ($tree, $committed) = @_;
+    my $rec = record_rel($tree);
+    my $hs  = $committed->{state} // '';
+    tree_line($tree, 'a --write stopped at another commit; do not commit its output. To undo it:');
+    if ($CAUSE{$hs}) {
+        print '  ' . display("restore the tree's files to HEAD; the committed migration record ($rec)"
+                             . " cannot be read ($CAUSE{$hs}): commit a valid record, or remove the"
+                             . ' committed one') . "\n";
+    } elsif ($committed->{present}) {
+        print '  ' . display("restore the tree's files and its migration record ($rec) to HEAD") . "\n";
+    } else {
+        print '  ' . display("restore the tree's files to HEAD and remove its migration record ($rec)") . "\n";
+    }
+    # Only a hint: a git failure here must not end the run for every tree.
+    my $created = eval { (changed_paths($tree))[2] };
+    if (!$created) {
+        print '  ' . display('the files it created could not be listed: ' . CWF::TaskPath::error_line($@)) . "\n";
+    } elsif (@$created) {
+        print "  remove these untracked files it created:\n";
+        print '    ' . display($_) . "\n" for @$created;
+    }
+    print "  then re-run\n";
+}
+
 # The owner's confirmation of a tree's waived closure refusals: '' when given,
-# else why not. The terminal test is friction, not a control: script(1) can
-# supply a pty. It is the same inline test cwf-manage's owner commands use; the
-# control is the owner's merge, which sees the waived count and the reasons.
+# else why not. The stdin test is friction, not a control: script(1) can supply
+# a pty, and the control is the owner's merge, which sees the waived count and
+# the reasons. It departs from the stdin-and-stdout test cwf-manage's owner
+# commands use (owner decision, Task 313.2): the prompt and the answer use the
+# controlling terminal, so the run's output may be piped or logged.
 sub owner_confirms {
     my ($tree, $n) = @_;
-    return "$n closure refusal(s) waived, which the owner confirms at a terminal:"
-         . ' run --write yourself, not through an agent' unless -t STDIN && -t STDOUT;
+    my $remedy = 'run --write yourself in your own terminal, not through an agent or'
+               . " Claude Code's ! prefix (its output may be piped)";
+    # Before anything touches the terminal, so an agent's run never prompts.
+    return "$n closure refusal(s) waived; the owner confirms them by typing at a terminal,"
+         . " and stdin is not one: $remedy" unless -t STDIN;
+    # The prompt names the tree the owner confirms, so only a plain task name
+    # (clamp_name's allowlist): an invisible character, a look-alike letter
+    # from another script or a quote could make one tree's name read as
+    # another's.
+    return "its directory name is not a plain task name, so it cannot be confirmed safely;"
+         . ' rename it or --exclude it' unless defined CWF::TaskLayout::clamp_name($tree);
     my $want = "$tree $n";
     my $record = "$real_top/" . record_rel($tree);
     my ($read, $why) = CWF::IO::read_bytes($record);
     return "its migration record cannot be read ($why)" unless defined $read;
-    local $| = 1;
-    print "$tree: $n closure refusal(s) waived by the reasons in its migration record.\n"
-        . "Type '$want' to write it: ";
-    my $answer = read_stdin_line() // '';
+    my ($answer, $tty_why) = read_tty_line("$tree: $n closure refusal(s) waived by the reasons in"
+                                           . " its migration record.\nType '$want' to write it: ");
+    my %no = ('no-terminal'  => 'there is no controlling terminal',
+              'write-failed' => 'the prompt could not be written to the terminal',
+              eof            => 'no answer (end of input)');
+    return "$no{$tty_why}: $remedy" if defined $tty_why;
     return 'the confirmation did not match' unless $answer eq $want;
     # The plan and the clean-tree check are from before the wait: a commit or an
     # edit made while the owner read the prompt is refused, not overwritten.
@@ -308,8 +392,11 @@ sub plan_tree {
                    options => 'fix what it names under v2.1, or --exclude the task' };
     }
     my $working = record_state($tree);
-    my $old = $working->{reasons};
     my $committed = record_state($tree, 1);
+    # No working copy: HEAD's record stands in for it, reasons and found
+    # together, so a waiver HEAD holds is compared against what it was given for.
+    $working = $committed if !$working->{present} && $committed->{present};
+    my $old = $working->{reasons};
     for my $i (@{ $p{items} }) {
         $i->{reason} = $old->{ $i->{id} } // '';
         next unless $i->{by_reason} && length $i->{reason};
@@ -327,10 +414,8 @@ sub plan_tree {
             }
             if (($committed->{reasons}{ $i->{id} } // '') ne $i->{reason}
                 || ($committed->{found}{ $i->{id} } // '') ne $i->{found}) {
-                my %cause = ('git-failed' => 'git could not read the committed record',
-                             unreadable   => 'the committed record is not valid UTF-8');
                 push @{ $p{not_counted} }, "$i->{id}: reason not counted: "
-                    . ($cause{ $committed->{state} // '' } // 'not committed');
+                    . ($CAUSE{ $committed->{state} // '' } // 'not committed');
                 next;
             }
             $p{waived}++;
@@ -490,17 +575,24 @@ sub plan_records {
 
 # The tree's migration record as a previous run left it, or with $at_head as
 # HEAD holds it: { state, head, reasons => { item id => reason },
-# found => { item id => found } }.
+# found => { item id => found }, present, why, text }. present is whether the
+# record exists, whatever its parse says; why is the cause of an `unreadable`.
 sub record_state {
     my ($tree, $at_head) = @_;
     my $rel = record_rel($tree);
-    my $octets = $at_head ? at_head($rel) : (CWF::IO::read_bytes("$real_top/$rel"))[0];
-    my %r = (reasons => {}, found => {});
+    my ($octets, $rwhy, $detail);
+    if ($at_head) { $octets = at_head($rel) }
+    else          { ($octets, $rwhy, undef, $detail) = CWF::IO::read_bytes("$real_top/$rel") }
+    my %r = (reasons => {}, found => {}, present => defined $octets ? 1 : 0);
     unless (defined $octets) {
         # Absent at HEAD is "not committed"; a git that cannot answer is not.
         if ($at_head) {
             my ($listed, $code) = $git->('ls-tree', '-z', '--name-only', 'HEAD', '--', $rel);
             $r{state} = 'git-failed' if $code != 0 || length($listed // '');
+        } elsif (($rwhy // 'absent') ne 'absent') {
+            # It exists but cannot be opened: never read as absent, so never
+            # overwritten.
+            @r{qw(present state why)} = (1, 'unreadable', $detail // $rwhy);
         }
         return \%r;
     }
@@ -510,8 +602,9 @@ sub record_state {
     unless (defined $text) {
         warn "$PROG: the migration record for $tree" . ($at_head ? ' at HEAD' : ' in the working tree')
            . " is not valid UTF-8; it is not read\n";
-        return { reasons => {}, found => {}, state => 'unreadable' };
+        return { reasons => {}, found => {}, present => 1, state => 'unreadable', why => 'not valid UTF-8' };
     }
+    $r{text} = $text;
     my $id;
     for my $line (split /^/, $text) {
         chomp $line;
@@ -526,6 +619,27 @@ sub record_state {
 
 sub write_record {
     my ($tree, $p, $state) = @_;
+    return write_one(record_dir(), "$tree.md",
+                     encode_text(record_text($tree, $p, $state), 'the migration record'), 2);
+}
+
+# What a report run does with a tree's record that HEAD holds: ('write'),
+# ('unchanged'), or ('refuse', why). Rewritten only when it no longer describes
+# the plan; the state lines (open to resolved) and the owner's reasons are not
+# a difference. An unreadable working copy never reaches here (the main loop
+# refuses it).
+sub record_disposition {
+    my ($tree, $p, $rec, $committed) = @_;
+    my $hs = $committed->{state} // '';
+    return ('refuse', "migration record not written: the committed record cannot be read ($CAUSE{$hs});"
+                      . ' commit a valid record, or remove the committed one, then re-run') if $CAUSE{$hs};
+    return ('write') unless $committed->{present} && $rec->{present};
+    my $strip = sub { join '', grep { !/\A(?:- state: |reason:)/ } split /^/, $_[0] };
+    return $strip->(record_text($tree, $p, 'report')) eq $strip->($rec->{text}) ? ('unchanged') : ('write');
+}
+
+sub record_text {
+    my ($tree, $p, $state) = @_;
     my @o = ("# v2.1 to v2.2 migration: $tree", '', "State: $state", '',
              ($state eq 'report' ? () : ("HEAD: $head", '')), '## Judgement items', '');
     push @o, '(none)', '' unless @{ $p->{items} };
@@ -537,8 +651,7 @@ sub write_record {
     }
     push @o, '## Changes', '', (map { "- $_" } @{ $p->{changes} }), '';
     push @o, '## Untouched', '', (map { "- $_" } @{ $p->{untouched} }), '' if @{ $p->{untouched} };
-    return write_one(record_dir(), "$tree.md",
-                     encode_text(join("\n", @o) . "\n", 'the migration record'), 2);
+    return join("\n", @o) . "\n";
 }
 
 # Paths under the tree that differ from HEAD, ignored files aside: untracked and
@@ -550,8 +663,9 @@ sub write_record {
 # With $p (a stopped run being undone), every path that run may have written is
 # checked on disk too (an ignored one is in no status record), and one holding
 # HEAD's bytes or a stage that run composed is left out. Returns (\@dirty,
-# \%head): %head has one key per write path, holding HEAD's bytes (undef when
-# HEAD has none).
+# \%head, \@created): @dirty is for display only (each entry already through
+# display); %head has one key per write path, holding HEAD's bytes (undef when
+# HEAD has none); @created is the untracked migrated/blank records, raw.
 sub changed_paths {
     my ($tree, $p) = @_;
     # No replace ref may stand in for HEAD's tree (grafts change only parents).
@@ -569,7 +683,7 @@ sub changed_paths {
         $head{ $w->{path} } //= at_head($w->{path});
         push @{ $ok{ $w->{path} } }, grep { defined } $w->{bytes}, $w->{stage_a};
     }
-    my (%dirty, %in_status);
+    my (%dirty, %in_status, @created);
     my $differs = sub {
         my ($path) = @_;
         my ($disk) = CWF::IO::read_bytes("$real_top/$path");
@@ -578,14 +692,18 @@ sub changed_paths {
     for my $r (@$records) {
         my ($xy, $path) = CWF::Common::status_record_fields($r);
         unless (defined $path) {
-            $dirty{ '(git: ' . CWF::TaskPath::error_line($r) . ')' } = 1;
+            $dirty{ display('(git: ' . CWF::TaskPath::error_line($r) . ')') } = 1;
             next;
         }
         next if $xy eq '!!' && !$ok{$path};
+        # The only files a --write creates (plan_records): named so a stopped
+        # run's remedy can list them, and nothing else as its output.
+        push @created, $path
+            if $xy eq '??' && $path =~ m{/(?:$families)-reviews/[^/]+/(?:migrated|blank)\z};
         # A rename or copy names its source too: that path's change is shown.
         my ($source) = $r =~ /\0([^\0\n]+)\z/;
         $in_status{$_} = 1 for grep { defined } $path, $source;
-        $dirty{ CWF::TaskPath::diag_path($path) } = 1 if $differs->($path);
+        $dirty{ display($path) } = 1 if $differs->($path);
     }
     for my $path (keys %$tracked_differ, keys %ok) {
         next if $in_status{$path} || (!lstat "$real_top/$path" && $ok{$path});
@@ -594,9 +712,9 @@ sub changed_paths {
         # unchanged: say why it may be, since a commit or restore cannot clear
         # either cause. Anything else (absent, a link) is listed plainly.
         my $hidden = -f "$real_top/$path" && !-l "$real_top/$path";
-        $dirty{ CWF::TaskPath::diag_path($path) . ($hidden ? $HIDDEN_CHANGE : '') } = 1;
+        $dirty{ display($path) . ($hidden ? $HIDDEN_CHANGE : '') } = 1;
     }
-    return ([ sort keys %dirty ], \%head);
+    return ([ sort keys %dirty ], \%head, [ sort @created ]);
 }
 
 # Undo a stopped --write: every file it may have written goes back to HEAD's

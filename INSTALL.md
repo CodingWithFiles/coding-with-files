@@ -29,17 +29,18 @@ curl -fsSL <url> | CWF_REF=v1.1.0 bash
 
 # Install from a local clone or mirror
 curl -fsSL <url> | CWF_SOURCE=file:///path/to/cwf-repo bash
-
-# Overwrite an existing install
-curl -fsSL <url> | CWF_FORCE=1 bash
 ```
+
+Overwriting an existing install is a recovery step, not an upgrade: use the tag-pinned
+form in [Recovering an install stuck on an old `cwf-manage`](#recovering-an-install-stuck-on-an-old-cwf-manage).
+To upgrade, see [Upgrading an existing install](#upgrading-an-existing-install).
 
 | Variable | Default | Values |
 |----------|---------|--------|
 | `CWF_METHOD` | `read-tree` | `read-tree`, `copy` (`subtree` is deprecated and refused) |
 | `CWF_REF` | `latest` | Tag, branch, commit SHA, or `latest` |
 | `CWF_SOURCE` | GitHub URL | Any git URL or `file://` path |
-| `CWF_FORCE` | (unset) | `1` to overwrite existing install |
+| `CWF_FORCE` | (unset) | `1` to overwrite an existing install; recovery only, see [Recovering an install](#recovering-an-install-stuck-on-an-old-cwf-manage) |
 
 ### Installing from a local clone
 
@@ -47,9 +48,10 @@ If you have a local clone of the CWF repository (e.g. for development or air-gap
 environments), use a `file://` URL as the source:
 
 ```bash
-git archive --remote=file:///path/to/coding-with-files HEAD scripts/install.bash \
-  | tar -xO > /tmp/cwf-install.bash
-CWF_SOURCE=file:///path/to/coding-with-files bash /tmp/cwf-install.bash
+SRC=file:///path/to/coding-with-files
+F=$(mktemp)
+git archive --remote="$SRC" HEAD scripts/install.bash | tar -xO > "$F"
+[ -s "$F" ] && CWF_SOURCE="$SRC" bash "$F"
 ```
 
 When `CWF_SOURCE` is a `file://` URL, `CWF_REF` defaults to `HEAD` rather than the
@@ -58,21 +60,34 @@ rather than a potentially outdated tagged release. To install a specific tag fro
 local clone, set `CWF_REF` explicitly:
 
 ```bash
-CWF_SOURCE=file:///path/to/coding-with-files CWF_REF=v1.1.0 bash /tmp/cwf-install.bash
+CWF_SOURCE="$SRC" CWF_REF=v1.1.0 bash "$F"
 ```
 
-For the download-then-inspect approach:
+`cwf-manage update <tag>` takes the same source: run it with
+`CWF_SOURCE=file:///path/to/coding-with-files`. For an update, and for a recovery
+re-install, the clone must be:
+- a git clone of the upstream repository (an unpacked release archive is not a valid
+  source);
+- at a released tag it has fetched;
+- free of local commits.
+
+For the download-then-inspect approach, fetch and read the script:
 
 ```bash
-curl -fsSL <url> -o /tmp/cwf-install.bash
-less /tmp/cwf-install.bash   # review the script
-CWF_REF=v1.1.0 bash /tmp/cwf-install.bash
+F=$(mktemp)
+curl -fsSL <url> -o "$F"
+less "$F"
+```
+
+Then, if it reads as expected:
+
+```bash
+[ -s "$F" ] && CWF_REF=v1.1.0 bash "$F"
 ```
 
 **Run the installer, and `cwf-manage update`, from your own terminal — not through
-Claude Code's Bash tool.** Its sandbox makes `.claude/` read-only, so both refuse there
-before changing anything; see
-[sandboxing limitations](.cwf/docs/sandboxing.md#limitations-read-before-relying-on-this).
+Claude Code's Bash tool.** Step 2 of
+[Upgrading an existing install](#upgrading-an-existing-install) says why.
 
 **Important**: After install, restart Claude Code (or start a new conversation) for CWF skills to register. Then run `/cwf-init` to complete project setup.
 
@@ -86,10 +101,218 @@ After install, use the management script for ongoing operations:
 .cwf/scripts/cwf-manage rollback v1.0.0 # revert to previous version
 ```
 
-After an update or rollback, restart Claude Code (or start a new session) so it loads the
-updated skills, agents, hooks and rules.
+`rollback` runs the installed `cwf-manage`, so it is not a recovery route after a
+failed integrity check. To upgrade, follow
+[Upgrading an existing install](#upgrading-an-existing-install), which includes the
+restart.
 
-**Reviewing an update.** When you run an update as a CwF task, the changeset review sets aside
+## Upgrading an existing install
+
+These steps upgrade an install made by either method. `cwf-manage update` is the only
+update route: re-running the installer does not apply `update`'s non-script artefacts
+(for example the `post-checkout` hook, the CwF preamble in `CLAUDE.md`, the `.gitignore`
+lines). Each step that can fail says where to go if it does.
+
+1. Read the CwF CHANGELOG for the target release, and run
+   `.cwf/scripts/cwf-manage status` to see the installed version; the lines below that
+   name a version read it. No `.cwf/version` → [Recovering an install](#recovering-an-install-stuck-on-an-old-cwf-manage).
+2. Run the update **in your own terminal**: Claude Code's sandbox makes parts of
+   `.claude/` read-only, so the update, and the installer, refuse there before changing
+   anything ([sandboxing limitations](.cwf/docs/sandboxing.md#limitations-read-before-relying-on-this)).
+   For a `file://` source, see [Installing from a local clone](#installing-from-a-local-clone).
+   Its sha256 refusal comes after the release's own scripts have run, so it catches a
+   release that disagrees with its own manifest, not a hostile one. The only check on
+   where a release came from is its source: the conditions in
+   [Installing from a local clone](#installing-from-a-local-clone), or the GitHub URL at
+   the tag. Make sure they hold before you run it.
+
+   ```bash
+   .cwf/scripts/cwf-manage update <tag>
+   ```
+
+   First commit or stash your own changes to `CLAUDE.md`, `.gitignore`, `.gitattributes`,
+   `.claude/settings.json` and `.githooks/`: `update` changes them too but does not
+   check them, and step 3 stages them whole.
+
+   It does not count CwF's own untracked runtime files (the task stack, its logs and
+   lock, `.cwf/tool-check/*/settings.local.json`) as changes, and it keeps them and
+   your tool-check settings in place. When it completes it prints the steps below that
+   are left.
+
+   If it fails:
+   - dirty working tree → commit or stash your own changes, then re-run. An older
+     `update` also lists CwF's runtime files named above, which `git stash` leaves
+     alone. When those are the only paths left under `.cwf`, set them aside for the
+     update and put them back after it:
+
+     ```bash
+     git stash push -u -- .cwf ':(exclude).cwf/.update.lock'
+     .cwf/scripts/cwf-manage update <tag>
+     git stash pop
+     ```
+
+     Leave the lock out: the update writes it again, and `git stash pop` will not
+     restore over it. Name no other path: a missing one makes `git stash` stop after
+     saving, leaving the file both stashed and in place. If the first line prints
+     `No local changes to save`, skip the `pop`: it would apply your own last stash.
+     If the update line fails, follow its item in this list first and `pop` after it,
+     before you stash anything else;
+   - a release that carries a file at a path CwF keeps (exit 5) → nothing has changed;
+     do not re-run against that release, and check its source;
+   - "Invalid ref" or a failed clone → fetch the tag into the source, or correct
+     `CWF_SOURCE`, then re-run; nothing has changed yet;
+   - stopped part-way → see the opening of
+     [Recovering an install](#recovering-an-install-stuck-on-an-old-cwf-manage);
+   - `.claude/` not writable → you ran it inside Claude Code; run it in your own
+     terminal. On an updater older than `v1.1.307`, treat this as a stop part-way;
+   - sha256 refusal → quit Claude Code, do not commit, and
+     [undo the uncommitted upgrade](#undoing-an-uncommitted-upgrade): the refusal prints
+     the lines to run;
+   - an installed version older than `v1.1.155` →
+     [Recovering an install](#recovering-an-install-stuck-on-an-old-cwf-manage).
+3. Review what it changed ([Reviewing an update](#reviewing-an-update)), stage it, and
+   commit it. `update` stages only the laid-down CwF directories (read-tree installs)
+   and `.cwf/version`; stage the rest yourself, so the upgrade is one commit. These are
+   **the files an upgrade changes**, which both undo sections below refer to:
+
+   ```bash
+   git add -- .cwf .cwf-skills .cwf-rules .cwf-agents
+   git add -- .githooks
+   git add -- CLAUDE.md .gitignore .gitattributes .claude/settings.json
+   git add -f -- .cwf/version
+   ```
+
+   A line that reports a path as not matching stages nothing: re-run it without that
+   path. Before staging `.githooks`, read each `50-repo-default` part the update reported
+   moving: it came from your private `.git/hooks/` and may hold things you do not want
+   committed (see "Commit `.githooks/`" under [4. Git hooks](#4-git-hooks)).
+
+   If it fails:
+   - a change you did not expect → do not commit;
+     [undo the uncommitted upgrade](#undoing-an-uncommitted-upgrade);
+   - `note upstream-unavailable` → nothing was set aside, so review every CwF file in
+     full. Its remedy (usually re-running `update`) cannot run until this upgrade is
+     committed; apply it before the next update.
+4. Restart Claude Code (or start a new session) so it loads the updated skills, agents,
+   hooks and rules.
+5. Once the upgrade commit is on your working branch, repair file modes: a checkout or a
+   fast-forward writes modes from your umask.
+
+   ```bash
+   .cwf/scripts/cwf-manage fix-security
+   ```
+
+   If it fails:
+   - exit 3 (a sha256 or missing-file failure) →
+     [undo the committed upgrade](#undoing-a-committed-upgrade);
+   - exit 1 → read each `UNFIXABLE — <path>` block. If every block's `Note:` reads
+     `chmod failed`, stop, fix what the reason names (usually the file's owner, or a
+     read-only filesystem; adding write bits does not help), then re-run. Any other
+     block, including a missing or unreadable `script-hashes.json`, means nothing was
+     checked or a file failed its check →
+     [undo the committed upgrade](#undoing-a-committed-upgrade). Lines outside an
+     `UNFIXABLE` block are repairs and the summary, not failures.
+6. Check the install:
+
+   ```bash
+   .cwf/scripts/cwf-manage validate
+   ```
+
+   Act on each config, phase-set and backlog line it reports; any key it names is an
+   example of its kind. If it fails: a sha256 or missing-file line →
+   [undo the committed upgrade](#undoing-a-committed-upgrade). Only permission lines are
+   repaired, and only with `fix-security`; never re-record hashes.
+7. Migrate v2.1 phase files in a task of their own, after the upgrade's task closes:
+   see [Format v2.2: migrating phase files](#format-v22-migrating-phase-files). Its
+   `--write` with a closure waiver runs **in your own terminal**.
+
+Run `fix-security` again after any later checkout that leaves permission violations,
+and before `validate` on an install not yet upgraded; step 5's failure lines apply to
+those runs too. A clean `validate` checks only the files its manifest records: it does
+not show that anything else is intact.
+
+### Undoing an uncommitted upgrade
+
+Use this before the upgrade is committed: `update` refused or stopped, the review found
+a change you did not expect, or a recovery re-install failed.
+
+After a sha256 refusal, a rejected review or a failed re-install, first **quit Claude
+Code**: its hooks run scripts from the tree just laid down. Start it again only once
+the restore is done.
+
+Whenever the update ran, check `.git/config` first (for example `core.fsmonitor`,
+filter drivers, `cwf.previousHooksPath`), and run `git status` across the whole
+repository: the release's own scripts ran before any refusal or review. Any hooks path
+you restore below must be one you recognise.
+
+The restore below discards uncommitted changes under `.githooks/`, which `update`'s
+clean-tree check does not cover. Save any hook parts of your own that
+`git status --short -- .githooks` lists. Then put the CwF directories and `.githooks`
+back as `HEAD` has them, with git hooks off so nothing from the laid-down tree runs:
+
+```bash
+git -c core.hooksPath=/dev/null reset -q HEAD -- .cwf .cwf-skills .cwf-rules .cwf-agents .githooks
+git ls-tree -z --name-only HEAD -- .cwf .cwf-skills .cwf-rules .cwf-agents .githooks | xargs -0 git -c core.hooksPath=/dev/null checkout HEAD --
+git -c core.hooksPath=/dev/null clean -fd -e '/.cwf/task-stack' -e '/.cwf/task-stack.lock' -e '/.cwf/.update.lock' -e '/.cwf/sandbox-violations.log' -e '/.cwf/changeset-review-capture.log' -e '/.cwf/tool-check/*/settings.local.json' -e '/.cwf/tool-check/bash/settings.json' -e '/.cwf/tool-check/agent-scope/settings.json' -- .cwf .cwf-skills .cwf-rules .cwf-agents .githooks
+git status --short -- .cwf .cwf-skills .cwf-rules .cwf-agents .githooks ':(exclude,literal).cwf/task-stack' ':(exclude,literal).cwf/task-stack.lock' ':(exclude,literal).cwf/.update.lock' ':(exclude,literal).cwf/sandbox-violations.log' ':(exclude,literal).cwf/changeset-review-capture.log' ':(exclude,glob).cwf/tool-check/*/settings.local.json' ':(exclude,literal).cwf/tool-check/bash/settings.json' ':(exclude,literal).cwf/tool-check/agent-scope/settings.json'
+```
+
+The `reset` unstages what the update staged, so files the release added become
+untracked; the `checkout` line restores only the directories `HEAD` tracks; `clean` then
+removes everything untracked under them except the files CwF keeps (the task stack, its
+logs and lock, and your tool-check settings), which each `-e` names. The last line must
+print nothing before you go on. A sha256 refusal prints these same lines, preceded by an
+`rm` line for any kept file the update itself created; run those too. Then copy back the
+hook parts of your own you saved.
+
+Then revert the update's changes to the rest of the files an upgrade changes (step 3):
+`CLAUDE.md`, `.gitignore`, `.gitattributes` and `.claude/settings.json`. Remove any `cwf-*` link under
+`.claude/` that the update added, and restore any it deleted. If `HEAD` has no
+`.githooks` and `git config core.hooksPath` reads `.githooks`, follow steps 1, 2 and 4
+of **Removing it** under [4. Git hooks](#4-git-hooks): they restore your previous hooks
+path and bring back hooks the update moved aside. Otherwise leave `core.hooksPath`
+alone. This does not re-run `update`.
+
+### Undoing a committed upgrade
+
+Use this after the upgrade is committed: `fix-security` exit 3, a missing or unreadable
+`script-hashes.json`, or a sha256 line from `validate`.
+
+1. **Quit Claude Code**: its hooks run the flagged files. Check `.git/config` as in
+   [Undoing an uncommitted upgrade](#undoing-an-uncommitted-upgrade). The `checkout`
+   and `revert` below run with `-c core.hooksPath=/dev/null`, so CwF's git hooks, which
+   may be flagged too, do not run.
+2. For each path `fix-security` names, check whether it differs from `HEAD`:
+
+   ```bash
+   git diff HEAD -- <path>
+   ```
+
+   - If it does, restore it: `git -c core.hooksPath=/dev/null checkout HEAD -- <path>`.
+     The other files an upgrade changes (step 3), which `fix-security` never names, are
+     left alone, so edits made since the commit are kept.
+   - If it does not, the upgrade commit is the one that last changed `.cwf/version`
+     (`git log -1 --format=%H -- .cwf/version`). Check that it is also the last commit
+     to change each such path (`git log -1 --format=%H -- <path>`), then revert it once:
+     `git -c core.hooksPath=/dev/null revert <commit>`. A revert undoes the whole
+     upgrade, every file an upgrade changes (step 3) included, so the install is back on
+     its previous release. Restore any `cwf-*` link under `.claude/` it changed: the
+     links are untracked, so a revert does not bring them back. If `HEAD` now has no
+     `.githooks` and `git config core.hooksPath` reads `.githooks`, follow steps 1, 2
+     and 4 of **Removing it** under [4. Git hooks](#4-git-hooks).
+   - If a path's last commit is not the upgrade commit, the revert conflicts, the commit
+     is a merge, or no commit is found → stop, keep Claude Code closed, and check the
+     source.
+3. Re-run `.cwf/scripts/cwf-manage fix-security`. Restart Claude Code only on exit 0. On
+   any other exit, stop and check the source; do not loop.
+
+Do not use `cwf-manage update` or `cwf-manage rollback` here: both run the installed
+`cwf-manage`, which may be one of the flagged files. The `Recovery:` hint `fix-security`
+prints does not apply during an upgrade; this section does.
+
+### Reviewing an update
+
+When you run an update as a CwF task, the changeset review sets aside
 each CwF file (under `.cwf/`, `.cwf-skills/`, `.cwf-rules/`, `.cwf-agents/`) that is exactly what
 the release lays down, matched by object id against the release commit `.cwf/version` names. The
 review then covers what you changed, and what the update changed outside those trees, without the
@@ -119,31 +342,50 @@ Two cases cannot re-run that way:
 - an update driven by a `cwf-manage` older than this behaviour;
 - an update that stopped before `cwf-manage` itself was laid down again.
 
-For either, put the four CwF directories back as they were committed, then re-run
-the update:
-
-```bash
-git checkout HEAD -- .cwf .cwf-skills .cwf-rules .cwf-agents
-git clean -fd -- .cwf .cwf-skills .cwf-rules .cwf-agents
-.cwf/scripts/cwf-manage update <tag>
-```
-
-The `git clean` removes only untracked files under those four directories, which
-are files the stopped update laid down.
+For either, [undo the uncommitted upgrade](#undoing-an-uncommitted-upgrade), then run
+the same `cwf-manage update <tag>` again.
 
 `cwf-manage update` is run by the *installed* (old) script, so a fix to the
 updater only reaches installs made **after** that fix. An install predating a
 given fix cannot benefit from it through `update` alone — the limitation is
-forward-only. If `update` fails across a large version gap, recover by
-re-running the bootstrap installer for the target version, which performs a
-clean remove-then-add:
+forward-only. Re-run the bootstrap installer for the target version, which performs
+a clean remove-then-add, when:
+- `update` fails across a large version gap and is stuck on an old `cwf-manage`;
+- the installed version is older than `v1.1.155`;
+- there is no `.cwf/version`.
+
+Run it **in your own terminal** (step 2 of
+[Upgrading an existing install](#upgrading-an-existing-install) says why), and commit
+or stash your own changes first: the re-install has no clean-tree check, and undoing it
+cleans the four CwF directories. Fetch `install.bash` pinned to the same tag, never
+from the untagged Quick Install URL, and read it before you run it. For GitHub:
 
 ```bash
-CWF_FORCE=1 CWF_REF=<tag> CWF_SOURCE=<source-url> bash install.bash
+F=$(mktemp)
+curl -fsSL https://raw.githubusercontent.com/CodingWithFiles/coding-with-files/<tag>/scripts/install.bash -o "$F"
+less "$F"
 ```
 
-This is a one-time manual step; subsequent `update`s use the freshly-installed
-(fixed) `cwf-manage`.
+Then, only if it reads as expected:
+
+```bash
+[ -s "$F" ] && CWF_FORCE=1 CWF_REF=<tag> bash "$F"
+```
+
+The `[ -s "$F" ]` stops an empty download (a mistyped tag, say) from running as an
+empty script that exits 0.
+
+For other hosts and `file://` clones, fetch it as
+[Installing from a local clone](#installing-from-a-local-clone) shows, with `<tag>` in
+place of `HEAD`, and set `CWF_FORCE=1 CWF_REF=<tag>`. The source must meet the conditions
+listed there.
+
+If the installer exits non-zero → stop, do not commit, do not start Claude Code,
+[undo the uncommitted upgrade](#undoing-an-uncommitted-upgrade), and re-install only
+from a source you have checked. On exit 0, review and commit what it staged, then run
+`.cwf/scripts/cwf-manage update <tag>` and rejoin
+[Upgrading an existing install](#upgrading-an-existing-install) at step 3 for what that
+`update` staged. Later `update`s use the freshly installed (fixed) `cwf-manage`.
 
 ## Manual Install
 
@@ -152,8 +394,8 @@ preferred method; **copy** is the fallback for environments where read-tree cann
 
 | Method | Best for | Merge-free | Upgrade path |
 |--------|----------|------------|--------------|
-| **Git read-tree** (default) | Any repo; keeps a linear history | Yes | Re-run the installer / `cwf-manage update` |
-| **File copy** (fallback) | Air-gapped environments, or where `git read-tree` is unavailable | Yes | Re-copy from newer release |
+| **Git read-tree** (default) | Any repo; keeps a linear history | Yes | [`cwf-manage update`](#upgrading-an-existing-install) |
+| **File copy** (fallback) | Air-gapped environments, or where `git read-tree` is unavailable | Yes | [`cwf-manage update`](#upgrading-an-existing-install) |
 
 > **`subtree` is deprecated and refused.** Earlier CWF releases laid the trees down with
 > `git subtree add --squash`, which forces a merge commit into your history. The installer
@@ -190,8 +432,9 @@ coexist with any you already have.
 
 ```bash
 # Clone the CWF repo locally and check out the ref you want
-git clone <cwf-repository-url> /tmp/cwf-source
-cd /tmp/cwf-source && git checkout <tag-or-branch>
+D=$(mktemp -d)
+git clone <cwf-repository-url> "$D"
+cd "$D" && git checkout <tag-or-branch>
 
 # Refuse a source tree holding a symlink whose target path leads outside it (targets
 # are compared as text, so a chain of links through another link is not caught)
@@ -206,7 +449,7 @@ four paths exactly. Then:
 cd /path/to/your/repo
 
 # Bring the CWF objects into your repo's object store (local, no network)
-git fetch --no-tags /tmp/cwf-source HEAD
+git fetch --no-tags "$D" HEAD
 
 # Lay each tree at its staging prefix (read-tree refuses to overlay an existing
 # prefix — if reinstalling, `git rm -r --cached <prefix>` first)
@@ -230,6 +473,10 @@ for f in .cwf-agents/cwf-*.md; do ln -s "../../.cwf-agents/$(basename "$f")" ".c
 .cwf/scripts/cwf-manage fix-security && git commit -m "Add CWF"
 ```
 
+These steps lay files down under your shell's umask, so files and directories may get
+group or other bits; `fix-security` clamps only the files its manifest records.
+`install.bash` and `cwf-manage update` instead write the four directories owner-only.
+
 If `fix-security` exits non-zero, stop: remove the `cwf-*` links under `.claude/`, unstage
 and delete the laid-down trees (`git rm -r -f -q .cwf .cwf-skills .cwf-rules .cwf-agents`),
 and do not start Claude Code in this repo until it is reinstalled from a source you have
@@ -246,11 +493,7 @@ This installs:
 
 ### Update
 
-Re-run the quick-install script, or use `cwf-manage update`. Both clear the staging
-prefixes and re-lay the new trees with no merge commit, leaving them — and the new
-`.cwf/version` — staged for you to commit. Run either from your own terminal, not
-Claude Code's sandboxed Bash tool (see above). Review the CWF CHANGELOG for
-breaking changes before upgrading.
+Upgrade with `cwf-manage update`: see [Upgrading an existing install](#upgrading-an-existing-install).
 
 #### Format v2.2: migrating phase files
 
@@ -337,6 +580,9 @@ for f in .cwf-agents/cwf-*.md; do ln -s "../../.cwf-agents/$(basename "$f")" ".c
 .cwf/scripts/cwf-manage fix-security
 ```
 
+As in Method 1, these copies take your shell's umask, and `fix-security` clamps only the
+recorded files.
+
 If `fix-security` exits non-zero, stop: remove the `cwf-*` links under `.claude/` and the
 four copied trees, and do not start Claude Code in this repo until it is reinstalled from
 a source you have checked. As in Method 1, it checks only the recorded files, and a pass
@@ -349,11 +595,9 @@ This copies:
 
 ### Update
 
-Run the symlink check from [Install](#install-1) against the newer source first; if it
-passes, run [Remove](#remove-1), then the rest of Install. Removing first would leave no
-working install if the new source fails the check. Review the CWF CHANGELOG for breaking
-changes before upgrading. Then migrate any v2.1 phase files as in
-[Format v2.2: migrating phase files](#format-v22-migrating-phase-files).
+A copy install updates with `cwf-manage update` too: see
+[Upgrading an existing install](#upgrading-an-existing-install). With no `.cwf/version`,
+start from [Recovering an install](#recovering-an-install-stuck-on-an-old-cwf-manage).
 
 ### Remove
 

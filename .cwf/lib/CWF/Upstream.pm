@@ -32,7 +32,7 @@ use CWF::Common ();
 use CWF::TaskState ();
 
 our @EXPORT_OK = qw(classify parse_install_record ref_ok source_pairs source_of
-                    never_set_aside);
+                    never_set_aside dests);
 
 # Mirrors CWF_PAIRS in scripts/install.bash; t/upstream-pins.t holds them equal.
 my @PAIRS = (['.cwf', '.cwf'], ['.claude/skills', '.cwf-skills'],
@@ -46,6 +46,9 @@ my %NEVER = map { $_ => 1 }
 my $SHA_RE = $CWF::Common::REV_RE;
 
 sub source_pairs { return map { [@$_] } @PAIRS }
+
+# The four installed directories, in pair order.
+sub dests { return map { $_->[1] } @PAIRS }
 
 sub never_set_aside { return $NEVER{ $_[0] } ? 1 : 0 }
 

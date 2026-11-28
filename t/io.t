@@ -164,6 +164,35 @@ subtest 'display escapes controls, separators and bidi; keeps other non-ASCII' =
     is(display("\xff"), "\x{fffd}", 'invalid bytes substituted, not fatal');
     is(display("\x{263a}"), "\x{263a}", 'characters kept');
     is(display(undef), '(undef)', 'undef shown');
+    is(display("a\x{061c}b"), 'a\x{61c}b', 'Arabic letter mark escaped');
+};
+
+subtest '_read_line decodes one line; read_tty_line refuses scalar context and no terminal' => sub {
+    open(my $fh, '<', \"yes\r\nno\n\xff\n") or die;
+    is(CWF::IO::_read_line($fh, 't'), 'yes', 'line without its end');
+    is(CWF::IO::_read_line($fh, 't'), 'no', 'next line');
+    is(CWF::IO::_read_line($fh, 't'), "\x{FFFD}", 'invalid UTF-8 is U+FFFD');
+    is(CWF::IO::_read_line($fh, 't'), undef, 'EOF is undef');
+    ok(!eval { my $x = CWF::IO::read_tty_line('p'); 1 } && $@ =~ /list context/, 'scalar context croaks');
+    # No controlling terminal: a new session has none, so /dev/tty cannot
+    # open. The real terminal is never opened by this test.
+    pipe(my $r, my $w) or die;
+    my $pid = fork // die;
+    if (!$pid) {
+        close $r;
+        # Without a new session the real terminal would be opened: stop instead.
+        POSIX::setsid() or POSIX::_exit(1);
+        eval {
+            my ($line, $why, undef, $detail) = CWF::IO::read_tty_line('p');
+            print {$w} join('|', $line // 'undef', $why // '', defined $detail ? 'detail' : 'none');
+            close $w;
+        };
+        POSIX::_exit(0);
+    }
+    close $w;
+    my $got = do { local $/; <$r> };
+    waitpid $pid, 0;
+    is($got, 'undef|no-terminal|detail', 'no controlling terminal is no-terminal, with $!');
 };
 
 subtest 'write_json round-trips through read_json; output is UTF-8' => sub {

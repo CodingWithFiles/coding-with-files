@@ -85,6 +85,7 @@ sub build_upstream {
     # CWF-shaped content from the real repo.
     cp_rp("$REPO_ROOT/scripts",        "$dir/scripts");
     cp_rp("$REPO_ROOT/.cwf",           "$dir/.cwf");
+    CWFTest::Fixtures::strip_runtime_files($dir);
     system('mkdir', '-p', "$dir/.claude");
     cp_rp("$REPO_ROOT/.claude/skills", "$dir/.claude/skills");
     cp_rp("$REPO_ROOT/.claude/rules",  "$dir/.claude/rules");
@@ -742,6 +743,112 @@ subtest 'TC-27: a fix-security failure with no changed file keeps the re-run' =>
     unlike($out, qr/fails its own integrity manifest/, 'not called tampering');
     like($out, qr/re-run the same/, 'the re-run banner stays');
     ok(-f resume_marker($consumer), 'resume marker kept');
+};
+
+#==============================================================================
+# Task 313.3: kept paths
+#==============================================================================
+
+# A release step that ships a kept path, and makes its dry-run helper leave a
+# sentinel, so a test can tell whether any of the release's code ran.
+sub ships_kept_path {
+    my ($up) = @_;
+    system('mkdir', '-p', "$up/.cwf/tool-check/bash") == 0 or die;
+    write_file("$up/.cwf/tool-check/bash/settings.local.json", "{}\n");
+    my $h = "$up/.cwf/scripts/command-helpers/cwf-apply-artefacts";
+    my $text = read_file($h);
+    $text =~ s/\A(#![^\n]*\n)/$1open(my \$s, '>', \$ENV{CWF_E2E_SENTINEL}) if \$ENV{CWF_E2E_SENTINEL};\n/
+        or die 'no shebang';
+    CWFTest::Fixtures::write_file($h, $text, 0700);
+    write_file("$up/.cwf/E2E-MARKER", "kept\n");
+}
+
+subtest 'Task 313.3 TC-3: a release carrying a kept path is refused before any of its code runs' => sub {
+    my ($consumer) = consumer_with_releases(\&ships_kept_path);
+    my $sentinel = tempdir(CLEANUP => 1) . '/ran';
+    my ($rc, $out);
+    { local $ENV{CWF_E2E_SENTINEL} = $sentinel;
+      ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.2'); }
+    is($rc, 5, 'exit 5') or diag $out;
+    like($out, qr{carries a path CwF keeps in your tree: \.cwf/tool-check/bash/settings\.local\.json},
+         'names the path');
+    like($out, qr/Nothing was changed/, 'says nothing changed');
+    ok(!-e $sentinel, 'the release\'s dry-run never ran');
+    ok(!-e resume_marker($consumer), 'no resume marker');
+    is(git_ok($consumer, 'status', '--porcelain', '--', '.cwf'), '', 'tree unchanged');
+};
+
+subtest 'Task 313.3 TC-3: on a resume, the refusal keeps the marker and prints the restore' => sub {
+    my ($consumer, $upstream) = consumer_with_releases(failing_installer('before-version'));
+    consumer_manage($consumer, 'update', 'v0.0.2');
+    ok(-f resume_marker($consumer), 'a stopped update');
+    release($upstream, 'v0.0.4', \&ships_kept_path);
+    my ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.4');
+    is($rc, 5, 'exit 5') or diag $out;
+    like($out, qr/stopped part-way is still on disk/, 'says the laydown is still on disk');
+    like($out, qr/git -c core\.hooksPath=\/dev\/null clean -fd -e/, 'prints the restore');
+    ok(-f resume_marker($consumer), 'the marker stays');
+};
+
+subtest 'Task 313.3: an installer exit 5 after the tree changed is a laydown failure' => sub {
+    my ($consumer) = consumer_with_releases(sub {
+        my $path = "$_[0]/scripts/install.bash";
+        my $text = read_file($path);
+        $text =~ s/^(set -euo pipefail\n)/$1if [[ "\${CWF_UPDATE:-}" == 1 ]]; then mkdir -p .cwf\/added; echo x > .cwf\/added\/f; exit 5; fi\n/m
+            or die 'no set -e line';
+        CWFTest::Fixtures::write_file($path, $text, 0755);
+    });
+    my ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.2');
+    isnt($rc, 0, 'refused') or diag $out;
+    like($out, qr/install\.bash laydown failed \(exit 5\)/, 'an ordinary laydown failure');
+    unlike($out, qr/Nothing was changed|Do not re-run/, 'not the kept-path refusal');
+    like($out, qr/The update stopped part-way\. Fix the cause above, then re-run the same/,
+         'the re-run advice');
+    ok(-f resume_marker($consumer), 'the marker stays');
+};
+
+subtest 'Task 313.3 TC-4/TC-7: a sha256 refusal names a kept file the update created' => sub {
+    my ($consumer) = consumer_with_releases(sub {
+        my $path = "$_[0]/scripts/install.bash";
+        my $text = read_file($path);
+        $text =~ s/^(set -euo pipefail\n)/$1if [[ "\${CWF_UPDATE:-}" == 1 ]]; then mkdir -p .cwf\/tool-check\/bash .cwf\/added; echo x > .cwf\/added\/f; echo '{}' > .cwf\/tool-check\/bash\/settings.local.json; exit 4; fi\n/m
+            or die 'no set -e line';
+        CWFTest::Fixtures::write_file($path, $text, 0755);
+    });
+    write_file("$consumer/.cwf/task-stack", "1-feature-mine\n");
+    my ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.2');
+    isnt($rc, 0, 'refused');
+    like($out, qr/fails its own integrity manifest/, 'a sha256 refusal');
+    my @rm = $out =~ /^\[CWF\]   (rm -f -- '[^']+')$/mg;
+    is_deeply(\@rm, ["rm -f -- '.cwf/tool-check/bash/settings.local.json'"],
+              'one removal line, for the created file only');
+    like($out, qr/Quit any Claude Code session/, 'says to quit Claude Code');
+    like($out, qr/save any hook parts of your own/, 'says to save .githooks parts');
+    like($out, qr/INSTALL\.md, "Undoing an uncommitted upgrade"/, 'names the section');
+    my @restore = $out =~ /^\[CWF\]   (git .*)$/mg;
+    is(scalar @restore, 4, 'four restore lines');
+    my $check = pop @restore;
+    for my $l (@rm, @restore) {
+        my ($lrc) = CWFTest::Fixtures::run_printed_line($consumer, $l);
+        is($lrc, 0, "ran: $l");
+    }
+    ok(!-e "$consumer/.cwf/tool-check/bash/settings.local.json", 'the created kept file is gone');
+    ok(!-e "$consumer/.cwf/added", 'the added files are gone');
+    is(read_file("$consumer/.cwf/task-stack"), "1-feature-mine\n", 'the owner\'s task stack stays');
+    is((CWFTest::Fixtures::run_printed_line($consumer, $check))[1], '',
+       'the check line prints nothing');
+};
+
+subtest 'Task 313.3 TC-5: a completed update prints the steps left, restart last' => sub {
+    my ($consumer) = consumer_with_releases(sub { write_file("$_[0]/.cwf/E2E-MARKER", "v0.0.2\n") });
+    write_file("$consumer/.cwf/task-stack", "1-feature-mine\n");
+    my ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.2');
+    is($rc, 0, 'update succeeds, with an untracked task stack and no .gitignore line for it') or diag $out;
+    is(read_file("$consumer/.cwf/task-stack"), "1-feature-mine\n", 'the task stack is kept');
+    my @n = $out =~ /^\[CWF\]   (\d)\. /mg;
+    is_deeply(\@n, [3, 4, 5, 6], 'steps 3-6 in order');
+    my @lines = grep { length } split /\n/, $out;
+    like($lines[-1], qr/Restart Claude Code/, 'the restart notice is last');
 };
 
 done_testing();

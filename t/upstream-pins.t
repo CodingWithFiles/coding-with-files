@@ -23,12 +23,12 @@ subtest 'source_pairs equals CWF_PAIRS in install.bash' => sub {
     is_deeply([source_pairs()], \@bash, 'same pairs, same order');
 };
 
-subtest 'every destination is in the cwf-manage clean-tree pathspec' => sub {
+subtest 'dests, and the cwf-manage clean-tree pathspec' => sub {
+    is_deeply([ CWF::Upstream::dests() ], [ map { $_->[1] } source_pairs() ],
+              'dests are the destinations of source_pairs, in order');
     my $manage = read_file("$root/.cwf/scripts/cwf-manage");
-    my ($spec) = $manage =~ /^sub dirty_records \{.*?'--',\s*([^\n]*)/ms
-        or return fail('dirty_records pathspec not found');
-    my %in = map { $_ => 1 } $spec =~ /'([^']+)'/g;
-    ok($in{ $_->[1] }, "$_->[1]") for source_pairs();
+    like($manage, qr/^sub dirty_records \{.*?'--', CWF::Upstream::dests\(\)\);/ms,
+         'dirty_records passes dests()');
 };
 
 subtest 'source_of, never_set_aside' => sub {
