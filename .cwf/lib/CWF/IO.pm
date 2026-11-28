@@ -21,7 +21,7 @@ use Encode ();
 our @EXPORT_OK = qw(
     init_script
     read_bytes read_text read_json read_context_block each_line
-    is_content_fault is_not_object read_stdin_bytes read_stdin_line
+    is_content_fault is_not_object read_stdin_bytes read_stdin_line read_tty_line
     write_bytes write_text write_json append_text
     capture_cmd run_quiet print_bytes
     decode_text encode_text display
@@ -81,7 +81,7 @@ sub encode_text {
 # C1), the line and paragraph separators and the bidi controls are escaped as
 # \x{..}, so an attacker-chosen name cannot inject terminal escapes or reorder
 # what a reviewer sees. Other non-ASCII stays readable. Never written to a file.
-my $DISPLAY_ESCAPE = qr/[\p{Cc}\x{2028}\x{2029}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/;
+my $DISPLAY_ESCAPE = qr/[\p{Cc}\x{2028}\x{2029}\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/;
 
 sub display {
     my ($value) = @_;
@@ -322,13 +322,38 @@ sub read_stdin_bytes {
 # undef at EOF. An answer that is not valid UTF-8 comes back as U+FFFD, which
 # no prompt accepts as a choice (and which is not the empty answer a prompt may
 # take as its default), so an interactive prompt repeats rather than aborts.
-sub read_stdin_line {
-    binmode STDIN, ':raw';
-    my $line = <STDIN>;
+sub read_stdin_line { return _read_line(\*STDIN, 'STDIN') }
+
+sub _read_line {
+    my ($fh, $name) = @_;
+    binmode $fh, ':raw';
+    my $line = <$fh>;
     return unless defined $line;
     $line =~ s/\r?\n\z//;
-    my $chars = eval { decode_text($line, 'STDIN') };
+    my $chars = eval { decode_text($line, $name) };
     return defined $chars ? $chars : "\x{FFFD}";
+}
+
+# read_tty_line($prompt) -> ($line, undef, undef, undef), or
+# (undef, $why, undef, $detail) with $why `no-terminal`, `write-failed` or
+# `eof`. The prompt and the answer go through the controlling terminal, so a
+# piped stdout neither hides the prompt nor logs the expected answer. The
+# file reads' shape, because it returns a reason; the caller owns the prose.
+sub read_tty_line {
+    my ($prompt) = @_;
+    Carp::croak('read_tty_line: list context required') unless wantarray;
+    open(my $tty, '+<', '/dev/tty') or return (undef, 'no-terminal', undef, "$!");
+    binmode $tty, ':raw';
+    my $ok = print {$tty} encode_text($prompt, 'the prompt');
+    my $flushed = $ok && $tty->flush;
+    unless ($flushed) {
+        my $err = "$!";
+        close $tty;
+        return (undef, 'write-failed', undef, $err);
+    }
+    my $line = _read_line($tty, 'the terminal');
+    close $tty;
+    return defined $line ? ($line, undef, undef, undef) : (undef, 'eof', undef, undef);
 }
 
 # --- Writes -----------------------------------------------------------------

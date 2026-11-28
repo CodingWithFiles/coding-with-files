@@ -27,7 +27,7 @@ use Encode ();
 use CWF::IO ();
 use CWF::Common ();
 
-our @EXPORT_OK = qw(create_task_dir create_task_chain create_v20_task create_git_repo create_config
+our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_task_chain create_v20_task create_git_repo create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
@@ -785,6 +785,55 @@ sub repo_with {
     create_task_chain($ig, '5-feature-p', $_) for @subtasks;
     create_task_chain($ig, '5-feature-p') unless @subtasks;
     return $repo;
+}
+
+# run_printed_line($dir, $line) -> ($rc, $stdout)
+#
+# Runs one command line cwf-manage prints for an owner to paste, without a
+# shell (the suite spawns none): words split on spaces, '...' quoting, and the
+# one pipe the restore uses, `A | xargs -0 B`, run as B followed by A's
+# NUL-separated output. Any other shell syntax dies, so a printed line that
+# needs more than this fails its test rather than passing untested (Task 313.3).
+sub run_printed_line {
+    my ($dir, $line) = @_;
+    my @words;
+    for my $part (split / \| /, $line) {
+        my @w;
+        while ($part =~ /\G\s*((?:[^\s'|;&<>`\$\\]+|'[^']*')+)/gc) {
+            (my $word = $1) =~ s/'([^']*)'/$1/g;
+            push @w, $word;
+        }
+        die "run_printed_line: unsupported shell syntax in: $line\n"
+            if (pos($part) // 0) != length $part && substr($part, pos($part) // 0) =~ /\S/;
+        push @words, \@w;
+    }
+    my ($rc, $out) = run_cmd({ chdir => $dir }, @{ $words[0] });
+    return ($rc, $out) if @words == 1 || $rc != 0;
+    die "run_printed_line: only `| xargs -0` is supported in: $line\n"
+        unless @words == 2 && "@{ $words[1] }[0, 1]" eq 'xargs -0';
+    my @args = grep { length } split /\0/, $out;
+    my @cmd = @{ $words[1] }[2 .. $#{ $words[1] }];
+    return (0, '') unless @args;
+    return run_cmd({ chdir => $dir }, @cmd, @args);
+}
+
+# strip_runtime_files($dir)
+#
+# Removes CwF's runtime files (the task stack, the logs, tool-check settings)
+# from a copy of this checkout's .cwf/ at $dir/.cwf, so a fixture release built
+# from the working tree does not carry a path an update keeps (Task 313.3).
+sub strip_runtime_files {
+    my ($dir) = @_;
+    require CWF::KeptPaths;
+    my $m = CWF::KeptPaths::runtime_matchers(read_file(repo_root() . '/.cwf/install-manifest.json'));
+    my $p = CWF::KeptPaths::present($dir, $m);
+    require File::Path;
+    for my $rel (keys %$p) {
+        my $path = "$dir/$rel";
+        if (-d $path && !-l $path) { File::Path::remove_tree($path) }
+        else { unlink $path or die "cannot remove $path: $!" }
+    }
+    return;
 }
 
 # install_cwf($repo)

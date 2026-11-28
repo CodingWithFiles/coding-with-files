@@ -27,6 +27,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(read_file);
+use File::Find ();
 use CWF::Upstream ();
 use CWF::ArtefactHelpers ();
 CWFTest::Fixtures::tap_utf8();
@@ -77,6 +78,7 @@ sub build_upstream {
     git_ok($dir, 'init', '-q');
     cp_rp("$REPO_ROOT/scripts",        "$dir/scripts");
     cp_rp("$REPO_ROOT/.cwf",           "$dir/.cwf");
+    CWFTest::Fixtures::strip_runtime_files($dir);
     system('mkdir', '-p', "$dir/.claude");
     cp_rp("$REPO_ROOT/.claude/skills", "$dir/.claude/skills");
     cp_rp("$REPO_ROOT/.claude/rules",  "$dir/.claude/rules");
@@ -434,6 +436,137 @@ subtest 'Task 292: the bash .claude check matches its Perl twin on every branch'
         is($err, CWF::ArtefactHelpers::claude_targets_message(@bad), "$name: same message as Perl");
         ok(!-e "$consumer/.cwf", "$name: tree untouched");
     }
+};
+
+#==============================================================================
+# Task 313.3: kept files, the release check, owner-only laydown, index restore
+#==============================================================================
+
+# An installed, committed consumer holding the kept files: the runtime files
+# untracked, one tool-check layer committed.
+sub consumer_with_kept {
+    my ($base, $upstream, $method) = @_;
+    my $c = fresh_consumer("$base/consumer-$method");
+    my ($rc, $out) = do_install($c, $upstream, method => $method);
+    die "install failed: $out" if $rc;
+    commit_install($c);
+    system('mkdir', '-p', "$c/.cwf/tool-check/bash", "$c/.cwf/tool-check/b?sh") == 0 or die;
+    write_file("$c/.cwf/task-stack", "1-feature-x\n");
+    write_file("$c/.cwf/tool-check/bash/settings.json", "{\"rules\":[]}\n");
+    write_file("$c/.cwf/tool-check/b?sh/settings.local.json", "{}\n");
+    git_ok($c, 'add', '-f', '--', '.cwf/tool-check/bash/settings.json');
+    git_ok($c, 'commit', '-q', '-m', 'owner layer');
+    return $c;
+}
+
+sub kept_state {
+    my ($c) = @_;
+    return {
+        stack   => CWFTest::Fixtures::read_file("$c/.cwf/task-stack"),
+        layer   => CWFTest::Fixtures::read_file("$c/.cwf/tool-check/bash/settings.json"),
+        local   => CWFTest::Fixtures::read_file("$c/.cwf/tool-check/b?sh/settings.local.json"),
+        tracked => git_ok($c, 'ls-files', '-s', '--', '.cwf/tool-check', '.cwf/task-stack'),
+    };
+}
+
+for my $method ('read-tree', 'copy') {
+    subtest "Task 313.3 (AC2): kept files survive a reinstall ($method)" => sub {
+        my $base     = tempdir(CLEANUP => 1);
+        my $upstream = build_upstream("$base/upstream");
+        my $c        = consumer_with_kept($base, $upstream, $method);
+        my $before   = kept_state($c);
+        my $tmp      = tempdir(CLEANUP => 1);
+        my ($rc, $out);
+        { local $ENV{TMPDIR} = $tmp;
+          ($rc, $out) = do_install($c, $upstream, method => $method, force => 1); }
+        is($rc, 0, 'reinstall succeeds') or diag $out;
+        is_deeply(kept_state($c), $before, 'same bytes, same tracked state');
+        opendir(my $dh, $tmp) or die; my @left = grep { !/\A\.\.?\z/ } readdir $dh; closedir $dh;
+        is_deeply(\@left, [], 'nothing left in the temporary directory');
+        my $blob = git_ok($c, 'hash-object', '--', '.cwf/task-stack');
+        my ($has) = run(cmd => ['git', '-C', $c, 'cat-file', '-e', $blob]);
+        isnt($has, 0, 'no copy of the untracked task stack in the git directory');
+        my @copies;
+        File::Find::find({ no_chdir => 1, wanted => sub {
+            return if $File::Find::name =~ m{/\.git(?:/|\z)} || -l $_ || !-f _;
+            return if $File::Find::name eq "$c/.cwf/task-stack";
+            push @copies, $File::Find::name
+                if -s _ == length $before->{stack}
+                && CWFTest::Fixtures::read_file($_) eq $before->{stack};
+        } }, $c);
+        is_deeply(\@copies, [], 'no copy of the task stack elsewhere in the repository');
+        is(git_ok($c, 'diff', '--cached', '--name-only', '--', '.cwf/tool-check'), '',
+           'no staged change to the committed layer');
+        ok(-e "$c/.cwf/scripts/cwf-manage", 'the release is laid down');
+    };
+
+    subtest "Task 313.3 (AC6): owner-only laydown, umask restored ($method)" => sub {
+        my $base     = tempdir(CLEANUP => 1);
+        my $upstream = build_upstream("$base/upstream");
+        my $c        = fresh_consumer("$base/c");
+        my $readme   = (stat "$c/README.md")[2] & 07777;
+        my $old = umask 022;
+        my ($rc, $out) = do_install($c, $upstream, method => $method);
+        umask $old;
+        is($rc, 0, 'install succeeds') or diag $out;
+        my @wide;
+        File::Find::find({ no_chdir => 1, wanted => sub {
+            # .cwf/version is written after the laydown, under the process umask.
+            return if -l $_ || $_ eq "$c/.cwf/version";
+            push @wide, $File::Find::name if ((lstat $_)[2] & 077);
+        } }, map { "$c/$_" } grep { -d "$c/$_" } '.cwf', '.cwf-skills', '.cwf-rules', '.cwf-agents');
+        is_deeply(\@wide, [], 'no laid-down entry has a group or other bit');
+        is((stat "$c/README.md")[2] & 07777, $readme, 'a file outside the four directories keeps its mode');
+        is(umask, $old, 'the process umask is unchanged');
+        ($rc, $out) = run(cmd => ['git', '-C', $c, 'add', '-A']);
+        is($rc, 0, 'git add succeeds') or diag $out;
+        ($rc, $out) = run(cmd => ['git', '-C', $c, 'commit', '-q', '-m', 'x']);
+        is($rc, 0, 'git commit succeeds') or diag $out;
+    };
+
+    subtest "Task 313.3 (AC3): a release carrying a kept path is refused ($method)" => sub {
+        my $base     = tempdir(CLEANUP => 1);
+        my $upstream = build_upstream("$base/upstream");
+        system('mkdir', '-p', "$upstream/.cwf/tool-check/bash") == 0 or die;
+        write_file("$upstream/.cwf/tool-check/bash/settings.local.json", "{}\n");
+        git_ok($upstream, 'add', '-f', '-A');
+        git_ok($upstream, 'commit', '-q', '-m', 'bad');
+        git_ok($upstream, 'tag', 'v0.0.2');
+        my $c = consumer_with_kept($base, $upstream, $method);
+        my $tree = staged_subtree($c, '.cwf');
+        my ($rc, $out) = do_install($c, $upstream, method => $method, force => 1, ref => 'v0.0.2');
+        is($rc, 5, 'exit 5');
+        like($out, qr{\.cwf/tool-check/bash/settings\.local\.json}, 'names the path');
+        is(staged_subtree($c, '.cwf'), $tree, 'tree unchanged');
+    };
+}
+
+subtest 'Task 313.3: a stopped laydown that lost the index entries still restores them' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $c        = consumer_with_kept($base, $upstream, 'read-tree');
+    my $before   = kept_state($c);
+    # What a run stopped after the clear leaves: the prefixes gone from the index.
+    git_ok($c, 'rm', '-r', '--cached', '-q', '--', '.cwf');
+    my ($rc, $out) = do_install($c, $upstream, method => 'read-tree', force => 1);
+    is($rc, 0, 'the re-run succeeds') or diag $out;
+    is_deeply(kept_state($c), $before, 'the committed layer is tracked again, unchanged');
+};
+
+subtest 'Task 313.3: a failing index restore stops the laydown' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $c        = consumer_with_kept($base, $upstream, 'read-tree');
+    # A git wrapper that fails `update-index`: install.bash calls bare git.
+    my $bin = "$base/bin";
+    mkdir $bin or die;
+    my ($real) = grep { -x $_ && !-d $_ } map { "$_/git" } File::Spec->path;
+    write_file("$bin/git", "#!/bin/sh\n[ \"\$1\" = update-index ] && exit 1\nexec '$real' \"\$@\"\n");
+    chmod 0700, "$bin/git" or die;
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+    my ($rc, $out) = do_install($c, $upstream, method => 'read-tree', force => 1);
+    isnt($rc, 0, 'the install fails');
+    like($out, qr/cannot restore the index entries of kept files/, 'and says why');
 };
 
 done_testing();

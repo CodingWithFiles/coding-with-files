@@ -1,0 +1,12 @@
+task 313 phase b
+start 1b3aa20abd5bea2473a5f53792882645239eb6b4
+end 953220e3f8b3f75f5e5e3737af2875c25e05c203
+lens improvements findings 3 body 4338 9787330d7d7f
+lens misalignment findings 2 body 2981 96393771a073
+lens robustness findings 7 body 6790 48638202660e
+lens security findings 2 security 1,2 body 3548 cbd445ef2372
+lens best-practice findings 3 body 4019 41477c229cac
+limit 3
+ignored cc3d768c64ef
+head 938ee49aa8e6acf08353923a20cf1ceed71187b8
+digest 72bd54e67fef

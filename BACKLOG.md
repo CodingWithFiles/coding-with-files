@@ -11203,23 +11203,6 @@ The current `scripts/install.bash` clamps permissions and runs `fix-security`, s
 
 Found during the abandoned Task 303.3 (scratch install of v1.1.257, 2026-10-24).
 
-## Task: The v2.2 migration's stopped-run message says to delete a record that may hold committed reasons
-
-### UID: w6439Sh3cLlTxnI2JBidaw
-### Task-Type: bugfix
-### Priority: Medium
-
-When a `--write` stopped at another commit, `migrate-v2.1-to-v2.2` (lines 128–130) tells the user to restore the tree's files to HEAD and remove the tree's migration record, letting report mode write a new one.
-
-A committed record can carry `reason:` lines that resolve `header-less` items. `plan_tree` reads reasons only from the record on disk (lines 255–259). Deleting the record therefore drops them: report mode reopens those items, and the re-run stops at "not written (open items)".
-
-The message should say to restore the record to HEAD along with the tree's files, and to delete it only when HEAD holds none. It should also say to delete the untracked `migrated`/`blank` records the stopped run created, since a restore to HEAD leaves them, and the re-run then refuses because the tree differs from HEAD.
-
-303.3 avoids the problem by writing in a disposable clone, which it discards after a failed run. It cannot change CwF code (303.3 b- NFR3).
-
-### Closure waivers (Task 303 f- review)
-The record can also hold closure waivers, which only the owner may re-enter: deleting it reopens every closure item, and nothing points at the copies HEAD still holds. The line numbers cited above are already stale; the code is the stopped-run message in `--write` and `plan_tree`'s reading of working-record reasons. A fix could have `plan_tree` name a reason HEAD holds that the working record lacks ("restore it from HEAD").
-
 ## Task: Synthesise the best of sol-loop, Full Send and Full Stop into CwF
 
 ### UID: xurauWSwXTen0Co6qEKlqQ
@@ -11444,61 +11427,6 @@ Remove them and have the tests take `scalar` of the list accessors (`unresolved_
 
 The owner chose to keep the line and revisit it rather than delete it. One option is to repurpose an ignored path as an ongoing temporary stash point for migrations, renamed under `.cwf/`. Decide whether to delete the line, keep it, or adopt a stash path with a documented lifetime.
 
-## Task: Upgrade has no runbook: each install rediscovers the post-update steps
-
-### UID: bQOt1GkKSICyd2YHlIAzhQ
-### Task-Type: feature
-### Priority: High
-
-Two installs upgraded from v1.1.x to v2.0.308 (2026-11-15). Each ran an upgrade task, then a second task for the v2.2 migration, and each worked out the sequence afresh. One agent wrote its own upgrade and fallback wrapper scripts before finding that `cwf-manage update` is the tool. Both met the same steps in a different order:
-
-1. Run `cwf-manage update <tag>` from the owner's terminal.
-2. Restart Claude Code.
-3. Apply the config changes `validate` reports: `wf_step_config` to `phase_config`, drop `source-management`, `max-lines-exclude-paths` to `exclude-paths.cap`, set `workflow.closure.preserve-cutover-task`, set `directory-structure.base-path` (without it the `.gitattributes` entry is skipped with a warning), and set `versioning.major_minor` if absent.
-4. Migrate v2.1 tasks to v2.2 in a new task after the upgrade task closes. The upgrade task cannot migrate itself: the converter refuses a task with an unfinished reviewed phase, so both installs split the work into two tasks.
-5. `record-phase-sets --write`.
-6. `backlog-manager normalise`.
-
-Scope: an ordered upgrade section in `INSTALL.md` (or `.cwf/docs/`) that names these steps, and `cwf-manage update` printing the remaining steps on success from what `validate` would report, so the order is in code rather than in each agent's plan. Owner-terminal steps should be named as such, with the reason.
-
-## Task: Re-running the quick installer is not equivalent to cwf-manage update: no artefacts are applied
-
-### UID: lrBcMwleBFMkuYGKFllQtg
-### Task-Type: bugfix
-### Priority: High
-
-`INSTALL.md` § "Update" says to re-run the quick-install script or use `cwf-manage update`, as alternatives. They differ: `scripts/install.bash` never runs `cwf-apply-artefacts`, so a forced re-install leaves out the `.githooks/post-checkout` hook, the `CLAUDE.md` preamble and the `.gitignore` lines. In one v2.0.308 upgrade the agent took the installer route (it read the source as usable only through a git URL, not as a `file://` clone), `validate` then reported `.githooks/post-checkout` missing, and the owner had to run `cwf-manage update` as well.
-
-Fix one of: make the installer apply artefacts on an existing install, or make the docs say plainly that an existing install updates only with `cwf-manage update`, and that a `file://` clone is a valid `CWF_SOURCE` for it.
-
-## Task: The v2.2 migration's waiver confirmation needs stdout to be a TTY, and its refusal does not say so
-
-### UID: LHtEoPv0K8GZCR_XksUUlg
-### Task-Type: bugfix
-### Priority: Medium
-
-`migrate-v2.1-to-v2.2 --write` confirms a closure waiver only when `-t STDIN && -t STDOUT` (`.cwf/scripts/migrations/migrate-v2.1-to-v2.2:235`), and the refusal says only "run --write yourself, not through an agent". In both v2.0.308 upgrades the owner's first run was through Claude Code's `!` prefix (no TTY) and was refused. In one, the second run was in the owner's own terminal but through an agent-written script that piped output to `tee`, and was refused again. Three owner runs for one confirmation.
-
-Fix: the refusal names both conditions and the remedy (the owner's own terminal, not `!`, output not piped). Consider reading the confirmation from `/dev/tty` so piping or logging the output does not defeat it. The stdin requirement is the control and stays.
-
-## Task: The v2.2 migration's report mode rewrites committed records after the judgement commit
-
-### UID: 50jb21vcX0Ny0azk3ZqGUg
-### Task-Type: bugfix
-### Priority: Medium
-
-After the owner's reasons were committed (the judgement commit), a report-mode re-run of `migrate-v2.1-to-v2.2` rewrote two records (`state: open` to `resolved`), leaving them different from HEAD. The agent restored them so that `--write` would start from the committed records. Report mode is the check an owner runs to see that the reasons were counted, so it should not dirty the tree it checks. Either report mode writes nothing once a record is committed, or the state change is recorded somewhere that is not the committed record.
-
-## Task: The v2.2 migration reseals round records and drops their per-lens body hashes
-
-### UID: GVjAq5laKRtmWbyk163myQ
-### Task-Type: bugfix
-### Priority: High
-
-In one v2.0.308 upgrade, `migrate-v2.1-to-v2.2 --write` resealed a task's four `round` files under `changeset-reviews/`. It removed their per-lens `body <len> <hash>` fields, finding counts and `security` lists, and recomputed the digests. The owner waiver records still name the old digests; `migrated` markers bridge them and `validate` passes. No report body changed, but from then on an edit to those preserved reports is caught only by git history, not by the round records.
-
-This is an integrity signal lost by a migration, so it should be surfaced, not smoothed. Decide whether the migration should carry the body hashes forward, or record that the round's report hashes were dropped so that `validate` can say so.
-
 ## Task: cwf-record-code-review-disposition --clear reportedly removes the phase's Run key line
 
 ### UID: M6lHEqt5mqsTPK1EV6Jpfg
@@ -11508,16 +11436,6 @@ This is an integrity signal lost by a migration, so it should be surfaced, not s
 Both v2.0.308 upgrades reported this independently: after `cwf-record-code-review-disposition --clear`, the phase's `Run key:` line was gone, and `cwf-set-status` then refused closure with `record-absent`. Not reproduced here yet. The splice in `code_review_disposition_clear` (`.cwf/lib/CWF/TaskState.pm`, `_disposition_locate` then `_disposition_splice`) is where to look: whether the located range can run into the following `## Review: <phase>` block. Start with a fixture whose disposition section sits directly above the review block, as it does in both reports.
 
 Related: "The exec-phase Run key line is hand-copied; a helper should write it".
-
-## Task: cwf-manage update refuses on CwF's own untracked runtime file and empties the task stack
-
-### UID: B_yLnXk4Ci_oixV3Sh4jWA
-### Task-Type: bugfix
-### Priority: Medium
-
-In one v2.0.308 upgrade, `cwf-manage update` refused to start while `.cwf/task-stack.lock` was untracked. The old install's `.gitignore` lacked the line, and the update is what would add it. The owner had to add the ignore line by hand and commit first. The same upgrade left `.cwf/task-stack` empty; `task-stack sync` restored it.
-
-Fix: the clean-tree check ignores files CwF itself creates at runtime (the task stack and its lock, the review capture log), or the update adds its `.gitignore` lines before that check. The update keeps or re-syncs the task stack.
 
 ## Task: backlog-manager normalise leaves runs of blank lines around legacy Update paragraphs
 
@@ -11666,3 +11584,93 @@ Options: record the subtask's baseline at branch creation (its parent's HEAD the
 ### Identified in: Task 312.4 retrospective (j-retrospective.md)
 
 The `over` threshold in `cwf-exec-size` (measured > 1.5 × d-'s expected size) was set from one data point (312.1: 62 against 60) and checked on one more (312.4: 455 against 400). Once several tasks have recorded `### Size against plan` outcomes in g-, compare them and adjust the factor. `$FACTOR_NUM`/`$FACTOR_DEN` in the helper and the sentence in `testing-execution.md` change together, with both hashes refreshed.
+
+## Task: Improvements plan reviewer omits the findings count from its verdict block
+
+### UID: eROHp1gaFS8FMGB5dMfmyw
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 313.1 b-
+
+In all three rounds of Task 313.1 b-, the `cwf-plan-reviewer-improvements` agent ended its report with a `cwf-review` block carrying `lens:` and `state: findings` but no `findings: <n>` line. `review-report-preserve` warned each time ("the finding count cannot be read (no findings: key)"). At the round limit, `workflow-manager control` then answered `ask-user` (a finding count cannot be read), so the phase could not close without an owner waiver.
+
+The other four lenses wrote the count. Fix the improvements agent's verdict-block instructions so it always writes `findings: <n>`, and add a check that each plan-reviewer agent definition names the same block keys.
+
+## Task: Test the v2.2 migration's two untested stopped-run branches
+
+### UID: _3Mu6wPMY71xBS0jT6EKwA
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 313.2 retrospective (j-retrospective.md)
+
+Two branches of migrate-v2.1-to-v2.2's stopped_elsewhere have no test: the remedy when HEAD's committed migration record cannot be read (git-failed or not valid UTF-8), and the line printed when changed_paths fails while listing the files a stopped run created. Each needs a fixture the current helpers in t/migrate-v21-to-v22.t do not build (a stopped run beside a corrupt committed record; git failing between two calls in one run). Scope: add both cases, each seen to fail with its branch reverted.
+
+## Task: cwf-manage update's dirty-tree remedy leaves untracked files in place
+
+### UID: b1mmTbCmE07KPetnXWnZ4Q
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 313 f- changeset review (misalignment-1)
+
+`cwf-manage update`'s dirty-tree refusal (`check_clean_tree`, `.cwf/scripts/cwf-manage`
+~186–193) prints `git stash` / `cwf-manage update [ref]` / `git stash pop`. A bare
+`git stash` leaves untracked files in place, so an owner whose only dirt is an untracked
+file under `.cwf`, `.cwf-skills`, `.cwf-rules` or `.cwf-agents` re-runs into the same
+refusal. `t/cwf-manage-check-clean-tree.t` TC-2 asserts the bare recipe.
+
+Task 313 f- found this for CwF's runtime files on v2.0.308's updater and fixed the
+`INSTALL.md` step 2 text (`git stash push -u -- .cwf ':(exclude).cwf/.update.lock'`).
+313.3 exempts runtime files, so the current updater refuses only on the owner's own
+changes; the printed recipe still disagrees with the runbook for an untracked file.
+
+Care needed: a pathspec naming a missing path makes `git stash push` save and then
+fail (f- dry-1), so the recipe cannot name all four directories when one is absent,
+and the lock must stay out of the stash (dry-5).
+
+## Task: task-stack list outside a repository reports an empty stack
+
+### UID: mDuM2zBrniOSyyh671RTsg
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 313 g- (Leg B rehearsal)
+
+Run from a directory that is not inside a git repository,
+`.cwf/scripts/command-helpers/task-stack list` prints `task-stack: 0 line(s), bottom
+first` and exits 0, rather than refusing. It reads as "the task stack is empty", which
+is exactly the symptom an upgrade that dropped the stack would show.
+
+Found in Task 313 g- (Leg B): the helper was invoked by path from the rehearsal
+directory above the leg's repo; the stack file inside the leg held its one line, and
+`list` from inside the leg showed it. Reproduced with this repository's own
+`task-stack list` run from a non-repository directory.
+
+Expected: refuse with a message naming the missing repository, and a non-zero exit.
+
+## Task: The v2.2 migration's git status runs programs from the target repo's config
+
+### UID: Ypklz6V7FSfMD5flo_A09w
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 313 g- changeset review (security-1, both rounds)
+
+`migrate-v2.1-to-v2.2` reads the tree's state at line ~672 with
+`CWF::Common::status_records({ chdir => $top }, ['--no-replace-objects'], ...)`
+(`.cwf/lib/CWF/Common.pm` ~317). That call passes its own git prefix to `capture_git`;
+it does not go through `pinned_git`. The `git status` it runs can start programs
+named in the target repository's own config or attributes:
+- `core.fsmonitor`;
+- a `filter.<driver>.clean` or `.process` command, for a tracked file whose stat data
+  no longer matches the index and which `.gitattributes` or `.git/info/attributes` maps
+  to that driver (the migration's comment at ~661 leaves filtered files "to the status");
+- recursion into submodules, which runs git under each submodule's config.
+
+Safe in normal use: `--base-dir` names the operator's own repository, whose config they
+control. Not safe when someone else can write that repository's config or attributes.
+Task 313 g- did exactly that: the owner's unsandboxed `--write` ran against a rehearsal
+install the agent could write, with one config check as the only control.
+
+Expected outcome: running the migration against a repository runs no program named in
+that repository's config or attributes. The mechanism is the fixing task's choice. If
+no override closes a path (the filter path may not have one), the entry's fix states
+that `--base-dir` must be trusted and the docs say so. Check, against the same outcome,
+every git call a human runs unsandboxed against a directory they may not control.

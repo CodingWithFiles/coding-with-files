@@ -91,6 +91,7 @@ sub build_upstream {
     git_ok($dir, 'init', '-q');
     cp_rp("$REPO_ROOT/scripts",        "$dir/scripts");
     cp_rp("$REPO_ROOT/.cwf",           "$dir/.cwf");
+    CWFTest::Fixtures::strip_runtime_files($dir);
     system('mkdir', '-p', "$dir/.claude");
     cp_rp("$REPO_ROOT/.claude/skills", "$dir/.claude/skills");
     cp_rp("$REPO_ROOT/.claude/rules",  "$dir/.claude/rules");

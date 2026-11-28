@@ -50,6 +50,10 @@ our %EXEMPT = (
     't/io.t' => [
         # The subject is CWF::IO itself: read_bytes following a symlink.
         { sub => '', call => qr/\Aread_bytes\("\$tmp\/link", follow => 1\)\z/ },
+        # _read_line driven by an in-memory handle, and the no-terminal case
+        # reported from a setsid child (a new session has no /dev/tty).
+        { sub => '', call => qr/\Aopen\(my \$fh, '<', \\"yes\\r\\nno\\n\\xff\\n"\)\z/ },
+        { sub => '', call => qr/\Apipe\(my \$r, my \$w\)\z/ },
     ],
     't/lib/CWFTest/Fixtures.pm' => [
         # Test::Builder's own handles, duplicated from STDOUT and STDERR when it
@@ -81,7 +85,7 @@ our %EXEMPT = (
         # during the wait; run_cmd writes all of stdin before the child starts.
         { sub => '', call => qr/\AIPC::Open3 \(\)\z/ },
         { sub => 'run_write_at_tty',
-          call => qr/\Aopen3\(my \$to, my \$from, undef,\s+'script', '-c', '"\$CWF_T_SCRIPT" --base-dir="\$CWF_T_BASE" --write', '-qe', '\/dev\/null'\)\z/ },
+          call => qr/\Aopen3\(my \$to, my \$from, undef,\s+'script', '-c', '"\$CWF_T_SCRIPT" --base-dir="\$CWF_T_BASE" --write > "\$CWF_T_OUT"', '-qe', '\/dev\/null'\)\z/ },
         { sub => 'run_write_at_tty', call => qr/\Asysread\(\$from, \$out, 4096, length \$out\)\z/ },
     ],
     't/phase-baseline.t' => [

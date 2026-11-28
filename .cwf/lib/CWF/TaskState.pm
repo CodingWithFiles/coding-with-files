@@ -5170,7 +5170,9 @@ sub migrate_round_record {
                                      : (start => $rec->{start}, end => $rec->{end});
     my ($new, $why) = compose_round(family => $a{family}, task => $a{num}, letter => $a{letter},
         version => '2.2', %trees,
-        lenses  => [map { [$_, $rec->{lenses}{$_}] } @{ $rec->{lens_order} }],
+        # The per-lens detail (count, security list, body bound) comes over from
+        # the verified v2.1 record; recomputing it from disk would approve an edit.
+        lenses  => [map { [$_, $rec->{lenses}{$_}, $rec->{lens_detail}{$_}] } @{ $rec->{lens_order} }],
         skipped => [map { [$_, $rec->{skipped}{$_}] } sort keys %{ $rec->{skipped} }]);
     die "migrate_round_record: cannot compose a verified record ($why)\n" unless defined $new;
     my ($digest) = $new =~ /^digest ([0-9a-f]{12})$/m;

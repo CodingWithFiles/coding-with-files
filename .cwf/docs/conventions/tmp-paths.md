@@ -256,8 +256,10 @@ never write credentials or `.env` content into it.
 
 ## Out of scope
 
-- **Install-time scratch paths** (e.g. `INSTALL.md`): single-user,
-  one-shot operations with no concurrency risk. Leave as-is.
+- **Install-time scratch paths** (e.g. `INSTALL.md`): not this convention's
+  per-task tree. They run on the reader's host, which may not be single-user, so
+  `INSTALL.md` commands make their files and directories with `mktemp`, never a
+  fixed `/tmp/` name.
 - **Historical references in `BACKLOG.md` / `CHANGELOG.md` / older
   `implementation-guide/<task>/` files**: do not retroactively rewrite.
 - **`.claude/settings.local.json` allowlist entries**: user-owned file,

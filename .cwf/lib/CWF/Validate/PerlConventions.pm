@@ -211,6 +211,11 @@ our %IO_BYTES_EXEMPT = (
         # target, so the read follows. Same reason as Security.pm's _sha256.
         { sub => 'compute_install_manifest_sha',
           call => qr/\ACWF::ArtefactHelpers::compute_file_sha256\("\$git_root\/\.cwf\/install-manifest\.json",\s*follow => 1\)\z/ },
+        # The same manifest, read once for its pin check and its runtime paths
+        # (Task 313.3): it must follow as the digest above does, or a symlinked
+        # manifest that validate accepts would be refused by update.
+        { sub => 'cmd_update',
+          call => qr/\Aread_bytes\("\$git_root\/\.cwf\/install-manifest\.json", follow => 1\)\z/ },
         { sub => '_apply_recorded_perms',
           call => qr/\ACWF::ArtefactHelpers::compute_file_sha256\(\$abs, follow => 1\)\z/ },
     ],
