@@ -4559,6 +4559,21 @@ code.
 **Identified in**: Task 251 c-design-plan.md § "Stated limits"; widened by the security
 changeset reviewer, Task 251 f-implementation-exec; re-rated by the same reviewer in pass 2.
 
+### Update (Task 315)
+Task 315 hit this in full. Its plan and changeset review reports carried 27
+analysis-directory paths, 27 absolute paths into the repo and 8 mentions of the scratch
+parent, whose name encodes the username. The task's own leak scan missed most of them:
+its deny-list came from transcript `cwd` fields, so a path that was never a session
+directory passed. The owner had the task redact all three forms in its files
+(analysis paths to the directory's base name, repo paths to repo-relative, the scratch
+prefix to `<scratch>`). That broke every redacted review report: the round record binds
+the body by length and hash, so flag recording refused, and the reports had to be
+restored to their sealed bodies. A sealed body cannot be redacted afterwards without
+looking like tampering, and the checkpoint commits hold the originals anyway, so
+redacting at preserve time, before `body_bound` is taken, is the only place the fix
+reaches every copy. Use the same closed rule list for plan and changeset reports, and
+test it like any helper.
+
 ## Task: Enforce the plan-review record with a Stop hook
 
 ### UID: sZhiRPVbETej3I--P6AQZQ
@@ -7470,6 +7485,14 @@ long-condition edge case: it is the *same* entry, deterministically, in every pl
 of every task. That raises the priority of candidate 1 (raise or remove the cap), because
 the cost being avoided is one long sentence per set while the cost being paid is a
 permanently un-adjudicable entry.
+
+### Update (Task 315)
+Still present at v2.0.314, in every plan and changeset round of Task 315. A downstream
+install is carrying a local patch with re-pinned hashes until a release carries the fix.
+The cap is `$FIELD_CAP` = 200 characters (`.cwf/scripts/command-helpers/alignment-resolve`
+line 101). Add a self-test that every shipped abstraction, convention and system-metaphor
+index field fits under it, so the defect cannot recur. Duplicates of this entry:
+`IjN-4WhoxxCHuItNDHHEaw` (Task 275) and `efvn5oSyu5leZ5FAujGkpw` (Task 303).
 
 ## Task: A configured clean filter can erase a changed file from the security changeset, its path list and its cap count
 
@@ -11692,3 +11715,75 @@ for `cwf-init`), Task 311 ("majorminor" for `major_minor`) and Task 313 ("20" fo
 "2.0"). Task 314 retitled them by hand.
 
 Workaround: pass the title with `changelog --title` or `--title-file`.
+
+## Task: cwf-project.json is read from the working tree, not the committed copy the security bound assumes
+
+### UID: Wrgctfboz2KJfjLdnSCY3A
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 315; downstream report
+
+`.cwf/lib/CWF/TaskState.pm` (lines 268–273) justifies letting config switch security
+gates by saying `cwf-project.json` "is committed and read only from the committed copy,
+so a change to it is a reviewable diff". `.cwf/docs/skills/security-review.md` makes the
+same claim. The code does not do that: `CWF::WorkflowFiles::_config_search_paths`
+(lines 786–798) and `CWF::Versioning` read `implementation-guide/cwf-project.json` from
+the working tree, and the last three search entries are cwd-relative. An uncommitted
+edit, for example raising `workflow.closure.preserve-cutover-task` or widening
+`security.review.exclude-paths.review`, is live before any diff is committed or
+reviewed. The `closure_refusal` POD already admits the cwd-relative read, so the
+comments contradict it.
+
+Reported from a downstream install (v2.0.314); confirmed against the source in Task 315.
+
+Fix, either: read the security-relevant keys from the committed blob at HEAD (as
+`CWF::CommittedStore` already does for other state), or correct the two texts to say
+"working tree" and drop the reviewable-diff justification. The first keeps the bound the
+texts rely on.
+
+### Related entries
+- "Two config readers and two config worlds: one tiered with a trust model, one
+  first-match-wins": its residual 1 already records the cwd-relative half of this.
+- "Converge the multi-path config readers (load_config, alignment-resolve) on
+  project_config": a committed-blob read for the security-relevant keys should land in
+  that single reader, not as a third read path.
+
+This entry keeps the part neither covers: two texts justify the security bound with a
+committed-copy read the code does not do.
+
+## Task: cwf-manage validate suggests a later preserve-cutover-task than the documented rule
+
+### UID: 9il4OvoyiUDwatyz4DEt9w
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 315; downstream report
+
+`cwf-manage validate` (around lines 1393–1408) suggests setting
+`workflow.closure.preserve-cutover-task` to `next_task_num()`, the next task.
+`.cwf/lib/CWF/TaskState.pm` (lines 265–266) says the value is "the number of the first
+task it ran with a CwF that had the preservation step". For a project that adopted CwF
+before its first task, the hint recommends a later, weaker cutover than the documented
+rule.
+
+Reported from a downstream install (v2.0.314) in Task 315; not yet checked against the
+source.
+
+Fix: make the hint follow the documented rule, or state when the next task is the
+right value.
+
+### Related entries
+- "Preserved-evidence gate: replace the task-number cutover with a CwF version stamp":
+  shipping it removes the cutover hint altogether, and with it this defect.
+
+## Task: Controller for the retrospective close sequence
+
+### UID: 1ZFUZjuDi9I2bfc4BzGN7A
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 315 retrospective (j-retrospective.md)
+
+Task 315 measured helper sequences across CwF skill runs. The one sequence that clears the bar (at least 1.0 turn saved per run) is the retrospective close: `checkpoints-branch-manager create > show-history > verify`, rate 1.30 over 147 runs in 113 sessions, median 2 turns and 4 calls saved per occurrence. Its longer variants (`cwf-version-bump` before, `cwf-version-tag` after) overlap and are not additive.
+
+Scope: one deterministic controller that runs the chain and stops on the first failure, reporting which step failed; the skill's Step 10 calls it instead of the helpers. The soft reset and squash commit stay with the agent, since the commit message is stochastic.
+
+Evidence: Task 315 f- § "Candidates for a composability layer" and § "Glue, adherence and currency".

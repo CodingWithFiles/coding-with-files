@@ -2,6 +2,16 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 315: find repeated helper sequences in cwf skills
+
+### Status: Complete (2026-11-30)
+### Impact: Measured repeated helper sequences in CwF skill runs to decide where controller scripts would save turns: one controller (the retrospective close) clears the bar, and most skill turns are not helper turns.
+
+### Changes
+- Discovery record in f- (corpus, per-skill baseline, candidates, sensitivity to the gap rule) and its verification in g- (22 fixture cases, corpus reproduction).
+- Backlog: preserve-time path normalisation entry updated after redacting sealed review reports broke their round records.
+- 2.6 active hours against 6.25 estimated.
+
 ## Task 314: pre-release clean-up and version bump
 
 ### Status: Complete (2026-11-28)
