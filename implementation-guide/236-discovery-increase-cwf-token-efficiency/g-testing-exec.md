@@ -316,7 +316,7 @@ single retention sweep, not continuous decay. Runs 2 and 3 differ by <0.5% on ou
 the subagent file count *rose* (1,832 → 1,873) because this session's own agents were
 writing into the tree while it was being read.
 
-NFR3/AC9 require a re-runnable baseline. The sibling-project-E-side figures satisfy that — the pinned
+NFR3/AC9 require a re-runnable baseline. The <sibling project E>-side figures satisfy that — the pinned
 cutoff makes them stable across every re-run in this task. C1a's are **timestamped
 observations**, not constants. A future re-run will disagree and should be read as a fresh
 lower bound, not as a contradiction.

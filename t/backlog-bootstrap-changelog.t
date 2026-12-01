@@ -40,7 +40,7 @@ sub make_project {
     # .cwf/docs/conventions/tmp-paths.md.
     my $tmp_base = (defined $ENV{TMPDIR} && length $ENV{TMPDIR}) ? $ENV{TMPDIR} : '/tmp';
     my $dir = tempdir(
-        '-~-repo-coding-with-files-task-147-XXXXXX',
+        '-home-user-repo-project-task-147-XXXXXX',
         DIR     => $tmp_base,
         CLEANUP => 1,
     );

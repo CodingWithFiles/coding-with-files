@@ -397,7 +397,7 @@ and what was actually done:
   appears as a digest. No currency figure is presented as money; the `07-price.out` weights
   are labelled as a ranking device and nothing else.
 - **The absolute-home-path claim is narrowed, because the first draft's was false.** These
-  files do carry absolute paths of the `/tmp/claude-{uid}/cwf-~-repo-…` and
+  files do carry absolute paths of the `/tmp/claude-<uid>/cwf-~-repo-…` and
   `~/.cwf-analysis/236/` form. That form is established repo-wide precedent — the
   shipped convention `.cwf/docs/conventions/tmp-paths.md` uses it, as do many committed task
   files, and Task 231 evidently retained it deliberately. The class actually guarded is

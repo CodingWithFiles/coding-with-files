@@ -21,7 +21,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_dir mode_guard permissions_enforced
                          run_cmd write_file must_read_text tap_utf8);
-use CWF::ActiveHours qw(encode_project_dir);
+use CWF::Common qw(encode_project_dir);
 use CWF::IO ();
 tap_utf8();
 

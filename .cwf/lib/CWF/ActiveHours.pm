@@ -26,6 +26,7 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use B ();
+use CWF::Common qw(encode_project_dir);
 use CWF::IO qw(decode_text each_line);
 use constant { ST_DEV => 0, ST_INO => 1 };    # stat() slots
 use JSON::PP ();
@@ -39,7 +40,7 @@ use CWF::TaskState ();
 # glossary's "active hours" entry, which states the value.
 use constant GAP_CAP => 15 * 60;
 
-our @EXPORT_OK = qw(GAP_CAP encode_project_dir list_transcripts read_entries
+our @EXPORT_OK = qw(GAP_CAP list_transcripts read_entries
                     plain_abs_path cwd_confined active_intervals merge_intervals clip_intervals
                     total_length parse_boundaries attribute_phases measure);
 
@@ -48,13 +49,6 @@ my $TS_RE    = qr/\A([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9
 my $UUID_RE  = qr/\A[0-9a-f-]{36}\z/a;
 my $MAIN_RE  = qr/\A[0-9a-f-]{36}\.jsonl\z/a;
 my $AGENT_RE = qr/\Aagent-[0-9a-f]+\.jsonl\z/a;
-
-# The harness's project-directory name: every non-alphanumeric character
-# becomes '-'. Not CWF::Common::scratch_parent, which maps only '/' (D-D).
-sub encode_project_dir {
-    my ($path) = @_;
-    return $path =~ s/[^A-Za-z0-9]/-/gr;
-}
 
 sub _is_real_dir {
     my @st = lstat $_[0];

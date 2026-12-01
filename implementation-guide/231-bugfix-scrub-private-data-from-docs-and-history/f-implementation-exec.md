@@ -20,8 +20,8 @@ this task squashes to main, the **owner** runs the verified rewrite over all of 
 
 ## Owner decision folded in (execution finding)
 Verification surfaced that **`sibling project E` is not a cleanly-scrubbable third-party project**: it
-is the memory-integration name, present in the `mcp__sibling-project-E__*` tool namespace (unchangeable
-— the real API), in a tracked **directory path** (`implementation-guide/107-…-via-sibling-project-E-mem`,
+is the memory-integration name, present in the `mcp__<sibling project E>__*` tool namespace (unchangeable
+— the real API), in a tracked **directory path** (`implementation-guide/107-…-via-<sibling project E>-mem`,
 which `--replace-text` cannot rewrite — it rewrites content, not paths), and in ~95
 legitimate references. **Owner decision (Task 231): retain `sibling project E` entirely.** The other
 ~9 names are content-only and cleanly scrubbable. `sibling project E` is the only entangled token — the
@@ -86,7 +86,7 @@ Both run `chmod +x && ./script`. `verify.sh` derives its scan patterns from the 
 set; it is scratch-only. The D6 gate: (1) all-history content scan, (2) commit-message
 scan, (3) annotated-tag-message scan via `git cat-file tag`, (4) kept-address integrity
 (HEAD-tree count vs pre-image + history presence), (5) legit-token survival
-(`mcp__sibling-project-E__`, `quality gate`), (6) `cwf-manage validate`, (7) `prove -r t/`. All scans
+(`mcp__<sibling project E>__`, `quality gate`), (6) `cwf-manage validate`, (7) `prove -r t/`. All scans
 capture output (a match in **any** `xargs` batch ⇒ fail), so batch position cannot mask a
 leak (TC-8 by construction).
 
@@ -98,13 +98,13 @@ in ~3 s. `verify.sh <clone> 22`:
 - **annotated-tag-message scan: clean** ✓
 - **kept-address**: `github@mattkeenan.net` HEAD count **22 == pre-image 22**, present in
   history ✓
-- **legit tokens survive**: `mcp__sibling-project-E__` present, `quality gate` present ✓ (sibling project E retained;
+- **legit tokens survive**: `mcp__<sibling project E>__` present, `quality gate` present ✓ (sibling project E retained;
   no bare-word over-match)
 - **negative controls (TC-1 Class A + TC-2 Class B)**: a planted leak file carrying one of
   each category — a distinctive project name, a username-bearing absolute path (slash and
   dashified), the personal email, a project roster, and a synthetic Class-B tally line —
   made the gate **fire and name exactly that file** — and only it — while the kept address,
-  an `mcp__sibling-project-E__` token, and a `quality gate` phrase in the same file were **not** flagged.
+  an `mcp__<sibling project E>__` token, and a `quality gate` phrase in the same file were **not** flagged.
   The gate is proven able to fail. (The plant strings are described here, not embedded, so
   this doc carries no raw private-looking token — a lesson from the g-phase scan, below.)
 - **integrity**: post-scrub `validate` violations are **100% permission-drift**
@@ -185,7 +185,7 @@ rules/scripts/inventories is the last runbook step, after the public push.
 
 ## Deviations from plan
 - **`sibling project E` retained** (owner decision) — not scrubbed; d-plan had listed it among the
-  Class-B ambiguous set. Reason: memory-integration name, in the `mcp__sibling-project-E__` namespace
+  Class-B ambiguous set. Reason: memory-integration name, in the `mcp__<sibling project E>__` namespace
   and a tracked directory path; content-only scrubbing would be inconsistent for no gain.
 - **Other-repo path placeholder**: the c-design table showed `/path/to/<other-project>`.
   Because filter-repo applies name **literals before** path **regexes**, a distinctive

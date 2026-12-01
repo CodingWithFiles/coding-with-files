@@ -20,7 +20,7 @@ Deterministic checks (`jq`/`grep` over the JSON artefacts + the deliverable).
 | Test ID | Test Case | Expected | Actual | Status |
 |---------|-----------|----------|--------|--------|
 | TC-1 | Coverage reconciliation | denominator 601 (both `{h,j}` conventions); union scanned 541; residual ~60 logged; survey_gaps [] | `survey.json` denominator=601, gaps=[]; §1 table sums 541/601 (~90%); residual attributed to subtask retros; sibling project E reconciles exactly | **PASS** |
-| TC-2 | Friction overlay + attribution | session-log + sibling project E signal present, each source-attributed; absent sources in `gaps[]` | `friction-overlay.json`: 5 sibling-project-E_signals + 5 session_signals, each with `source`; `gaps: []` | **PASS** |
+| TC-2 | Friction overlay + attribution | session-log + sibling project E signal present, each source-attributed; absent sources in `gaps[]` | `friction-overlay.json`: 5 memory_signals + 5 session_signals, each with `source`; `gaps: []` | **PASS** |
 | TC-3 | Axis coverage | per-axis rollup for all 3 axes; no untagged finding | 3 `### Axis N` rollups (token/permission/sdlc); every finding axis-labelled | **PASS** |
 | TC-4 | Corroboration rule | "general" findings list ≥2 external projects; this-repo ≤1; single flagged | 16 `[G]`-class + 3 `[S]` tags; each [G] names ≥2 external projects; single-project marked `[S]` | **PASS** |
 | TC-5 | Novelty classification | every rec classified; under-enforced cites a violation | 11 `net-new` + 6 `under-enforced` (+ `already-*` in prose); under-enforced items cite corpus instances | **PASS** |

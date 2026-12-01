@@ -28,7 +28,7 @@ disposable clone, never the live repo.
   messages) covered.
 - **Kept-address invariant**: explicitly asserted (count unchanged, not flagged).
 - **Edge**: git-grep exit-code polarity across `xargs` batches; ambiguous-name false
-  positives (`quality gate`, `mcp__sibling-project-E__*`) must survive.
+  positives (`quality gate`, `mcp__<sibling project E>__*`) must survive.
 
 ## Test Cases
 ### Functional
@@ -73,7 +73,7 @@ disposable clone, never the live repo.
     match (guards the `git grep` 0=match / 1=no-match inversion).
 - **TC-9 — Ambiguous-name false positives survive**
   - **Given**: the rewritten clone.
-  - **When**: searched for legitimate `quality gate`, `mcp__sibling-project-E__*`, "sibling project E corpus".
+  - **When**: searched for legitimate `quality gate`, `mcp__<sibling project E>__*`, "sibling project E corpus".
   - **Then**: they are **present and unchanged** — no bare-word rule over-matched.
 - **TC-10 — Integrity + suite green**
   - **Given**: the rewritten clone.

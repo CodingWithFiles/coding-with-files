@@ -1726,6 +1726,175 @@ subtest 'TC-20: an author response written into the copy does not read as diverg
     is(slurp_raw("$repo/$rel"), $copy, 'and the response is kept');
 };
 
+# ---------------------------------------------------------------------------
+# Task 316 — path normalisation
+# ---------------------------------------------------------------------------
+my $HOME_DIR = (getpwuid($>))[7];
+
+# A findings report naming each private location of $repo, as octets.
+sub path_report {
+    my ($repo) = @_;
+    my $root = Cwd::realpath($repo);
+    my ($parent) = scratch_parent($root);
+    (my $dashed = $HOME_DIR) =~ s{/}{-}g;
+    return "# Report\n\nSee $root/lib/x.pm and `$parent/task-274/y.out`.\n"
+         . "Home: $HOME_DIR/notes; harness: projects/$dashed-repo/m.md.\n\n"
+         . "```cwf-review\nstate: findings\n```\n";
+}
+
+# Whether $octets names any location of $repo.
+sub names_a_location {
+    my ($repo, $octets) = @_;
+    my $root = Cwd::realpath($repo);
+    my ($parent) = scratch_parent($root);
+    (my $dashed = $HOME_DIR) =~ s{/}{-}g;
+    return scalar grep { index($octets, $_) >= 0 } $root, $parent, "$HOME_DIR/", "$dashed-";
+}
+
+# A round whose report names every location, preserved. Returns preserved_round's list
+# plus the raw body.
+sub path_round {
+    my (%o) = @_;
+    my $epoch = time - 10;
+    my ($repo, $scratch, $num) = new_repo(marker => { epoch => $epoch, rev => $REV });
+    my $body = path_report($repo);
+    my %reports = (security => $body, %{ $o{more} // {} });
+    write_raw("$scratch/$_-review-output-implementation-exec.out", $reports{$_}) for keys %reports;
+    write_record($repo, %reports);
+    my $expect = join ',', sort keys %reports;
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", "--expect=$expect");
+    my ($rel) = $o =~ /^security: preserved (\S+)$/m;
+    die "fixture: path preserve failed: $o$e" unless defined $rel;
+    return ($repo, $scratch, $num, $rel, $epoch, $body, $expect);
+}
+
+# Run the helper in a process whose user-database lookup fails, so no location
+# can be determined. The driver loads the module, replaces the lookup, then runs
+# the helper in-process with `do`, which exits with the helper's own status.
+sub run_undetermined {
+    my ($repo, @args) = @_;
+    my $o = ref $args[0] eq 'HASH' ? shift @args : {};
+    record_lenses($repo, $o, @args);
+    my $lib = Cwd::realpath("$FindBin::Bin/../.cwf/lib");
+    my $driver = tempdir(CLEANUP => 1) . '/driver.pl';
+    write_raw($driver, "use lib '$lib';\nrequire CWF::ReportPreserve;\n"
+                     . "\$CWF::ReportPreserve::HOME_OF = sub { undef };\n"
+                     . "\$0 = '$HELPER';\n"
+                     # `do` returns undef with $@ empty when it cannot read the
+                     # file, so check both: a helper that never ran must not pass.
+                     . "defined(do \$0) or die(\$@ || \"cannot run \$0: \$!\\n\");\nexit 0;\n");
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $^X, $driver, @args);
+    return ($out, $err, $rc);
+}
+
+subtest 'Task 316: a report naming each location is preserved without them' => sub {
+    my ($repo, undef, $num, $rel, $epoch, $body) = path_round();
+    my $copy = slurp_raw("$repo/$rel");
+    ok(names_a_location($repo, $body), 'the fixture names the locations');
+    is(names_a_location($repo, $copy), 0, 'the copy names none of them');
+    like($copy, qr{See \./lib/x\.pm and `<scratch>/task-274/y\.out`\.}, 'repo and scratch forms');
+    like($copy, qr{Home: ~/notes; harness: projects/-~-repo/m\.md\.}, 'home and dashed forms');
+
+    require CWF::ReportPreserve;
+    my $bound = CWF::ReportPreserve::body_bound($copy);
+    my $round = slurp_raw("$repo/" . ($rel =~ s{/security\.md\z}{/round}r)) // '';
+    like($round, qr/^lens security findings.* body \Q$bound->[0] $bound->[1]\E$/m,
+         'the round bounds the rewritten body');
+    (my $answered = $copy) =~ s/^# Author Response\n/# Author Response\n\n- security-1: applied -- fixed.\n/m;
+    my ($line, $why) = CWF::ReportPreserve::author_response_line($answered, 'security-1', $bound);
+    is($line && $line->{verb}, 'applied', 'a flag reads on it') or diag $why;
+
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 0, 'a re-run is accepted') or diag "$o$e";
+    like($o, qr/^security: preserved \Q$rel\E$/m, '… and re-stages the copy');
+
+    my $edited = $copy;
+    substr($edited, -3, 1) = 'X';
+    write_raw("$repo/$rel", $edited);
+    ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'a one-byte body edit is refused');
+    # The edited copy no longer verifies as this round's, so the scratch body is
+    # written again and meets it.
+    like($o, qr/^security: refused \(destination-exists\)$/m, '… destination-exists');
+    done_testing;
+};
+
+subtest 'Task 316: a changed scratch report is still refused' => sub {
+    my ($repo, $scratch, $num) = path_round();
+    write_raw("$scratch/security-review-output-implementation-exec.out", report('findings'));
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'exit 3');
+    like($o, qr/^security: refused \(source-diverged\)$/m, 'source-diverged');
+    done_testing;
+};
+
+subtest 'Task 316: a copy holding a raw path is never staged' => sub {
+    for my $scratch_present (1, 0) {
+        my ($repo, $scratch, $num, $rel, undef, $body) = path_round();
+        my $copy = slurp_raw("$repo/$rel");
+        my $bound = CWF::ReportPreserve::body_bound($copy);
+        # The copy as code before this task wrote it: header, then the raw body.
+        write_raw("$repo/$rel", substr($copy, 0, length($copy) - $bound->[0]) . $body);
+        unlink "$scratch/security-review-output-implementation-exec.out" unless $scratch_present;
+        my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+        my $how = $scratch_present ? 'with a current scratch report' : 'with none';
+        is($rc, 3, "raw copy, $how: exit 3");
+        like($o, qr/^security: refused \(copy-not-normalised\)$/m, "raw copy, $how: copy-not-normalised");
+        like($e, qr/not normalised/, "raw copy, $how: says why");
+    }
+
+    my ($repo, $scratch, $num, $rel) = path_round();
+    my $copy = slurp_raw("$repo/$rel");
+    my $root = Cwd::realpath($repo);
+    $copy =~ s/^# Author Response\n/# Author Response\n\n- security-1: applied -- see $root\/x\n/m or die;
+    write_raw("$repo/$rel", $copy);
+    unlink "$scratch/security-review-output-implementation-exec.out";
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'an Author Response naming a location: exit 3');
+    like($o, qr/^security: refused \(copy-not-normalised\)$/m, '… copy-not-normalised (fails closed)');
+    done_testing;
+};
+
+subtest 'Task 316: an edited stub refuses that lens; the others still report' => sub {
+    my ($repo, undef, $num, $rel, undef, undef, $expect) =
+        path_round(more => { robustness => report('no findings') });
+    my $copy = slurp_raw("$repo/$rel");
+    $copy =~ s/^# Author Response\n/# Author Responses\n/m or die;
+    write_raw("$repo/$rel", $copy);
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", "--expect=$expect");
+    is($rc, 3, 'exit 3');
+    like($o, qr/^security: refused \(copy-not-normalised\)$/m, 'the edited lens: copy-not-normalised');
+    like($e, qr/stub is not intact/, '… naming the stub');
+    like($o, qr/^robustness: nothing to preserve \(no findings\)$/m, 'the other lens is reported');
+    done_testing;
+};
+
+subtest 'Task 316: locations undetermined' => sub {
+    my $epoch = time - 10;
+    my ($repo, $scratch, $num) = new_repo(marker => { epoch => $epoch, rev => $REV },
+                                          reports => { security => report('no findings') });
+    write_record($repo, security => report('no findings'));
+    my ($o, $e, $rc) = run_undetermined($repo, '--family=changeset', "--task-num=$num",
+                                        '--expect=security');
+    is($rc, 0, 'v2.1, every lens clean: not refused') or diag "$o$e";
+
+    ($repo, $scratch, $num) = new_repo(marker => { epoch => $epoch, rev => $REV });
+    my $body = path_report($repo);
+    write_raw("$scratch/security-review-output-implementation-exec.out", $body);
+    write_raw("$scratch/robustness-review-output-implementation-exec.out", report('error'));
+    write_record($repo, security => $body, robustness => report('error'));
+    ($o, $e, $rc) = run_undetermined($repo, '--family=changeset', "--task-num=$num",
+                                     '--expect=robustness,security');
+    is($rc, 3, 'a lens to preserve: exit 3');
+    like($o, qr/^security: refused \(location-undetermined\)$/m, 'findings lens refused');
+    like($o, qr/^robustness: refused \(location-undetermined\)$/m, 'error lens refused');
+    like($o, qr/^preserved 0 of 2 lenses into \Q$REV12-$epoch\E$/m, 'the tally names the key');
+    like($e, qr/location-undetermined: the user database could not be read/, 'the fail line');
+    ok(!-e "$repo/implementation-guide/$num-feature-demo/changeset-reviews/implementation-exec/"
+          . "$REV12-$epoch/security.md", 'nothing written');
+    done_testing;
+};
+
 # Task 308 AC3(b): the marker's task is a v2.0 task: refused (exit 66), nothing
 # preserved.
 subtest 'Task 308: a round for a v2.0 task is refused' => sub {

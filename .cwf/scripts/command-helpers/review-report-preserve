@@ -22,9 +22,11 @@
 #   3. Allocate the round's directory, <rev12>-<epoch>.
 #   4. Ask CWF::SecurityReview::classify_dir for each expected lens's state,
 #      passing the marker's epoch so the dating agrees with step 1's read.
-#   5. For each lens whose state is `findings` or `error`: read the report
-#      byte-exactly, compose a header, write header+body, verify the length,
-#      `git add`, and verify it staged.
+#   5. For each lens whose state is `findings` or `error`: read the report,
+#      replace the private locations in it (the scratch parent, the repository
+#      root, the home and its dashed spellings; CWF::ReportPreserve), compose a
+#      header, write header+body, verify the length, `git add`, and verify it
+#      staged. A location that cannot be determined refuses the whole run.
 #   6. When every lens preserved or had nothing to preserve, its staging
 #      included, write and stage the round's `round` record (Task 302.2),
 #      verified and reported apart from the lenses.
@@ -57,7 +59,8 @@ use CWF::Common qw(capture_git find_git_root is_changeset_reviewer
                    skipped_text skip_reason_state);
 use CWF::IO qw(decode_text display init_script pod_usage read_bytes read_text);
 use CWF::SecurityReview qw(classify_dir verdict_summary verdict_detail);
-use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round body_bound);
+use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round body_bound
+                           private_locations normalise_paths);
 use CWF::Validate::Security qw(integrity_set ignored_digest);
 use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
                       review_block_set shared_rounds records_windows round_limit);
@@ -236,10 +239,30 @@ $state{$_} = 'capture-absent' for @{ $res->{missing} };
 # refuses before anything is written rather than after the reports are copied.
 # A report that is not valid UTF-8 gives no summary; a wf file that is not refuses.
 my $block_due = shared_rounds($format_version) && defined $round_letter;
+
+# The private locations, resolved once from the root the hook also uses, so every
+# write, the summary and the divergence compare share one set (Task 316). Only
+# when there is something to rewrite: a clean v2.1 round is not stopped by a host
+# fault it cannot leak through. A refusal writes nothing.
+my @to_preserve = grep { ($state{$_} // '') =~ /\A(?:findings|error)\z/ } @expect;
+my $locs;
+if (@to_preserve || $block_due) {
+    my ($why, $ldetail);
+    ($locs, $why, $ldetail) = private_locations($run->{root});
+    unless ($locs) {
+        fail($why, "$ldetail — nothing was written; fix the cause and re-run");
+        print "$_: refused ($why)\n" for @to_preserve;
+        print "block: refused ($why)\n" if $block_due;
+        print "preserved 0 of ", scalar(@expect), " lenses into $key\n";
+        exit 3;
+    }
+}
+
 my %summary;
 if ($block_due) {
     for my $lens (@expect) {
         my ($body) = read_bytes(review_report_path($scratch, $lens, $phase) // '');
+        $body = normalise_paths($body, $locs);
         my $text = defined $body ? eval { decode_text($body, $lens) } : undef;
         $summary{$lens} = verdict_summary($text) if defined $text;
     }
@@ -288,17 +311,39 @@ for my $lens (@expect) {
     # — never recomposed, which would turn a reaped over-cap artefact into a
     # different header and a good copy into `destination-exists`. A current
     # scratch report, if there is one, must be the copy's body: the copy is
-    # header + "\n" + those exact octets, so a SUFFIX compare decides, and a
-    # hand-written Author Response cannot trip it.
+    # header + "\n" + those octets after path normalisation, so a SUFFIX compare
+    # with the normalised scratch body decides.
     #
     # Only a CURRENT-run scratch report is compared, dated by the stat of the
     # descriptor that was read. An absent or previous-round one says nothing
     # about this copy; anything else that cannot be read may be a substitution,
     # so it diverges.
+    #
+    # Whatever the scratch report, the copy is never staged with a private path
+    # in it (Task 316): a copy written before normalisation, or one whose Author
+    # Response names a location, refuses `copy-not-normalised`. So does one whose
+    # Author Response stub was edited, since its region cannot then be found.
+    # These are the author's to fix, not a provenance question, so they do not
+    # use `source-diverged`.
     if (($res->{source}{$lens} // '') eq 'preserved') {
         # The copy's octets as classify read and judged them, not a second read.
         my ($dest, $copy) = @{ $res->{copy}{$lens} };
+        my $bound = body_bound($copy);
+        my $region = $bound ? substr($copy, length($copy) - $bound->[0]) : undef;
+        my $raw = !defined $region           ? 'its Author Response stub is not intact'
+                : normalise_paths($region, $locs) ne $region
+                                             ? 'it holds a path that is not normalised'
+                :                              undef;
+        if (defined $raw) {
+            print "$lens: refused (copy-not-normalised)\n";
+            fail('copy-not-normalised', "the preserved copy $dest cannot be staged: $raw — "
+               . 'restore the stub or remove the path from the Author Response and re-run; '
+               . 'a copy written before Task 316 needs a new round');
+            $refused++;
+            next;
+        }
         my ($body, $bwhy, $bst, $bdetail) = read_bytes($src);
+        $body = normalise_paths($body, $locs);
         my $current = defined $body ? $bst->[9] > $run->{epoch} : $bwhy ne 'absent';
         my $copy_holds_body = defined $body && length $body
                            && length($copy) > length($body)
@@ -335,7 +380,7 @@ for my $lens (@expect) {
         next;
     }
 
-    my ($result, $path_or_cause, $detail) = preserve_lens($run, $lens, $st, $body);
+    my ($result, $path_or_cause, $detail) = preserve_lens($run, $lens, $st, $body, $locs);
     unless ($result) {
         print "$lens: refused ($path_or_cause)\n";
         fail($path_or_cause, $detail);
@@ -790,7 +835,7 @@ stdout is the record only, one line per lens, then the round, then a summary:
     round: refused (<cause>)
     round: not recorded (<why>)
     block: written <repo-relative-path>        (v2.2 only)
-    block: refused (block-unwritable)          (v2.2 only)
+    block: refused (<cause>)                   (v2.2 only)
     preserved <n> of <m> lenses into <run-key>
 
 stderr carries the diagnostics:
@@ -843,6 +888,20 @@ Cause vocabulary (CLOSED — a caller matches a cause, never wording):
     source-diverged     this run's preserved copy exists, and the current scratch
                         report no longer holds its body (Task 281). The copy is
                         kept and is the lens's verdict; scratch was replaced
+    copy-not-normalised this run's preserved copy still names a private location
+                        (one written before Task 316, or an Author Response
+                        naming a path), or its Author Response stub was edited,
+                        so its body cannot be found (Task 316). Never staged.
+                        The author's to fix, not a provenance question: restore
+                        the stub or remove the path, then re-run; a copy written
+                        before Task 316 needs a new round
+    location-undetermined
+                        a private location (the scratch parent, the repository
+                        root, the home from the user database) could not be
+                        determined, so no report can be written without risk of
+                        committing it. Refuses the whole run before any write:
+                        every lens to preserve, and the block when one is due
+                        (Task 316)
     destination-exists  a lens file is already there; never overwritten
     write-failed        the write itself failed
     size-mismatch       the destination is not header octets + fstat length

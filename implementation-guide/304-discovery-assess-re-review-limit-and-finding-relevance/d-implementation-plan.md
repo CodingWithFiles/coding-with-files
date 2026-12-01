@@ -187,7 +187,7 @@ adds or refines:
 - `data/refs-start.tsv`: `list-refs` output, committed at Step 0, so there is no scratch
   file, no deletion and no missing-file case. Refining `c-` D12's scratch snapshot.
 - `f-implementation-exec.md` / `g-testing-exec.md`: the exec record (scrub runs, the
-  no-sibling-project-E statement, the AC10 result, and the note that the first d- review was
+  no-<sibling project E> statement, the AC10 result, and the note that the first d- review was
   unrecorded).
 
 Nothing is written outside the task directory.

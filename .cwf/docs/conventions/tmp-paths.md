@@ -21,7 +21,8 @@ Where `<dashified-absolute-repo-path>` is the repository's absolute path
 with every `/` replaced by `-` (leading dash preserved), mirroring the
 `~/.claude/projects/` directory-naming convention. The literal `cwf`
 prefix abuts that leading dash — no extra separator — so the parent reads
-cleanly as `cwf-~-repo-coding-with-files`. The base is
+cleanly as `cwf-home-<user>-repo-<project>` for a repository at
+`/home/<user>/repo/<project>`. The base is
 `/tmp/claude-<euid>` — the per-uid writable session temp — derived purely from
 the effective UID and **never** from `$TMPDIR`, so the path is identical in
 every process context (sandboxed or not); see
@@ -31,10 +32,10 @@ The per-project parent is the unit a devops operator reasons about: every
 CWF scratch dir for a repo lives under one clearly-named `cwf-<repo>/`, and
 the `task-<num>/` leaves beneath it show what is live vs. deletable.
 
-Worked example (this repository, task 145, uid 1000):
+Worked example (a repository at `/home/<user>/repo/<project>`, task 145, uid 1000):
 
 ```
-<scratch>/task-145/
+/tmp/claude-{uid}/cwf-home-<user>-repo-<project>/task-145/
 ```
 
 The same path is produced whether the caller runs inside the Claude Code Bash
@@ -78,10 +79,10 @@ artefact produced during the task: script files, commit-message drafts,
 captured subagent output, diff captures, etc. Examples:
 
 - One-off scripts (per [[feedback_no_heredocs]]):
-  `<scratch>/task-145/refresh-hashes.pl`
-- Commit-message drafts: `<scratch>/task-145/msg.txt`
+  `/tmp/claude-{uid}/cwf-home-<user>-repo-<project>/task-145/refresh-hashes.pl`
+- Commit-message drafts: `/tmp/claude-{uid}/cwf-home-<user>-repo-<project>/task-145/msg.txt`
 - Subagent prompt / output captures (per [[feedback_no_tee_permissions]]):
-  `<scratch>/task-145/f-changeset.diff`
+  `/tmp/claude-{uid}/cwf-home-<user>-repo-<project>/task-145/f-changeset.diff`
 
 ## Sandbox alignment
 
@@ -232,17 +233,18 @@ against `code.claude.com/docs/en/permissions.md` and existing entries):
 - **Write tool** — gitignore-style paths (`//` = absolute root, `**` = subtree):
 
   ```
-  Write(/<scratch>/**)   # EUID base (uid 1000)
+  Write(//tmp/claude-{uid}/cwf-home-<user>-repo-<project>/**)   # EUID base (uid 1000)
   ```
 
 - **Script execution** — `Bash()` rules match the **command string**; `*`
   spans `/`; `**` is **not** supported in `Bash()`:
 
   ```
-  Bash(<scratch>/*)      # EUID base (uid 1000)
+  Bash(/tmp/claude-{uid}/cwf-home-<user>-repo-<project>/*)      # EUID base (uid 1000)
   ```
 
-Substitute your own uid for `1000`. A single base now serves every context
+Substitute your own uid for `1000` and your repository's dashed path for
+`-home-<user>-repo-<project>`. A single base now serves every context
 (sandboxed or not), so one rule per tool suffices — there is no separate
 off-sandbox `/tmp/cwf-…` path to allowlist.
 
@@ -261,7 +263,9 @@ never write credentials or `.env` content into it.
   `INSTALL.md` commands make their files and directories with `mktemp`, never a
   fixed `/tmp/` name.
 - **Historical references in `BACKLOG.md` / `CHANGELOG.md` / older
-  `implementation-guide/<task>/` files**: do not retroactively rewrite.
+  `implementation-guide/<task>/` files**: do not retroactively migrate them to
+  this scheme. Replacing a developer's own paths there with placeholders is
+  redaction, not migration, and is allowed (Task 316).
 - **`.claude/settings.local.json` allowlist entries**: user-owned file,
   never edited by CWF (see [Permission allowlist](#permission-allowlist-optional-user-owned)).
   Existing entries like `Bash(/tmp/task-132/...)` predate this convention and
@@ -290,8 +294,8 @@ never write credentials or `.env` content into it.
   `.claude/worktrees/`, governed there), not `/tmp/` directories.
 - `docs/conventions/design-alignment.md` — repo-wide naming and
   cross-reference conventions.
-- `~/.claude/projects/-~-repo-coding-with-files/memory/feedback_no_heredocs.md`
+- `~/.claude/projects/<dashed-repo-path>/memory/feedback_no_heredocs.md`
   — agent memory: write one-off scripts to a per-task `/tmp/` dir.
-- `~/.claude/projects/-~-repo-coding-with-files/memory/feedback_no_tee_permissions.md`
+- `~/.claude/projects/<dashed-repo-path>/memory/feedback_no_tee_permissions.md`
   — agent memory: redirect to a per-task `/tmp/` file rather than
   `tee`-ing.

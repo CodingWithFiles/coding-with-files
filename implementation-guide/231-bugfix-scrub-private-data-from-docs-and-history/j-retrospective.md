@@ -52,7 +52,7 @@
   - **Public-exposure remediation framing**: confirmed `origin/main` already carries 58
     private-data files → the scrub is remediation of a live exposure, not only prevention.
 - **Removals / deferrals**:
-  - **`sibling project E` retained entirely** (owner): entangled with the `mcp__sibling-project-E__*` API namespace and
+  - **`sibling project E` retained entirely** (owner): entangled with the `mcp__<sibling project E>__*` API namespace and
     a tracked directory path (`--replace-text` cannot rewrite paths); scrubbing content-only
     would be inconsistent for no privacy gain.
   - **Tag re-push deferred** (owner): the 22 public tags still point at old unscrubbed

@@ -63,7 +63,7 @@ Testability → Readability → Consistency → Simplicity → Reversibility
 - **Class B (context-sensitive)** — must NOT be globally replaced:
   - **Ambiguous common-word project names** — two common words, plus the retained `sibling project E`.
     The bare common word matches 365 files (mostly "quality gate"); `sibling project E` also names the
-    live MCP server (`mcp__sibling-project-E__*`) and "sibling project E corpus". Redacted only at their specific
+    live MCP server (`mcp__<sibling project E>__*`) and "sibling project E corpus". Redacted only at their specific
     project-reference sites (a handful, concentrated in Task 219's aggregation and
     `CHANGELOG.md`).
   - **Project rosters** — enumerations like "(6 projects: …)" reworded to drop the list
@@ -75,7 +75,7 @@ Testability → Readability → Consistency → Simplicity → Reversibility
 - Each Class-B rule's search text is the **full distinctive phrase** as it occurs (from
   the inventory), never the bare ambiguous word — e.g. the exact roster string, or
   `gate (` with its digits in the Task-219 tally. This matches only the project site and
-  leaves every "quality gate" and every `mcp__sibling-project-E__*` untouched.
+  leaves every "quality gate" and every `mcp__<sibling project E>__*` untouched.
 - The exact enumeration is the implementation-plan's deliverable; the design guarantee
   is: **no bare common word is ever a rule**, and **rules are applied longest-prefix /
   most-specific first** (filter-repo applies rules in file order — a hard correctness
@@ -217,7 +217,7 @@ regex:<distinctive-name>==><other-project>
 ## Actual Results
 The one-pass `filter-repo` design (content + messages, whole repo, one rules file) held.
 Two D2 corrections during execution: `sibling project E` retained entirely (entangled with the
-`mcp__sibling-project-E__*` API and a tracked path), and the generic other-repo path regex dropped as
+`mcp__<sibling project E>__*` API and a tracked path), and the generic other-repo path regex dropped as
 redundant (name literals apply before path regexes). D3's rule-ordering wording was
 reconciled to filter-repo's actual semantics (all literals first, then all regexes).
 

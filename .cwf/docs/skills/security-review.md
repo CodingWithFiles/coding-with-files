@@ -1131,6 +1131,13 @@ tokens mean to the phase:
   record this helper wrote sits at the round path.
   **Do not re-run to clear any of them** — something wrote where it should not
   have. Report it to the owner.
+- **`refused (copy-not-normalised)` is the author's to fix** (Task 316). The
+  preserved copy still names a private location, or its Author Response stub was
+  edited. Remove the path from the Author Response, or restore the stub, then
+  re-run. A copy written before Task 316 holds the raw body and needs a new round.
+- **`refused (location-undetermined)`** means a private location could not be
+  determined, and nothing was written. The detail names the cause, such as the
+  user database being unreadable in this process. Fix it and re-run.
 
 ### A `findings` report is preserved at hand-back
 

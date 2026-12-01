@@ -17,7 +17,7 @@ Specify what the produced guidance doc(s) must say and how they must be wired �
 - `implementation-guide/*/j-retrospective.md` — grep returned 7 candidates; after content read only Task 97 + Task 103 contain genuine session-hygiene material (others false positives — "compact" = doc length, "session" = unrelated).
 - `~/.claude/projects/-~-repo-coding-with-files/memory/*.md` — `error-patterns.md`, `feedback_no_fabricated_citations.md`, `feedback_no_heredocs.md`, `feedback_no_find_no_sed_permissions.md`, `MEMORY.md` § "Recurring Process Errors" carry session-relevant evidence.
 - `.cwf/docs/workflow/stop-hooks-framework.md:7,13,15` — only installed-CWF doc that explicitly names `/clear`, `/compact`, resume as Stop-hook firing events with context-cost framing AND identifies UserPromptSubmit rules-injection as the per-turn re-injection surface.
-- **sibling project E corpus** — **unavailable this session** (`mcp__sibling-project-E__search_semantic` returned `User not found: owner address`). Audit proceeds without it per a-plan Risk H1 mitigation; recorded as R-sibling-project-E follow-up only — no further restatement.
+- **sibling project E corpus** — **unavailable this session** (`mcp__<sibling project E>__search_semantic` returned `User not found: user@example.com`). Audit proceeds without it per a-plan Risk H1 mitigation; recorded as R-<sibling project E> follow-up only — no further restatement.
 
 ### Pattern table
 
@@ -98,7 +98,7 @@ Guidance MUST live in exactly one canonical file and be reachable from a consume
 (BACKLOG-entry retirement is a process step in d-implementation, not a content acceptance criterion — see a-plan Success Criteria.)
 
 ## Recommendations (out of scope, captured for follow-up)
-- **R-sibling-project-E**: Re-audit when sibling project E access is restored. The separate BACKLOG entry "Research Compaction Failure Frequency via sibling project E Memory Analysis" covers the quantitative measurement gap; if picked up, fold findings back into this guidance.
+- **R-<sibling project E>**: Re-audit when sibling project E access is restored. The separate BACKLOG entry "Research Compaction Failure Frequency via sibling project E Memory Analysis" covers the quantitative measurement gap; if picked up, fold findings back into this guidance.
 
 ## Status
 **Status**: Finished

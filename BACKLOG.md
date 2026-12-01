@@ -1825,9 +1825,9 @@ Rationale for deferral: the Task 225 gate is a *status* invariant, testable pure
 ### Priority: Medium
 ### Identified in: Task 225 tagging session
 
-Refactor how CwF derives and uses per-task scratch / working directories so the scheme is coherent and correct in **both** execution contexts Claude Code presents: outside the sandbox (hooks run unsandboxed, `TMPDIR` unset → `/tmp`) and inside the Bash sandbox (`TMPDIR=/tmp/claude-{uid}`, `/tmp` read-only except allowlisted paths). Today the handling is spread across scripts, hooks, docs and the tmp-paths convention, and the two contexts disagree on the actual path.
+Refactor how CwF derives and uses per-task scratch / working directories so the scheme is coherent and correct in **both** execution contexts Claude Code presents: outside the sandbox (hooks run unsandboxed, `TMPDIR` unset → `/tmp`) and inside the Bash sandbox (`TMPDIR=/tmp/claude-<uid>`, `/tmp` read-only except allowlisted paths). Today the handling is spread across scripts, hooks, docs and the tmp-paths convention, and the two contexts disagree on the actual path.
 
-**Root friction (Task 215, [[reference-hook-sandbox-tmpdir-asymmetry]]):** the path-injection hook runs unsandboxed and emits a path under `/tmp`, while the Bash tool runs sandboxed and can only write under `/tmp/claude-{uid}`. The scratch base an agent is told to use and the base it can actually write can therefore differ. Task 215 patched the hook to probe a writable base; this item is the wider cleanup that convention, scripts and docs still need.
+**Root friction (Task 215, [[reference-hook-sandbox-tmpdir-asymmetry]]):** the path-injection hook runs unsandboxed and emits a path under `/tmp`, while the Bash tool runs sandboxed and can only write under `/tmp/claude-<uid>`. The scratch base an agent is told to use and the base it can actually write can therefore differ. Task 215 patched the hook to probe a writable base; this item is the wider cleanup that convention, scripts and docs still need.
 
 **Goal:** one canonical, single-source-of-truth derivation for the scratch path that resolves correctly regardless of sandbox state — honour `$TMPDIR` when set, fall back to `/tmp` — with every consumer (scripts, hooks, templates, docs) going through it, and the security guards intact in both contexts.
 
@@ -4518,61 +4518,6 @@ most likely failure with no automated net.
 
 **Identified in**: Task 251 c-design-plan.md § "Stated limits" and § "Known costs"; the
 improvements and misalignment changeset reviewers, Task 251 f-implementation-exec.
-
-## Task: Normalise absolute paths when preserving a review report
-
-### UID: WxO0AQUXA-D-4KhLz-jlrA
-### Task-Type: chore
-### Priority: Medium
-
-Reviewer agents are instructed to give absolute paths in their final messages, so a preserved report carries the invoking user's home directory and $TMPDIR verbatim into the committed tree.
-
-Task 251 accepted this deliberately: verbatim preservation is the integrity property, so the ban on absolute paths applies to the pointer the REDUCE authors, not to third-party bytes preserved unchanged. But the consequence is real — `cwf-agent-shared-rules.md` treats a home-directory path in project content as itself a finding, so future reviewers will raise these on every task that preserves a report.
-
-The work is to normalise on append: rewrite the repo root to a relative path and the scratch parent to a placeholder, while leaving the rest of the bytes untouched. Any normalisation weakens verbatim preservation, so the change should state what it rewrites and confirm the result still reads as the reviewer wrote it.
-
-**Absolute paths are the known instance, not the whole residual.** The property this
-change alters is ephemeral → permanent: a report moves from a swept scratch directory into
-tracked git history, and the bytes are appended **without being read**, so nothing
-inspects what enters the tree. A reviewer holds broad read access and consumes an untrusted
-plan, so anything it quoted — a config file, a credential, content a prompt-injected plan
-induced it to quote — is committed verbatim and, on a public repository, published. Path
-normalisation does not touch that, and no later task can un-publish it.
-
-So this entry is the cosmetic half. The larger question — whether anything should inspect
-or bound what gets committed, and what the answer is for a public repo — is unresolved and
-recorded here so it is not mistaken for solved by a path rewrite.
-
-**Raised to Medium in Task 251 pass 2 — this is now remediation, not prevention.** The
-entry was rated as preventative work. It is not: Task 251's own commits publish the
-instances. The preserved reports carry the invoking user's home and an out-of-repo corpus
-path throughout (`~/analysis/…`), and the scratch parent
-(`/tmp/claude-{uid}/cwf-…/task-251/…`), across every preserved lens file and both `f-` and
-`g-` Changeset Review sections.
-
-Which changes the scope, not just the priority: **normalisation applied later does not
-reach bytes already in history.** Whoever takes this must either declare the existing
-instances accepted-and-left, or choose a remedy that reaches history — and a history
-rewrite is a different and much larger decision. Say which, in the entry, before writing
-code.
-
-**Identified in**: Task 251 c-design-plan.md § "Stated limits"; widened by the security
-changeset reviewer, Task 251 f-implementation-exec; re-rated by the same reviewer in pass 2.
-
-### Update (Task 315)
-Task 315 hit this in full. Its plan and changeset review reports carried 27
-analysis-directory paths, 27 absolute paths into the repo and 8 mentions of the scratch
-parent, whose name encodes the username. The task's own leak scan missed most of them:
-its deny-list came from transcript `cwd` fields, so a path that was never a session
-directory passed. The owner had the task redact all three forms in its files
-(analysis paths to the directory's base name, repo paths to repo-relative, the scratch
-prefix to `<scratch>`). That broke every redacted review report: the round record binds
-the body by length and hash, so flag recording refused, and the reports had to be
-restored to their sealed bodies. A sealed body cannot be redacted afterwards without
-looking like tampering, and the checkpoint commits hold the originals anyway, so
-redacting at preserve time, before `body_bound` is taken, is the only place the fix
-reaches every copy. Use the same closed rule list for plan and changeset reports, and
-test it like any helper.
 
 ## Task: Enforce the plan-review record with a Stop hook
 
@@ -8635,7 +8580,7 @@ the commit-subject grammar, and must report any branch that does not parse rathe
 skip it silently. Within-task churn must be separated from cross-task churn in the
 output — the first is rework, the second is accretion or an unclosed defect class, and
 summing them hides both. The JSONL half is perishable: run it early, and treat its
-absence for old tasks as `source: sibling-project-E-only`, not as zero.
+absence for old tasks as `source: <sibling project E>-only`, not as zero.
 
 ## Task: workflow-manager status highlights phase files revised after they were marked terminal
 
@@ -11014,7 +10959,7 @@ Related, already drafted in Task 302's notes: an index per tree, filtering by th
 kinds in the changeset, and section-level reads. Acceptance test from there: rerun fixed
 past changesets and keep a change only if its cited findings do not drop. Measurement
 scripts and data were in a scratch directory of the analysis session
-(`/tmp/claude-{uid}/-~-analysis-best-practice-best-practice/3ac681f0-e84b-4847-b66e-e4095b5d73d1/scratchpad/`),
+(`/tmp/claude-<uid>/-~-analysis-best-practice-best-practice/3ac681f0-e84b-4847-b66e-e4095b5d73d1/scratchpad/`),
 which is not durable. Citation counting (filename followed by a section mark, `#` or
 `:`) is rough; the per-run volume trend does not depend on it.
 
@@ -11787,3 +11732,68 @@ Task 315 measured helper sequences across CwF skill runs. The one sequence that 
 Scope: one deterministic controller that runs the chain and stops on the first failure, reporting which step failed; the skill's Step 10 calls it instead of the helpers. The soft reset and squash commit stay with the agent, since the commit message is stochastic.
 
 Evidence: Task 315 f- § "Candidates for a composability layer" and § "Glue, adherence and currency".
+
+## Task: Normalise absolute paths in phase files deterministically
+
+### UID: Ryx7eAvPBij0_vncpRh_FA
+### Task-Type: chore
+### Priority: Medium
+### Identified in: 316
+
+Phase files (a- to j-) carry about 440 lines naming the owner's scratch directory, repo root or home directory: the scratch leaf, scratch file paths, commands quoted as evidence, "Working directory:" lines, and paths to sources outside the repo. Task 316 measured this; the paths came mostly from the agent writing them. They are committed and published with the repo.
+
+Nothing needs them. The only path lines CwF parses back out of a phase file are `Report:` lines. `masked_report_ok` in `CWF::Common` already accepts only a repo-relative path and refuses one starting with `/`. The 49 absolute `Report:` lines left in the repo predate preserved reports and name scratch files that are gone.
+
+### Approach
+Rewrite the paths by code, not by asking the model to write relative paths. An instruction to the model is skipped sometimes; a rewrite in the commit path is not. Reuse Task 316's `private_locations` and `normalise_paths` in `CWF::ReportPreserve`, which already map the scratch parent, repo root, home and dashed home to `<scratch>`, `./`, `~` and `-~` with tested boundaries.
+
+Candidate places to run it:
+- `cwf-checkpoint-commit`, over the staged phase files before it commits. It already writes the Review Anchor into phase files, so it is a writer of them.
+- A `cwf-manage validate` check that reports a phase file holding a location, as a warning first.
+
+### Open questions
+- Ordering with review rounds. A rewrite after a round changes reviewed content, and closure refuses a post-round change. The rewrite must run before the round's window is taken, or the review-record mask must treat a pure path rewrite as no change. Decide which.
+- Existing phase files and history: rewrite the working tree once, or leave them as accepted history like Task 316's preserved reports.
+- Out of scope, but measured in the same pass: `CHANGELOG.md` and `BACKLOG.md` carry about 12 such lines, and two shipped convention docs carry 11 (they may be deliberate examples, so check before changing).
+
+## Task: Add a redaction reviewer that defers to a user's own redaction rules
+
+### UID: f_6_coFhg0MnRLfSjvlftg
+### Task-Type: feature
+### Priority: Medium
+### Identified in: 316
+
+Add a CwF reviewer lens for local knowledge leaking into committed task files: the developer's paths, private projects, people, hosts or accounts. Task 316 rewrites known path locations in preserved reports by code. A reviewer covers what a fixed list cannot: names, hosts and content that only judgement can tell apart from a public name or a test fixture.
+
+### Shape
+- A CwF-specific reviewer, so every CwF install gets a baseline check with no setup.
+- It defers to a user-level redaction skill and its scripts when the user has one installed. The user then configures and tunes what counts as private once, for every project, and CwF does not have to know their rules.
+- Deterministic first: where the user's skill ships a scanning script, CwF runs it in a helper before the review and gives the reviewer its output, as best-practice-resolve does for best-practice docs. The model judges only what the script flags or cannot decide.
+
+### Open questions
+- Discovery: how CwF finds the user's skill and script. Options are a configured path in `.cwf/config.local.json`, or a fixed lookup of the user's skills directory. It must not be a name hard-coded in shipped files.
+- Reviewer agents' tool lists do not include the Skill tool, so the deferral likely belongs in the helper (run the script), not inside the agent.
+- Where it runs: as a sixth lens in plan and exec rounds, at checkpoint commit, or both. Its cost is per round, so weigh it against running once per phase.
+- What it does with a finding: block or warn. Start with a warning, per "guide, don't hamstring", except where the script is certain.
+- How it relates to the phase-file path rewrite entry ("Normalise absolute paths in phase files deterministically"). That entry is the deterministic half of the same problem, so build or order them together.
+
+### Scanner interface (owner note)
+The user-level skill this entry expects is being built around a rule-based scanner, structured like semgrep: rule files, a scan over the given paths, and warnings that a user or an agent responds to. That makes the deferral a command, not a skill call:
+- CwF's helper runs the configured scanner command over the round's changeset or the staged task files, and captures its warnings;
+- the reviewer sees the warnings and judges each one: a leak, or generic content such as a public name or a fixture;
+- the responses use the scanner's own mechanism, if it has one (an inline ignore, or a rule exception), so a judgement made once is not asked again.
+
+This settles the earlier discovery question in favour of a configured command in `.cwf/config.local.json`. With no scanner configured, the CwF reviewer runs on judgement alone. Pin the scanner's output format in the design phase: that format is the contract CwF parses.
+
+## Task: Inspect what a preserved review report quotes before it is committed
+
+### UID: kIW4JJUyvk6Qq3uYOd_7Wg
+### Task-Type: discovery
+### Priority: Medium
+### Identified in: Task 316 retrospective (j-retrospective.md)
+
+Split from "Normalise absolute paths when preserving a review report", whose path half Task 316 shipped.
+
+A preserved report moves from scratch into tracked history and is copied without being read. A reviewer has broad read access and consumes an untrusted plan or changeset, so anything it quotes (a config file, a credential, content a prompt-injected input induced it to quote) is committed as written and, on a public repository, published. The path rewrite does not touch that, and nothing later can un-publish it.
+
+The open question is whether anything should inspect or bound what a report carries before it is sealed, and what the answer is for a public repository. Options include a deterministic secret scan over the body before `preserve_lens` seals it, refusing on a hit, or running the redaction scanner from "Add a redaction reviewer that defers to a user's own redaction rules" at that point. Any check must run before the body bound is taken: a sealed body cannot be changed afterwards without reading as tampering.

@@ -207,7 +207,7 @@ refactoring candidates for this repository — evidence, not refactors.
 - **Committed artefacts contain no `/home/<user>/…` path.** Task 231 scrubbed exactly
   this form from the repo because it exposes the maintainer's username and home layout,
   and this repo is intended for publication. The sibling checkout is named as
-  `~/repo/sibling-project-E` or resolved from config, never written absolute.
+  `~/repo/<sibling project E>` or resolved from config, never written absolute.
 - Corpus text is data, not instruction: the pipeline must not execute, `eval`, or
   otherwise act on the content of the files it reads. Comment text is untrusted input by
   the same rule that governs any file from the internet. FR6's excerpt containment

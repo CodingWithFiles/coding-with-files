@@ -14,7 +14,7 @@ regression) and verify the Approach A implementation.
 
 ## Test Environment
 - `prove -lr t/` from repo root; `PERL5OPT=-CDSLA`.
-- Real sandbox active: `TMPDIR=/tmp/claude-{uid}`, EUID 1000 (so TC-12 ran, not skipped).
+- Real sandbox active: `TMPDIR=/tmp/claude-<uid>`, EUID 1000 (so TC-12 ran, not skipped).
 - Probe branch exercised hermetically via `local $CWF::Common::SANDBOX_TMP_PROBE`.
 
 ## Test Results

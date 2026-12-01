@@ -36,7 +36,9 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use CWF::Common qw(find_git_root preserved_report_path preserved_run_path round_file_path
-                   read_run_marker run_key scratch_dir scratch_fail_hint);
+                   read_run_marker run_key scratch_dir scratch_fail_hint scratch_parent
+                   encode_project_dir);
+use Cwd ();
 use CWF::IO qw(encode_text read_bytes read_context_block write_bytes);
 use Carp qw(croak);
 use CWF::DirWalk qw(in_dir);
@@ -48,7 +50,141 @@ our @CARP_NOT = ('CWF::TaskState');
 
 our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_state
                     preserve_round report_matches_staged classify_report unknown_predecessor
-                    previous_round_disposition body_bound author_response_line);
+                    previous_round_disposition body_bound author_response_line
+                    private_locations normalise_paths);
+
+# ---- Path normalisation (Task 316) -------------------------------------------
+#
+# A reviewer's report quotes the paths it read, and a preserved report is
+# committed. So before a body is written, every spelling of four private
+# locations is replaced by a placeholder: the scratch parent (<scratch>), the
+# repository root (`./…`, or <repo>), the user's home (~) and the home in its
+# dashed spellings (-~). The copy is byte-exact after this rewrite, not before.
+
+# The effective user's home from the user database. A code ref so a test can
+# `local`-ise it; nothing else assigns it. HOME is never read: the hook and the
+# sandboxed helper must derive the same set.
+our $HOME_OF = sub { (getpwuid($>))[7] };
+
+my %KIND_RANK = (repo => 0, scratch => 1, home => 2, 'dashed-home' => 3);
+
+# Boundary classes (c- D4). A location must not touch a name character on
+# either side, or it is part of a longer name (`/var/home/u`, `/home/u-old`).
+my $NAME = 'A-Za-z0-9._~+-';
+# After a path: `.` is left out, so a sentence-ending `.` is a boundary; the
+# separate `(?!\.[$NAME])` keeps `/home/u.old` a near miss.
+my $PATH_TAIL = 'A-Za-z0-9_~+-';
+# After a dashed home: `-` is left out, because a dashed name continues with
+# `-` (`-home-u-repo`); `-home-ux` and `-home-u_x` stay near misses.
+my $DASHED_TAIL = 'A-Za-z0-9._~+';
+# A location written straight after another (`L1/home/u`, or a run of them) is
+# matched in the same pass: `\G` lets a match start where the previous one ended,
+# which the name-character lookbehind would otherwise refuse. Passes then repeat
+# until nothing changes, as a check; reaching the cap means a defect, and dies
+# rather than return text that may still hold a location. Every caller lets it
+# propagate, so nothing is written (the hook reports it as internal-error).
+our $MAX_PASSES = 8;
+
+# private_locations($root) -> (\@locs, undef) / (undef, 'location-undetermined', $detail).
+# Each entry is { literal, kind }, in a fixed order; a literal may appear under
+# two kinds, and normalise_paths orders and settles them. A location that cannot
+# be determined refuses: a set that silently shrank would leak what it dropped.
+sub private_locations {
+    my ($root) = @_;
+    my $refuse = sub { (undef, 'location-undetermined', $_[0]) };
+    return $refuse->('the repository root is unknown')
+        unless defined $root && $root =~ m{\A/.};
+    my ($scratch) = scratch_parent($root);
+    return $refuse->('the scratch parent could not be derived') unless defined $scratch;
+    my $home = $HOME_OF->();
+    return $refuse->("the user database could not be read in this process (no home "
+                   . "directory for uid $>)")
+        unless defined $home && $home =~ m{\A/};
+
+    my @locs;
+    my $add = sub {
+        my ($kind, @lits) = @_;
+        push @locs, map { { literal => $_, kind => $kind } } grep { length } @lits;
+    };
+    my $real = sub {
+        my ($what, $path) = @_;
+        my $r = Cwd::realpath($path);
+        return defined $r && length $r ? ($r, undef) : (undef, "cannot resolve the $what $path");
+    };
+
+    $add->(repo => $root);
+    my ($sr, $serr) = $real->('scratch parent', $scratch);
+    return $refuse->($serr) unless defined $sr;
+    $add->(scratch => $scratch, $sr);
+
+    if ($home =~ m{\A/+\z}) {
+        warn "[CWF] WARNING: the home directory is /, so home paths in preserved reports "
+           . "are not normalised\n";
+    } else {
+        my ($hr, $herr) = $real->('home directory', $home);
+        return $refuse->($herr) unless defined $hr;
+        my @homes = $hr eq $home ? ($home) : ($home, $hr);
+        $add->(home => @homes);
+        $add->('dashed-home' => map { (s{/}{-}gr, encode_project_dir($_)) } @homes);
+    }
+
+    return (\@locs, undef);
+}
+
+# normalise_paths($octets, \@locs) -> $octets. Pure and idempotent; undef in,
+# undef out. Boundaries are zero-width, so no replacement joins the text either
+# side of it into something new (c- D3, D4). The list is ordered here, longest
+# first with ties by kind, so a caller's order cannot change the result.
+#
+# A missing or empty list croaks: returning the input unchanged would make
+# every `normalise_paths($x) ne $x` leak check pass.
+sub normalise_paths {
+    my ($octets, $locs) = @_;
+    croak 'normalise_paths: the location list must be a non-empty array ref'
+        unless ref $locs eq 'ARRAY' && @$locs;
+    return undef unless defined $octets;
+    my %kind_of;
+    for my $l (@$locs) {
+        $kind_of{ $l->{literal} } = $l->{kind}
+            if !exists $kind_of{ $l->{literal} }
+            || $KIND_RANK{ $l->{kind} } < $KIND_RANK{ $kind_of{ $l->{literal} } };
+    }
+    my @alt;
+    for my $lit (sort { length $b <=> length $a
+                        || $KIND_RANK{ $kind_of{$a} } <=> $KIND_RANK{ $kind_of{$b} }
+                        || $a cmp $b } keys %kind_of) {
+        my $q = quotemeta $lit;
+        push @alt, $kind_of{$lit} eq 'dashed-home'
+            # Only where a dashed path occurs: at the start, after a non-name
+            # character or `/`, or in CwF's own `cwf-home-…` scratch name.
+            ? "(?:\\G|(?<![$NAME])|(?<=cwf))$q(?![$DASHED_TAIL])"
+            : "(?:\\G|(?<![$NAME]))$q(?![$PATH_TAIL])(?!\\.[$NAME])";
+    }
+    my $re = join '|', @alt;
+    for (1 .. $MAX_PASSES) {
+        my $next = _normalise_once($octets, $re, \%kind_of);
+        return $next if $next eq $octets;
+        $octets = $next;
+    }
+    # This module's own invariant, not a caller's misuse: die, not croak.
+    die "normalise_paths: the rewrite did not settle in $MAX_PASSES passes (a defect)\n";
+}
+
+sub _normalise_once {
+    my ($octets, $re, $kind_of) = @_;
+    my ($out, $last) = ('', 0);
+    while ($octets =~ /$re/g) {
+        my ($from, $to) = ($-[0], $+[0]);
+        my $kind = $kind_of->{ substr($octets, $from, $to - $from) };
+        my $form = $kind eq 'scratch' ? '<scratch>'
+                 : $kind eq 'home'    ? '~'
+                 : $kind eq 'dashed-home' ? '-~'
+                 : substr($octets, $to, 1) eq '/' ? '.' : '<repo>';
+        $out .= substr($octets, $last, $from - $last) . $form;
+        $last = $to;
+    }
+    return $out . substr($octets, $last);
+}
 
 # ---- A previous report's disposition for the next reviewer --------------------
 #
@@ -315,7 +451,12 @@ sub _in_run_dir {
 }
 
 # Write one lens's preserved report: header + "\n" + $body, $body being the
-# report's exact octets.
+# report's octets after path normalisation (normalise_paths).
+#
+# $locs, optional: a location list from private_locations. The helper resolves
+# once and passes it, so every write uses the set its check approved. Absent, it
+# is resolved from $run->{root}. Supplied, it must be a non-empty arrayref, so
+# the optional argument cannot skip the rewrite.
 #
 # Returns ('written' | 'identical', $path) / (undef, $cause, $detail).
 #
@@ -332,11 +473,21 @@ sub _in_run_dir {
 # (_in_run_dir, created if missing), and every lookup, the write and the rename
 # use a name relative to it.
 sub preserve_lens {
-    my ($run, $lens, $state, $body) = @_;
+    my ($run, $lens, $state, $body, $locs) = @_;
     my $dest = preserved_report_path($run->{task_dir}, $run->{family}, $run->{phase},
                                      $run->{key}, $lens);
     return (undef, 'source-missing', "cannot form a destination path for '$lens'")
         unless defined $dest;
+    if (defined $locs) {
+        return (undef, 'location-undetermined', 'empty location list')
+            unless ref $locs eq 'ARRAY' && @$locs;
+    } else {
+        my ($why, $detail);
+        ($locs, $why, $detail) = private_locations($run->{root});
+        return (undef, $why, $detail) unless $locs;
+    }
+    # A rewrite that does not settle dies (a defect), before anything is written.
+    $body = normalise_paths($body, $locs);
     my $header = compose_header($run, $lens, $state);
     return _write_in_run($run, $dest, $header . "\n" . $body,
                          ' (header ' . length($header) . ' + 1 + body ' . length($body) . ')');

@@ -13,6 +13,7 @@ use warnings;
 use utf8;
 use Test::More;
 use Encode ();
+use Cwd ();
 use File::Temp qw(tempdir);
 use File::Path qw(remove_tree);
 use FindBin;
@@ -374,8 +375,8 @@ sub one_round {
     }
     write_file("$parent/$CWF::Common::RUN_MARKER{$family}{record}", $record);
     $o{before_preserve}->() if $o{before_preserve};
-    my @r = in_repo($root, "$HELPERS/review-report-preserve", "--family=$family", '--task-num=1',
-                    '--expect=' . join(',', @lenses));
+    my @r = in_repo($root, @{ $o{runner} // [] }, "$HELPERS/review-report-preserve",
+                    "--family=$family", '--task-num=1', '--expect=' . join(',', @lenses));
     return (@r, $pout);
 }
 
@@ -450,6 +451,45 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
         done_testing;
     };
 }
+
+# ---- Task 316: the block's summary carries no private location ------------------
+
+subtest 'Task 316: the Summary: line is rewritten, and a long one still recorded' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my $real = Cwd::realpath($root);
+    my $long = 'x' x 440;
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent,
+        step => 'implementation-exec', family => 'changeset', phase => 'implementation-exec',
+        file => 'f-implementation-exec.md',
+        reports => { security => "# R\n\n```cwf-review\nstate: findings\n"
+                               . "summary: see $real/lib/x.pm in $parent/task-1\n```\n",
+                     robustness => "# R\n\n```cwf-review\nstate: findings\n"
+                               . "summary: $long $real/a\n```\n" });
+    is($rc, 0, 'preserve exits 0') or diag "$out$err";
+    my $text = slurp("$dir/f-implementation-exec.md");
+    like($text, qr{^Summary: see \./lib/x\.pm in <scratch>/task-1$}m, 'the summary is rewritten');
+    like($text, qr{^Summary: \Q$long\E \./a$}m, 'a summary near the cap is recorded');
+    unlike($text, qr/\Q$real\E|\Q$parent\E/, 'no location in the phase file');
+    done_testing;
+};
+
+subtest 'Task 316: locations undetermined refuse a v2.2 round whose lenses are clean' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my $lib = Cwd::realpath("$FindBin::Bin/../.cwf/lib");
+    my $driver = tempdir(CLEANUP => 1) . '/driver.pl';
+    write_file($driver, "use lib '$lib';\nrequire CWF::ReportPreserve;\n"
+                      . "\$CWF::ReportPreserve::HOME_OF = sub { undef };\n"
+                      . "\$0 = shift \@ARGV;\n"
+                      . "defined(do \$0) or die(\$@ || \"cannot run \$0: \$!\\n\");\nexit 0;\n");
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent,
+        step => 'implementation-exec', family => 'changeset', phase => 'implementation-exec',
+        file => 'f-implementation-exec.md', state => 'no findings', runner => [$^X, $driver]);
+    is($rc, 3, 'exit 3') or diag "$out$err";
+    like($out, qr/^block: refused \(location-undetermined\)$/m, 'the block is refused');
+    like($err, qr/location-undetermined: the user database could not be read/, 'the fail line');
+    unlike(slurp("$dir/f-implementation-exec.md"), qr/^## Review:/m, 'no block written');
+    done_testing;
+};
 
 # ---- Task 303.1.1: the review block keeps the wf file's bytes -----------------
 

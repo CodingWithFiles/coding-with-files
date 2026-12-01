@@ -156,7 +156,7 @@ my $stored = format_dirname($task->{num}, $task->{type}, $task->{slug});
 ## Test Coverage
 **See e-testing-plan.md for complete test plan** — unit (resolver), integration
 (representative helpers), regression (numeric callers unchanged), and the pinned
-sibling-project-E-failing fixture (AC5).
+<sibling project E>-failing fixture (AC5).
 
 ## Validation Criteria
 **See e-testing-plan.md.** Gate: `prove -r t/` green; `cwf-manage validate` OK;

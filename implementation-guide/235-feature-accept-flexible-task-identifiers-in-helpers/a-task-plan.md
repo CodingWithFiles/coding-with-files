@@ -49,7 +49,7 @@ error class.
       forms like `1.2`) still resolves unchanged (backward compatible).
 - [ ] Malformed or injection-shaped identifiers remain rejected and are never
       echoed back — the current validator's safety property is preserved.
-- [ ] A sample of the sibling-project-E-observed failing inputs (path/branch-name form for a real
+- [ ] A sample of the <sibling project E>-observed failing inputs (path/branch-name form for a real
       task) resolves successfully rather than erroring.
 
 ## Original Estimate

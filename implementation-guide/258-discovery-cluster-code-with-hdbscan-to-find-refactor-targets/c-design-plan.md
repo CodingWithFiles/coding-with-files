@@ -225,7 +225,7 @@ Composition over inheritance. Interfaces over singletons. Explicit over implicit
 ### D9 — Reuse assessment (FR7)
 
 The sibling project is Go (`go.mod`, `cmd/`, `internal/`, `pkg/` — paths inside
-`~/repo/sibling-project-E`, not this repo). This pipeline is Perl plus Python. **That boundary settles
+`~/repo/<sibling project E>`, not this repo). This pipeline is Perl plus Python. **That boundary settles
 every code-reuse question at once**: no Go package here is importable, so the only reuse
 available is invoking a built binary, adopting a design, or using a service the project
 already runs. Stated once rather than repeated per component.
@@ -372,7 +372,7 @@ future agents as ordinary context. Backlog bodies are passed as
 - No new packages: numpy only; core Perl only, which is what rejects PPI (D3).
 - Sandbox cannot reach loopback: the reason for the two-invocation boundary.
 - Comments are never removed or rewritten from unit text.
-- Committed artefacts carry no `/home/<user>/…` path; the sibling checkout is `~/repo/sibling-project-E`.
+- Committed artefacts carry no `/home/<user>/…` path; the sibling checkout is `~/repo/<sibling project E>`.
 - Scratch via `CWF::Common::scratch_dir`, per `.cwf/docs/conventions/tmp-paths.md`.
   Corpora and vectors are regenerated, not committed.
 - `.cwf/docs/conventions/shell-hygiene.md` binds `run` and the documented invocations.

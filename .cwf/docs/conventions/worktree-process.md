@@ -117,9 +117,9 @@ cited here, not re-derived.
 
 ## See also
 
-- `~/.claude/projects/-~-repo-coding-with-files/memory/feedback_worktree_cwd_dataloss.md`
+- `~/.claude/projects/<dashed-repo-path>/memory/feedback_worktree_cwd_dataloss.md`
   — agent memory: the worktree + persistent-CWD data-loss class and recovery.
-- `~/.claude/projects/-~-repo-coding-with-files/memory/feedback_branch_from_current_commit.md`
+- `~/.claude/projects/<dashed-repo-path>/memory/feedback_branch_from_current_commit.md`
   — agent memory: branch the next unit of work from the current commit.
 - `.cwf/docs/conventions/tmp-paths.md` — sibling scratch convention for `/tmp/`
   directories (disposable *worktrees* live under `.claude/worktrees/` instead and

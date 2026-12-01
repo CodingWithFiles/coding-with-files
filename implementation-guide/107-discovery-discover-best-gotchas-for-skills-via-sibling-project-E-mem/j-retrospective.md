@@ -35,7 +35,7 @@
 - `/simplify` review before execution cut query count from 38 to ~5 and collapsed 5 implementation steps to 3
 
 ## What Could Be Improved
-- **sibling project E email mismatch**: Auto-memory had `owner address` but sibling project E uses `github@mattkeenan.net`. Minor delay resolving this. The auto-memory `userEmail` entry should be updated.
+- **sibling project E email mismatch**: Auto-memory had `user@example.com` but sibling project E uses `github@mattkeenan.net`. Minor delay resolving this. The auto-memory `userEmail` entry should be updated.
 - **sibling project E result noise**: Many sibling project E results matched the `retrospective-extras.md` template text being read during retrospective phases, not actual failure discussions. Semantic search for "failure" patterns in a system that reads its own documentation about failures produces a lot of false positives.
 
 ## Key Learnings

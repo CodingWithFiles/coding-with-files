@@ -31,7 +31,7 @@ T2 observation.
 
 **I-B: subagent traffic is absent from the project transcript and lives in reapable tmp.**
 All 411 entries in this session's project transcript are `"isSidechain":false`. Subagent
-records live under `/tmp/claude-{uid}/-~-repo-coding-with-files/<session>/tasks/*.output`
+records live under `/tmp/claude-<uid>/-~-repo-coding-with-files/<session>/tasks/*.output`
 — confirmed present for this session and four others. This task's own plan-review MAPs have
 generated fifteen reviewer runs there. Perishable, so **capture precedes analysis**.
 
@@ -106,8 +106,8 @@ Transient capture output: `<scratch>/task-240`
       `09-negative-control.sql`. Writing a second implementation of any of these without
       stating why is duplication, not diligence.
 - [ ] **Pin the corpus path.** Literal
-      `/tmp/claude-{uid}/-~-repo-coding-with-files/<session>/tasks/*.output` — the
-      `<project>` component is **not** a wildcard. `/tmp/claude-{uid}/` holds fourteen sibling
+      `/tmp/claude-<uid>/-~-repo-coding-with-files/<session>/tasks/*.output` — the
+      `<project>` component is **not** a wildcard. `/tmp/claude-<uid>/` holds fourteen sibling
       project dirs; a wildcard walk would harvest unrelated repos' attribution values and
       session ids into this repo's committed findings. The instrument re-checks the prefix
       after `rel2abs` rather than trusting the glob.

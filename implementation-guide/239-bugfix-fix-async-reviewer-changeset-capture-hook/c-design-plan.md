@@ -38,7 +38,7 @@ design — it is doing exactly what it was written to do, and the result is no c
 tool result.** The notification carries `<tool-use-id>`, `<status>completed</status>`,
 a `<result>` element with the agent's full text, and an `<output-file>` naming a
 harness-written file:
-`/tmp/claude-{uid}/<project-slug>/<session-id>/tasks/<task-id>.output`.
+`/tmp/claude-<uid>/<project-slug>/<session-id>/tasks/<task-id>.output`.
 Two consequences: (a) the full report reaches the parent inside the notification, so
 **redaction is not achievable by any hook on this path** — the flood happens in a user
 message, not a tool result; (b) **the harness already writes the full output to disk**,

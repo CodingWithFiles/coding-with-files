@@ -22,7 +22,7 @@ The plan review surfaced a simpler alternative than the original cache. Both are
 
 ### Approach A (recommended) — self-validating uid-path probe
 Add one branch to `CWF::Common::scratch_parent`: when `$ENV{TMPDIR}` is unset, probe the conventional sandbox temp `/tmp/claude-$>` (effective uid); if it is a writable directory (`-d && -w`), use it as the base; else fall back to `/tmp`.
-- **Verified**: from the unsandboxed hook env, `/tmp/claude-{uid}` is `drwx------ matt`, `-d && -w` true (same uid as the sandbox). The agent's in-sandbox Bash writes there too. So the hook emits the correct literal with **no hook change**.
+- **Verified**: from the unsandboxed hook env, `/tmp/claude-<uid>` is `drwx------ matt`, `-d && -w` true (same uid as the sandbox). The agent's in-sandbox Bash writes there too. So the hook emits the correct literal with **no hook change**.
 - **Eliminates** (vs Approach B): the `.cwf/config.local.json` file, the gitignore entry, the `scratch_dir` write path, `atomic_write_json` use, the `cwf-manage update` clean-tree carve-out, the cached-value validation, the cold-start coverage gap, and the symbolic fallback. Net change ≈ a few lines in `scratch_parent` + a test.
 - **Self-validating** → strictly ≥ today everywhere: if the convention ever differs (e.g. a future path scheme), `-d && -w` fails and it degrades to `/tmp` (status quo), never a wrong/read-only literal.
 - **Trade-offs**: couples to the `/tmp/claude-<uid>` naming convention, which is **undocumented** (the documented contract is `$TMPDIR`, not a fixed path); Linux/WSL2-oriented (macOS Seatbelt uses a different temp dir → probe misses → `/tmp` fallback, i.e. unchanged on macOS).

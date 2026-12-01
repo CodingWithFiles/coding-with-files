@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
-our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
+our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
                     @REVIEW_FAMILIES @GIT_LOCATION_VARS read_free_text_file free_text_refusal_is_content $LINE_BREAKING
                     $INVISIBLE_OR_UNASSIGNED);
 
@@ -138,6 +138,14 @@ sub scratch_parent {
     return (undef, 'not_a_repo') unless defined $root && length $root;
     (my $dashed = $root) =~ s{/}{-}g;   # absolute path => canonical leading-dash form
     return ("$SCRATCH_BASE/cwf${dashed}", undef);   # $TMPDIR not read (mode-invariant)
+}
+
+# The harness's project-directory name: every non-alphanumeric character
+# becomes '-'. Not scratch_parent's encoding, which maps only '/': the two differ
+# for a path holding '.', '_' or any other non-alphanumeric character.
+sub encode_project_dir {
+    my ($path) = @_;
+    return $path =~ s/[^A-Za-z0-9]/-/gr;
 }
 
 # Derive AND create the per-task scratch directory (Task 206, 229), with the

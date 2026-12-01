@@ -138,7 +138,7 @@ Gotchas to add near top of SKILL.md:
 
 ## Blockers Encountered
 
-- sibling project E user email was `github@mattkeenan.net` (git config), not `owner address` (auto-memory). Minor — resolved by checking `git config user.email`.
+- sibling project E user email was `github@mattkeenan.net` (git config), not `user@example.com` (auto-memory). Minor — resolved by checking `git config user.email`.
 
 ## Status
 **Status**: Finished

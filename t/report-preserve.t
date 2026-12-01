@@ -290,4 +290,205 @@ subtest 'report_matches_staged: only the Author Response block may be filled' =>
     done_testing;
 };
 
+#==============================================================================
+# Task 316 — normalise_paths, with synthetic locations so any username is testable
+#==============================================================================
+# A location list from (kind => literal, …) pairs, in the order given:
+# normalise_paths orders it itself.
+sub locs {
+    my @pairs = @_;
+    my @l;
+    while (my ($k, $v) = splice @pairs, 0, 2) { push @l, { literal => $v, kind => $k } }
+    return \@l;
+}
+
+my $U  = '/home/jo.smith';
+my $L  = locs(repo => "$U/repo/proj", scratch => '/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj',
+              home => $U, 'dashed-home' => '-home-jo.smith', 'dashed-home' => '-home-jo-smith');
+my $N  = sub { CWF::ReportPreserve::normalise_paths($_[0], $L) };
+
+my @REWRITES = (
+    # L2, with `/` and bare
+    ["$U/repo/proj/a.pm",                       './a.pm',              'L2 with /'],
+    ["at $U/repo/proj.",                        'at <repo>.',          'L2 bare, then .'],
+    # L1, L3 in every position
+    ['/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj/task-1/x', '<scratch>/task-1/x', 'L1'],
+    ["$U/notes",                                '~/notes',             'L3 at line start'],
+    ["see $U/notes today",                      'see ~/notes today',   'L3 mid-sentence'],
+    ["`$U/x`",                                  '`~/x`',               'L3 in backticks'],
+    ["```\n    $U/y\n```\n",                    "```\n    ~/y\n```\n", 'L3 in a code block'],
+    ["file://$U/x",                             'file://~/x',          'L3 after file://'],
+    ["in $U.",                                  'in ~.',               'L3 then .'],
+    ["($U)",                                    '(~)',                 'L3 then )'],
+    ["end $U",                                  'end ~',               'L3 at end of input'],
+    # L4, both spellings
+    ['projects/-home-jo-smith-repo-proj/m.md',  'projects/-~-repo-proj/m.md', 'L4 harness spelling'],
+    ['-home-jo.smith-x',                        '-~-x',                'L4 CwF spelling, start'],
+    ['cwf-home-jo.smith-other',                 'cwf-~-other',         'L4 after cwf'],
+    ['-home-jo-smith-more',                     '-~-more',             'L4 stated over-match'],
+    # longest match
+    ["$U/repo/proj",                            '<repo>',              'L2 inside L3'],
+    ["$U/repo/proj-old/x",                      '~/repo/proj-old/x',   'L2 near miss falls to L3'],
+);
+my @NEAR = ("/var$U", "https://host$U", "$U.old", "$U-old", "${U}_old",
+            '-home-jo-smithx', '-home-jo-smith_x', 'x-home-jo-smith');
+
+subtest 'normalise_paths: every location, every position' => sub {
+    is($N->($_->[0]), $_->[1], $_->[2]) for @REWRITES;
+};
+
+subtest 'normalise_paths: near misses pass unchanged' => sub {
+    is($N->($_), $_, "near miss: $_") for @NEAR;
+    my $R = locs(home => '/root', 'dashed-home' => '-root');
+    is(CWF::ReportPreserve::normalise_paths($_, $R), $_, "/root home: $_")
+        for 'non-root', 'sort -u', 'a-root-b';
+    is(CWF::ReportPreserve::normalise_paths('/root/x', $R), '~/x', '/root home itself');
+};
+
+subtest 'normalise_paths: a repo at the home gives the repo form, in any order' => sub {
+    for my $T (locs(repo => '/home/u', home => '/home/u'), locs(home => '/home/u', repo => '/home/u')) {
+        is(CWF::ReportPreserve::normalise_paths('/home/u/x', $T), './x', 'tie -> repo');
+    }
+    my $rev = [ reverse @$L ];
+    is(CWF::ReportPreserve::normalise_paths($_->[0], $rev), $_->[1], "unsorted list: $_->[2]")
+        for @REWRITES;
+};
+
+subtest 'normalise_paths: idempotent, including a location a rewrite exposes' => sub {
+    is($N->($N->($_->[0])), $N->($_->[0]), "idempotent: $_->[2]") for @REWRITES;
+    is($N->($N->($_)), $N->($_), "idempotent: $_") for @NEAR;
+    my $raw = "/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj$U";
+    is($N->($raw), '<scratch>~', 'a home glued to the scratch parent is rewritten too');
+    is($N->($N->($raw)), $N->($raw), '… and a second pass changes nothing');
+};
+
+subtest 'normalise_paths: octets, undef and an empty list' => sub {
+    is($N->("\xff\xfe $U/x \xc3"), "\xff\xfe ~/x \xc3", 'invalid UTF-8 passes through');
+    is($N->(undef), undef, 'undef in, undef out');
+    for my $bad ([], undef, 'x') {
+        my $what = defined $bad ? ref $bad || 'scalar' : 'undef';
+        ok(!eval { CWF::ReportPreserve::normalise_paths("$U/x", $bad); 1 },
+           "no location list croaks: $what");
+        like($@, qr/location list must be a non-empty array ref/, "… naming the list: $what");
+    }
+};
+
+subtest 'normalise_paths: a run of glued locations is rewritten in one call' => sub {
+    my $L1 = '/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj';
+    my $run = ($L1 x 12) . "$U/x";
+    is($N->($run), ('<scratch>' x 12) . '~/x', 'twelve scratch parents, then a home');
+    is($N->("$U$U/x"), '~~/x', 'a home glued to a home');
+    local $CWF::ReportPreserve::MAX_PASSES = 0;
+    ok(!eval { $N->("$U/x"); 1 }, 'a rewrite that does not settle dies');
+    like($@, qr/did not settle/, '… saying so');
+    fixture(rev => $REV);
+    my ($run_dir) = preserved_run_dir('plan');
+    ok(!eval { preserve_lens($run_dir, 'robustness', 'findings', $OCTETS . "$U\n", $L); 1 },
+       'preserve_lens dies with it');
+    like($@, qr/did not settle/, '… with the cause');
+    ok(!-e CWF::Common::preserved_report_path($run_dir->{task_dir}, 'plan', $run_dir->{phase},
+                                              $run_dir->{key}, 'robustness'),
+       '… and writes nothing');
+    chdir $ORIG;
+};
+
+subtest 'normalise_paths: no rewrite changes the verdict' => sub {
+    require CWF::SecurityReview;
+    for my $r (@REWRITES) {
+        my $p = $r->[0];
+        my $report = "a${p}\n```cwf-review\nstate: findings\nfindings: 1\n"
+                   . "summary: x ${p}`\n```\n${p}```\n${p}state: no findings\n";
+        is_deeply(CWF::SecurityReview::verdict_detail($N->($report)),
+                  CWF::SecurityReview::verdict_detail($report), "verdict kept: $r->[2]");
+    }
+    ok(CWF::Common::record_free_text_ok($_), "free-text ok: $_")
+        for '<scratch>', '<repo>', './x', '~', '-~';
+};
+
+#==============================================================================
+# Task 316 — private_locations
+#==============================================================================
+subtest 'private_locations: from the user database and the root only' => sub {
+    my ($root) = fixture();
+    my ($real) = CWF::ReportPreserve::private_locations($root);
+    ok($real && @$real, 'resolved on this host');
+    my %kinds = map { $_->{kind} => 1 } @$real;
+    ok($kinds{$_}, "has $_") for qw(repo scratch home dashed-home);
+    my $again = do {
+        local $ENV{HOME} = '/nonexistent';
+        local $ENV{TMPDIR} = '/nonexistent-tmp';
+        (CWF::ReportPreserve::private_locations($root))[0];
+    };
+    is_deeply($again, $real, 'HOME and TMPDIR are not read');
+    chdir $ORIG;
+};
+
+subtest 'private_locations: refusals' => sub {
+    my ($root) = fixture();
+    my $tmp = tempdir(CLEANUP => 1);
+    my @r;
+    {
+        local $CWF::ReportPreserve::HOME_OF = sub { undef };
+        @r = CWF::ReportPreserve::private_locations($root);
+        is($r[1], 'location-undetermined', 'no user-database entry');
+        like($r[2], qr/user database/, '… names the user database');
+    }
+    {
+        local $CWF::ReportPreserve::HOME_OF = sub { 'relative/home' };
+        is((CWF::ReportPreserve::private_locations($root))[1], 'location-undetermined',
+           'a relative home');
+    }
+    {
+        local $CWF::ReportPreserve::HOME_OF = sub { "$tmp/missing/u" };
+        @r = CWF::ReportPreserve::private_locations($root);
+        is($r[1], 'location-undetermined', 'home realpath fails');
+        like($r[2], qr/home directory/, '… names the home');
+    }
+    {
+        local $CWF::Common::SCRATCH_BASE = "$tmp/missing/base";
+        @r = CWF::ReportPreserve::private_locations($root);
+        is($r[1], 'location-undetermined', 'scratch realpath fails');
+        like($r[2], qr/scratch parent/, '… names the scratch parent');
+    }
+    is((CWF::ReportPreserve::private_locations(undef))[1], 'location-undetermined', 'no root');
+    chdir $ORIG;
+};
+
+subtest 'private_locations: symlink spellings and a home of /' => sub {
+    my ($root) = fixture();
+    my $tmp = Cwd::realpath(tempdir(CLEANUP => 1));
+    make_path("$tmp/base", "$tmp/realhome");
+    symlink "$tmp/base", "$tmp/baselink" or die $!;
+    symlink "$tmp/realhome", "$tmp/homelink" or die $!;
+    local $CWF::Common::SCRATCH_BASE = "$tmp/baselink";
+    local $CWF::ReportPreserve::HOME_OF = sub { "$tmp/homelink" };
+    my ($l) = CWF::ReportPreserve::private_locations($root);
+    my %lit = map { $_->{literal} => $_->{kind} } @$l;
+    my ($sp) = scratch_parent($root);
+    (my $rsp = $sp) =~ s{/baselink/}{/base/};
+    is($lit{$sp},  'scratch', 'scratch, as derived');
+    is($lit{$rsp}, 'scratch', 'scratch, resolved');
+    is($lit{"$tmp/homelink"}, 'home', 'home, as looked up');
+    is($lit{"$tmp/realhome"}, 'home', 'home, resolved');
+    is($lit{ "$tmp/realhome" =~ s{/}{-}gr }, 'dashed-home', 'dashed from the resolved home');
+
+    local $CWF::ReportPreserve::HOME_OF = sub { '/' };
+    my @w;
+    local $SIG{__WARN__} = sub { push @w, @_ };
+    my ($s) = CWF::ReportPreserve::private_locations($root);
+    is(scalar(grep { $_->{kind} =~ /home/ } @$s), 0, 'a home of / omits L3 and L4');
+    is(scalar @w, 1, '… and warns once');
+    chdir $ORIG;
+};
+
+subtest 'preserve_lens: a supplied location list must be non-empty' => sub {
+    fixture(rev => $REV);
+    my ($run) = preserved_run_dir('plan');
+    for my $bad ([], 'x', {}) {
+        my @r = preserve_lens($run, 'robustness', 'findings', $OCTETS, $bad);
+        is($r[1], 'location-undetermined', 'refused: ' . (ref $bad || 'scalar'));
+    }
+    chdir $ORIG;
+};
+
 done_testing();

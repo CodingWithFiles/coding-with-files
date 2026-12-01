@@ -12,7 +12,7 @@
 ## Executive Summary
 - **Duration**: feature phases a–j across several sessions and two compactions; 1–2 day effort estimate, in band (wall-clock spanned session boundaries, not slippage).
 - **Scope**: delivered as planned — a shared resolver plus migration of the direct-resolver helper set; the version-router trampoline family was consciously deferred to a backlog follow-up rather than forced into this task.
-- **Outcome**: success. Callers may now supply a task identifier as a bare num, a directory slug, the `{num}-{slug}` branch-name form, or the full dir name, under either `--task-num` or `--task-path`, with exact-match-or-error semantics and must-agree when both are given. The sibling-project-E-observed `Invalid task-path format` failure class (129 + 107 memories) is closed for the migrated surface.
+- **Outcome**: success. Callers may now supply a task identifier as a bare num, a directory slug, the `{num}-{slug}` branch-name form, or the full dir name, under either `--task-num` or `--task-path`, with exact-match-or-error semantics and must-agree when both are given. The <sibling project E>-observed `Invalid task-path format` failure class (129 + 107 memories) is closed for the migrated surface.
 
 ## Variance Analysis
 ### Time and Effort
@@ -25,7 +25,7 @@
   - Two anchoring fixes surfaced during implementation (`validate`, `scratch_dir`: `^…$` → `\A…\z` + `/aa`), closing a trailing-newline and a Unicode-digit hole — adjacent hardening, kept in-scope.
   - Promoted `TaskContextInference::_enumerate_all_tasks` → exported `CWF::TaskPath::enumerate_tasks` (DRY): the resolver needed enumeration and a second scanner already existed, so they were unified rather than duplicated.
 - **Removals / deferrals**:
-  - The version-router **trampoline helpers** (`status-aggregator`, `context-inheritance`) route on a bare-num `detect_version`, so flexible forms need canonicalising *before* routing — a coordinated router change that widens the diff. Deferred to a new Medium backlog item; the migrated set covers the sibling-project-E-evidenced failures and the AC5 fixture.
+  - The version-router **trampoline helpers** (`status-aggregator`, `context-inheritance`) route on a bare-num `detect_version`, so flexible forms need canonicalising *before* routing — a coordinated router change that widens the diff. Deferred to a new Medium backlog item; the migrated set covers the <sibling project E>-evidenced failures and the AC5 fixture.
 - **Impact**: net additive change; no behaviour removed. AC4 backward-compat preserved (bare-num call sites unchanged), which is what keeps rollback a clean `git revert`.
 
 ### Quality Metrics

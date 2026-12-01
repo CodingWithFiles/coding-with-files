@@ -36,7 +36,7 @@ Add "discovery" as a new supported task type for analysis, research, and explora
   - **Mitigation**: Use sibling project B as reference for correct file set
 
 ## Dependencies
-- Reference implementation in ~/repo/sibling-project-B
+- Reference implementation in ~/repo/<sibling project B>
 
 ## Constraints
 - Must follow existing template symlink pattern

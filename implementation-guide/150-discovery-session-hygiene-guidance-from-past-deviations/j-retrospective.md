@@ -22,8 +22,8 @@
 
 ### Scope Changes
 - **Additions**: None. The 5-pattern audit (P1–P5) and 4-section doc shape were both fixed by the plan phases and held.
-- **Removals**: sibling project E corpus search dropped from the audit (Risk H1 mitigation invoked — `mcp__sibling-project-E__search_semantic` returned `User not found`). Recorded as R-sibling-project-E follow-up in b-requirements §Recommendations; not deferred work, just out-of-scope tracking.
-- **Impact**: None on deliverable quality — sparse-signal threshold still met from retrospectives + memory files. R-sibling-project-E is a separate-task quantitative re-audit, not a gap in this task's guidance.
+- **Removals**: sibling project E corpus search dropped from the audit (Risk H1 mitigation invoked — `mcp__<sibling project E>__search_semantic` returned `User not found`). Recorded as R-<sibling project E> follow-up in b-requirements §Recommendations; not deferred work, just out-of-scope tracking.
+- **Impact**: None on deliverable quality — sparse-signal threshold still met from retrospectives + memory files. R-<sibling project E> is a separate-task quantitative re-audit, not a gap in this task's guidance.
 
 ### Quality Metrics
 - **Test Coverage**: 100% — every FR1–FR4 sub-AC, every NFR (NFR2.1, NFR4.1–NFR4.3), and every d-plan validation gate has at least one passing TC.
@@ -63,7 +63,7 @@
 - **Pre-extracting target sections to /tmp via a small Perl helper** (used in g-exec) was lower-friction than per-section greps with backtick-laden headings in shell quoting. Reusable pattern for any TC suite that targets specific sections of a doc.
 
 ### Future Work
-- **R-sibling-project-E follow-up**: re-audit when sibling project E access is restored. Separate BACKLOG entry "Research Compaction Failure Frequency via sibling project E Memory Analysis" exists; if picked up, fold quantitative findings back into session-hygiene.md.
+- **R-<sibling project E> follow-up**: re-audit when sibling project E access is restored. Separate BACKLOG entry "Research Compaction Failure Frequency via sibling project E Memory Analysis" exists; if picked up, fold quantitative findings back into session-hygiene.md.
 - **Hash drift on `.claude/agents/cwf-plan-reviewer-misalignment.md`** (permissions 0600 vs expected 0444) is a Task 149 carry-over still present in the validate baseline. A separate BACKLOG entry covers it ("Make `.claude/agents/cwf-plan-reviewer-misalignment.md` enforced-permission survive git checkout"). Not absorbed into this task per the hash-update rule.
 - **Helper-path verification gate**: file as Low-priority chore if the harness-level fix is not pursued.
 

@@ -10,7 +10,7 @@
 
 ## Goal
 Define the extraction-and-synthesis pipeline that turns ~558 retrospectives
-(count logged live at run start) plus session-log/sibling-project-E signal into a corroborated,
+(count logged live at run start) plus session-log/<sibling project E> signal into a corroborated,
 novelty-filtered, per-axis recommendation set — without any single agent (or the
 orchestrator) reading the whole corpus.
 
@@ -45,7 +45,7 @@ Composition over inheritance. Interfaces over singletons. Explicit over implicit
 One agent per project, **except** projects above ~50 retros shard by task-number
 range to keep each agent's read bounded:
 - coding-with-files 191 → shard (~4); sibling project G 101 → shard (~2–3);
-  sibling project E 82 → shard (~2); sibling-project-A.app 76 → shard (~2).
+  sibling project E 82 → shard (~2); sibling project A 76 → shard (~2).
 - All others (≤37) → one agent each.
 Sharding is a read-bound optimisation only; digests re-merge per project at reduce.
 
@@ -129,7 +129,7 @@ LessonEntry {
 ```
 FrictionOverlay {
   session_signals: SignalEntry[]   // from session logs; source = session id
-  sibling-project-E_signals: SignalEntry[]       // from sibling project E; source = memory id/title
+  memory_signals: SignalEntry[]       // from sibling project E; source = memory id/title
   gaps: string[]                   // sources unavailable/empty (NFR5)
 }
 SignalEntry { axis: (...)[]; signal: string; source: string }
@@ -182,7 +182,7 @@ Recommendation {
 - [ ] Design review completed (plan-review map/reduce)
 - [x] Architecture satisfies FR1–FR6 and NFR1–NFR5 (traced above)
 - [x] Integration points verified: survey helper counts reconcile; scratch digest
-      paths are the sole reduce input; sibling-project-E/session-log sources confirmed to exist
+      paths are the sole reduce input; <sibling project E>/session-log sources confirmed to exist
 
 ## Status
 **Status**: Finished

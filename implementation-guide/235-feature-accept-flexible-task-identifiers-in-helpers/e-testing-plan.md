@@ -71,7 +71,7 @@ Temp `implementation-guide/` with: `1-feature-alpha`, `2-bugfix-beta`, nested
 - **TC-17 (security)**: `scratch_dir("123\n")` → `bad_num`; `scratch_dir("1")` ok.
 
 ### Integration — migrated helpers (real repo, read-only)
-- **TC-18 (AC5) sibling-project-E-failing fixture**: `best-practice-resolve
+- **TC-18 (AC5) <sibling project E>-failing fixture**: `best-practice-resolve
   --task-path=234-bugfix-capture-exec-review-verdicts-in-subagentstop-hook` resolves;
   written to fail against pre-change code first.
 - **TC-19 (AC6/FR7)**: given a branch/dir-form identifier, the helper's scratch path /

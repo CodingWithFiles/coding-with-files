@@ -33,7 +33,7 @@ blocks marks where an agent has been paraphrasing the same explanation repeatedl
 - Corpus: "Two separate runs" — the Perl corpus and the markdown corpus clustered
   independently and reported side by side
 - "use the sibling project E DB, it has the vectored memories for the chats. then assess which parts
-  of the `../sibling-project-E` might be useable and/or coopted for this task. we have a summariser
+  of the `../<sibling project E>` might be useable and/or coopted for this task. we have a summariser
   on this machine using all-MiniLM-L6-v2 hosted by llama.cpp"
 
 <!-- The goal is owner-owned. Do not unilaterally narrow or widen it. Surface any
@@ -50,7 +50,7 @@ blocks marks where an agent has been paraphrasing the same explanation repeatedl
 - [ ] The output ranks clusters so a reader can go straight to the strongest
       refactoring candidates, and each ranked cluster cites its member locations as
       `file:line` so a maintainer can open them directly.
-- [ ] A written assessment records which parts of `../sibling-project-E` were reused, which were
+- [ ] A written assessment records which parts of `../<sibling project E>` were reused, which were
       rejected, and why — with reuse preferred over reimplementation wherever the
       existing component fits.
 - [ ] Findings that warrant follow-up work are recorded in `BACKLOG.md` as entries;
@@ -60,12 +60,12 @@ blocks marks where an agent has been paraphrasing the same explanation repeatedl
 **Effort**: 1-2 days
 **Complexity**: Medium
 **Dependencies**: local embedding service (all-MiniLM-L6-v2 via llama.cpp), `numpy`,
-`../sibling-project-E` source tree, its pgvector store
+`../<sibling project E>` source tree, its pgvector store
 
 ## Major Milestones
 1. **Corpus extraction**: two comment-retaining corpora (Perl sub units, markdown
    units) with stable `file:line` provenance per unit.
-2. **`../sibling-project-E` assessment**: decide, with reasons, what is reused vs reimplemented —
+2. **`../<sibling project E>` assessment**: decide, with reasons, what is reused vs reimplemented —
    chunking, embedding fan-out, vector storage, the chat-memory vectors, summariser.
 3. **Vectorisation**: every unit carries a vector, including units longer than the
    embedding model's context window.
@@ -97,7 +97,7 @@ blocks marks where an agent has been paraphrasing the same explanation repeatedl
   so every embedding call needs an explicit unsandboxed invocation.
   - **Mitigation**: batch the whole embedding pass into one long-running unsandboxed
     script rather than per-unit calls.
-- **Touching a live database**: `../sibling-project-E`'s store holds real chat memories; a careless
+- **Touching a live database**: `../<sibling project E>`'s store holds real chat memories; a careless
   write would corrupt it.
   - **Mitigation**: read-only against any existing store; if this task needs to persist
     vectors at all, it uses its own scratch storage, never the production store.
@@ -111,7 +111,7 @@ blocks marks where an agent has been paraphrasing the same explanation repeatedl
 - A running local embedding service exposing all-MiniLM-L6-v2 (six llama.cpp instances
   are up), plus its tokenisation endpoint for exact token counts.
 - `numpy` (present); no new package installation is planned.
-- `~/repo/sibling-project-E` source and its vector store, read-only.
+- `~/repo/<sibling project E>` source and its vector store, read-only.
 - The CwF repo itself as the subject corpus — this task reads it, it does not change it.
 
 ## Constraints
@@ -132,7 +132,7 @@ blocks marks where an agent has been paraphrasing the same explanation repeatedl
   chunk vectors, first chunk, longest chunk, or is the unit represented by multiple
   vectors that cluster independently?
 - What defines a markdown "unit" — a whole file, a section, or a fixed token window?
-- Which parts of `../sibling-project-E` are co-opted (its chunker, its embedding fan-out client, its
+- Which parts of `../<sibling project E>` are co-opted (its chunker, its embedding fan-out client, its
   pgvector repository, the chat-memory vectors themselves, the summariser) and which
   are reimplemented, and on what grounds?
 - What role, if any, do the sibling project E chat-memory vectors play — are they a comparison corpus,
@@ -169,7 +169,7 @@ All six success criteria met. Both corpora extracted with comments retained and
 `file:line` provenance (Perl 176 files / 54,064 lines / 2,125 units; markdown 100 files
 / 27,544 lines / 3,539 units), clustered independently and reported side by side (153
 and 114 clusters, 56.7% and 73.8% noise, noise held as an explicit `-1` class). The
-report ranks clusters and cites member locations. The `../sibling-project-E` reuse assessment is
+report ranks clusters and cites member locations. The `../<sibling project E>` reuse assessment is
 recorded in `evidence/report.md` — fan-out and summariser reused, pgvector repository
 rejected, no database client present at all. Two BACKLOG entries added; three existing
 entries corroborated.

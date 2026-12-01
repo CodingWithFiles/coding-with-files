@@ -33,7 +33,7 @@ roots, 2026-07-07): **601**. No survey-level gaps (all roots readable).
 | coding-with-files | 214 | 191 | 23 |
 | sibling project G | 101 | 65 | 36 |
 | sibling project E | 105 | 105 | 0 |
-| sibling-project-A.app | 76 | 71 | 5 |
+| sibling project A | 76 | 71 | 5 |
 | dircachefilehash | 37 | 37 | 0 |
 | sibling project B | 25 | 26 | −1 |
 | omnilsp | 24 | 25 | −1 |
@@ -44,13 +44,13 @@ roots, 2026-07-07): **601**. No survey-level gaps (all roots readable).
 | **Total** | **601** | **541** | **~60** |
 
 - **541 / 601 (~90%) of tracked retros read.** The reconciliation step caught two
-  first-pass mis-slices (gate/sibling-project-E shard splits) and one range gap (cwf 196+); all three
+  first-pass mis-slices (gate/<sibling project E> shard splits) and one range gap (cwf 196+); all three
   were closed by gap-fill extractors (sibling project E now reconciles exactly).
 - **Residual ~60 = subtask retros** (decimal-numbered, e.g. `28.1`, `3.2`) nested inside
   already-covered parent-task ranges — same projects, same eras. Logged, not smoothed;
   they would reinforce the findings below, not overturn them (every general finding
   already has 3–8 project corroboration).
-- Negative residuals (sibling-project-B/omnilsp/sibling-project-D/sibling-project-C, −1 each) are untracked
+- Negative residuals (sibling project B/omnilsp/<sibling project D>/<sibling project C>, −1 each) are untracked
   on-disk in-flight retros not in the tracked survey count. Expected; logged.
 
 **Friction-signal overlay**: session-log miner over the `cwf-permissions-block` (6.4 MB,

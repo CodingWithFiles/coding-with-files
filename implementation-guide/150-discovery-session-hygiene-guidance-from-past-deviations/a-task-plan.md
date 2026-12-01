@@ -58,7 +58,7 @@ In scope: `/clear`, `/compact`, context-window-pressure recovery, multi-task ses
   - **Mitigation**: Audit step in b-requirements-plan.md will explicitly classify each candidate finding as (a) session-hygiene, (b) workflow-process, (c) both, with the classification rule recorded. Only (a) and (c) enter the guidance.
 
 ## Dependencies
-- sibling project E MCP server reachable for `mcp__sibling-project-E__search_text` / `search_semantic` queries against the conversation corpus (degrades gracefully if unavailable; see Risk H1 mitigation)
+- sibling project E MCP server reachable for `mcp__<sibling project E>__search_text` / `search_semantic` queries against the conversation corpus (degrades gracefully if unavailable; see Risk H1 mitigation)
 - Existing `j-retrospective.md` files in `implementation-guide/*/` for retrospective mining
 - `~/.claude/projects/-~-repo-coding-with-files/memory/` for memory-file mining
 

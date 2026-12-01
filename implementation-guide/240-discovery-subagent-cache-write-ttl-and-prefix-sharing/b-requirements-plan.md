@@ -152,7 +152,7 @@ invisible to `alignment-resolve`.
 
 ### Reliability (NFR5)
 - Task 236's **published** figures are inherited with 236's own caveats (recent-biased
-  sample, ≥10.4% sibling project E subagent under-ingest per F6). What is banned is *new* sibling-project-E-derived
+  sample, ≥10.4% sibling project E subagent under-ingest per F6). What is banned is *new* <sibling project E>-derived
   sizing, not the inherited baseline — otherwise FR5 and this clause would contradict.
 
 ## Constraints

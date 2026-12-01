@@ -58,7 +58,7 @@ question. The cases below target those two failure modes specifically.
     covered TC-2 only; this task adds TC-1 to close that gap.
 
 - **TC-3**: Corpus path is pinned to this project
-  - **Given**: `/tmp/claude-{uid}/` containing fourteen sibling project directories
+  - **Given**: `/tmp/claude-<uid>/` containing fourteen sibling project directories
   - **When**: `capture-subagent-usage` resolves its input paths
   - **Then**: only paths under `-~-repo-coding-with-files` are accepted; a path
     resolving outside it is rejected after `rel2abs`, not merely unmatched by the glob.
@@ -159,7 +159,7 @@ question. The cases below target those two failure modes specifically.
 - The task scratch leaf `<scratch>/task-240`
   at mode `0700` for transient captures.
 - A non-empty subagent corpus under
-  `/tmp/claude-{uid}/-~-repo-coding-with-files/<session>/tasks/`. **This is
+  `/tmp/claude-<uid>/-~-repo-coding-with-files/<session>/tasks/`. **This is
   perishable** — if reaped, this phase's own plan-review MAP regenerates it, and capture
   must run immediately after rather than at analysis time.
 - `~/.cwf-analysis/236/` if it survives, for the reuse audit and optional cross-check.

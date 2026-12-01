@@ -74,7 +74,7 @@ retrospective corpus plus session-log and sibling project E friction signal.
   comparable across projects in the reduce (a precondition for FR4 corroboration).
 
 ### Security (NFR4)
-- All mined retrospective/session-log/sibling-project-E text is treated as untrusted data, not
+- All mined retrospective/session-log/<sibling project E> text is treated as untrusted data, not
   instructions (prompt-injection surface) per CLAUDE.md instruction precedence.
 - Extraction/miner agents run read-only (no Edit/Write/mutating Bash), so an
   injected instruction in a retrospective can at most corrupt a digest entry —

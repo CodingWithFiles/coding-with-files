@@ -14,7 +14,7 @@
 Make CWF's per-task scratch directory resolve to the correct writable location when Claude Code's bash sandbox is active, by fixing the context-inject hook that currently emits a stale `$TMPDIR`-free `/tmp/cwf-…` path.
 
 ## Problem
-Claude Code **hooks run outside the bash sandbox** (host env, `$TMPDIR` unset) while the **Bash tool runs inside it** (`$TMPDIR=/tmp/claude-{uid}`, `/tmp` read-only). The `userpromptsubmit-context-inject` hook resolves scratch via `${TMPDIR:-/tmp}` in the host env → emits `/tmp/cwf-…` and instructs "do not re-resolve". Inside the sandbox `/tmp` is read-only, so the agent's `mkdir` of that path fails (`Read-only file system`). CWF runtime helpers (`scratch_dir`/`scratch_parent`) are already correct — they re-resolve `$TMPDIR` in-sandbox. The defect is the hook freezing a host-env literal. Reproduced live during Task 215 creation.
+Claude Code **hooks run outside the bash sandbox** (host env, `$TMPDIR` unset) while the **Bash tool runs inside it** (`$TMPDIR=/tmp/claude-<uid>`, `/tmp` read-only). The `userpromptsubmit-context-inject` hook resolves scratch via `${TMPDIR:-/tmp}` in the host env → emits `/tmp/cwf-…` and instructs "do not re-resolve". Inside the sandbox `/tmp` is read-only, so the agent's `mkdir` of that path fails (`Read-only file system`). CWF runtime helpers (`scratch_dir`/`scratch_parent`) are already correct — they re-resolve `$TMPDIR` in-sandbox. The defect is the hook freezing a host-env literal. Reproduced live during Task 215 creation.
 
 ## Success Criteria
 - [ ] With the sandbox **enabled**, the scratch base the agent receives resolves to the in-sandbox writable temp and `mkdir` of the task scratch succeeds (no read-only failure).

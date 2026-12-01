@@ -61,7 +61,7 @@ None.
 - [x] All requirements from b-requirements-plan.md addressed (FR1–FR4, NFR2.1, NFR4.1–NFR4.3)
 - [x] All design guidance in c-design-plan.md followed (D1 placement, D2 consumer, D3 4-section shape, D4 cross-ref policy)
 - [x] No planned work deferred without user approval
-- [x] R-sibling-project-E follow-up recorded in b-requirements §Recommendations (not deferred work — out-of-scope tracking)
+- [x] R-<sibling project E> follow-up recorded in b-requirements §Recommendations (not deferred work — out-of-scope tracking)
 
 ## Status
 **Status**: Finished

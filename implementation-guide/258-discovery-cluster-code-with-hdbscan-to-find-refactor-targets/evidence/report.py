@@ -600,7 +600,7 @@ def main():
                  "outcomes D9 left to run time:")
     parts.append("")
     parts.append("- **The embedding services were reachable** and mutually consistent "
-                 "(see the agreement probe above). No sibling project E code was importable — sibling project E is "
+                 "(see the agreement probe above). No sibling project E code was importable — it is "
                  "Go — so what was reused is the running services and the chunking "
                  "*design* (the 48/150/48 window triple), not source.")
     parts.append("- **No database was touched.** The pipeline contains no database "

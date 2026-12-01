@@ -17,7 +17,7 @@ context-inject hook emits the in-sandbox writable scratch base.
 ### Step 1: Setup
 - **Planned**: On branch `bugfix/215-…`, sandbox enabled, re-read c Approach A.
 - **Actual**: Confirmed branch + task context (`task-context-inference` → task 215,
-  workflow_step e-testing-plan). Sandbox active (`TMPDIR=/tmp/claude-{uid}`).
+  workflow_step e-testing-plan). Sandbox active (`TMPDIR=/tmp/claude-<uid>`).
 - **Deviations**: None.
 
 ### Step 2: Core Implementation (`.cwf/lib/CWF/Common.pm`)
@@ -36,7 +36,7 @@ context-inject hook emits the in-sandbox writable scratch base.
 - **Actual**: Rewrote §"Sandbox alignment" to describe the unsandboxed-hook probe
   branch (self-validating, best-effort, falls back to `/tmp`). Corrected every
   `/tmp/claude` reference to `/tmp/claude-<uid>` (worked example, threat model,
-  "Why"); allowlist examples use the concrete `/tmp/claude-{uid}` with a `(uid 1000)`
+  "Why"); allowlist examples use the concrete `/tmp/claude-<uid>` with a `(uid 1000)`
   note. `grep` confirmed no bare `/tmp/claude` (non-uid) references remain.
 - **Deviations**: None.
 
@@ -61,7 +61,7 @@ context-inject hook emits the in-sandbox writable scratch base.
 ### Step 6: Validation
 - **Planned**: Full suite green; live check `$TMPDIR` unset → `/tmp/claude-<uid>/cwf-…`.
 - **Actual**: Full `prove -lr t/` → **937 tests PASS**. Live check (scratch
-  `probe-check.pl`, `delete $ENV{TMPDIR}`): `parent = /tmp/claude-{uid}/cwf-home-…`,
+  `probe-check.pl`, `delete $ENV{TMPDIR}`): `parent = /tmp/claude-<uid>/cwf-home-…`,
   `err = undef` — the unsandboxed-hook env now emits the in-sandbox writable base.
 - **Deviations**: None.
 

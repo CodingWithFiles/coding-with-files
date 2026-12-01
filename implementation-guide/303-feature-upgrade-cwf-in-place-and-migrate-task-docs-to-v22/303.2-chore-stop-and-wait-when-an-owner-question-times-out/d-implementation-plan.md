@@ -122,7 +122,7 @@ Ask sites found and **not** given the short form (the rule file covers them):
       it appends the event name and its stdin (the hook payload) to a log. It runs
       unsandboxed, so it must not run from a path the sandbox can write.
 - [ ] The owner reads it, records its sha256, copies it to a directory outside the
-      sandbox's write set (not the repo, not `/tmp/claude-{uid}`), with the log beside
+      sandbox's write set (not the repo, not `/tmp/claude-<uid>`), with the log beside
       it, and registers that copy in `.claude/settings.local.json` (untracked; the
       agent cannot write it) for `PostToolUse` and `PostToolUseFailure`, matcher
       `AskUserQuestion`. Then a fresh session (hooks load at session start).

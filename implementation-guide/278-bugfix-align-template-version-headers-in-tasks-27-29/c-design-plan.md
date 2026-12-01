@@ -271,7 +271,7 @@ permission. This is their single home; `## Constraints` points here.
   tree after the first `Edit`**, which is why the set was completed before this phase
   closed rather than during implementation.
 - **Their loss is recoverable, and saying so is the point.** They live under
-  `/tmp/claude-{uid}/…`, which no phase gate protects and which does not survive a reboot
+  `/tmp/claude-<uid>/…`, which no phase gate protects and which does not survive a reboot
   or a tmp sweep. If they are lost: `git checkout 3baff304 -- <the three directories>`
   restores the exact pre-edit content of the only inputs those helpers read, so the
   recapture is deterministic — `cwf-manage validate` was separately established to emit

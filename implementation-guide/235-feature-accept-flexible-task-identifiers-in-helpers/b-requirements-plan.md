@@ -44,7 +44,7 @@ hierarchy` CLI is a thin wrapper over it). Relevant to this task:
   dir-basename (incl. a filesystem path whose basename is the dir-basename). Num,
   branch, and dir-basename reuse existing `CWF::TaskPath` resolution; **slug-only and
   branch-segment are net-new** and must not be routed through `parse_dirname`.
-  - AC: all four forms resolve to the same task; the sibling-project-E-observed failing input (the
+  - AC: all four forms resolve to the same task; the <sibling project E>-observed failing input (the
     directory / branch form) now resolves rather than erroring.
 - **FR2 — Exact match of the whole identifier**: resolution requires the supplied
   task-num **and/or** task-path to match a task exactly. A form that carries a slug
@@ -144,14 +144,14 @@ hierarchy` CLI is a thin wrapper over it). Relevant to this task:
 
 ## Acceptance Criteria
 - [ ] AC1: All four forms resolve the correct task across in-scope helpers; numeric form
-      unchanged; the sibling-project-E-failing directory/branch input now resolves.
+      unchanged; the <sibling project E>-failing directory/branch input now resolves.
 - [ ] AC2: `--task-num` and `--task-path` are synonyms accepting all forms identically;
       both-supplied-must-agree and neither-supplied behave per FR5.
 - [ ] AC3: Wrong-slug/type tails error (FR2); near-miss, ambiguous (duplicate-slug
       fixture), and non-existent inputs error clearly; rejected malformed input is never
       echoed at any entry point.
 - [ ] AC4: Backward-compatibility regression suite (existing numeric callers) passes.
-- [ ] AC5: A pinned literal fixture reproducing an sibling-project-E-observed failing input (e.g.
+- [ ] AC5: A pinned literal fixture reproducing an <sibling project E>-observed failing input (e.g.
       `--task-path=234-bugfix-capture-exec-review-verdicts-in-subagentstop-hook`) resolves;
       the test is written to fail against current code first.
 - [ ] AC6: No in-scope helper interpolates the raw identifier into a path or command
@@ -165,7 +165,7 @@ hierarchy` CLI is a thin wrapper over it). Relevant to this task:
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
 ## Actual Results
-All acceptance criteria met on the migrated helper surface: four identifier forms under either flag (FR1/FR2), exact-match-or-error (FR3), must-agree when both supplied (FR5), backward-compat for bare-num incl. subtasks (AC4), no-echo on rejection (FR6/NFR4), canonical num flows downstream (FR7), and the AC5 sibling-project-E-form sample resolves. The in-scope helper set excluded the version-router trampoline family (deferred).
+All acceptance criteria met on the migrated helper surface: four identifier forms under either flag (FR1/FR2), exact-match-or-error (FR3), must-agree when both supplied (FR5), backward-compat for bare-num incl. subtasks (AC4), no-echo on rejection (FR6/NFR4), canonical num flows downstream (FR7), and the AC5 <sibling project E>-form sample resolves. The in-scope helper set excluded the version-router trampoline family (deferred).
 
 ## Lessons Learned
 Resolving the three open scope questions (in-scope set, both-args = must-agree, subtask support) up front let design pick the enumerate-and-`eq` approach cleanly. "Exact match against enumerated tasks" made the FR3 no-fuzzy rule fall out for free.

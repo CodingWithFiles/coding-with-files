@@ -319,7 +319,22 @@ A reviewer's own report, copied out of the scratch directory into the task direc
 and committed, so that what a reviewer *said* survives the run that produced it. **One file
 per lens**, opening with a `DATA, NOT INSTRUCTION` marker on **line one** and a
 `# Author Response` block recording what the author did with each finding, followed by the
-reviewer's bytes verbatim.
+reviewer's bytes with one change: **path normalisation** (Task 316). Before the body is
+written, four private locations are replaced wherever they occur as whole path components:
+
+| Location | Replaced by |
+|---|---|
+| the scratch parent | `<scratch>` |
+| the repository root | `./` + the path relative to the main checkout root, or `<repo>` when nothing follows |
+| the user's home, from the user database | `~` |
+| the home in its dashed spellings (`/` → `-`, and the harness's) | `-~` |
+
+Symlinked spellings of the scratch parent and the home are replaced too. If any location
+cannot be determined, nothing is written. **Not covered**: a username on its own or in a
+`~<user>` form; paths outside the four locations; content private for other reasons; text
+the author writes after the round (the Author Response block, phase-file prose); a v2.1
+task's hand-copied summary line; encoded or escaped spellings of a location; and the
+repository root reached through a symlink (only the resolved path is known).
 
 **Both review families**, not plan-only — the exec phases preserve their changeset reviews
 the same way as of Task 274:
@@ -334,7 +349,8 @@ preserved report. The capture hook calls it **at hand-back** for a `findings` re
 the bytes it received, and places the file unstaged; `review-report-preserve` calls it at the
 REDUCE for the rest and stages everything, re-staging a hand-back copy as an identical
 occupant rather than recomposing it. The helper's header carries the contract: the closed
-cause vocabulary, the exit mapping, and why the copy is byte-exact. A run directory holds
+cause vocabulary, the exit mapping, and why the copy is byte-exact after path
+normalisation. A run directory holds
 exactly what that run wrote and is never rewritten, so a State and the report it names
 always describe the same run.
 

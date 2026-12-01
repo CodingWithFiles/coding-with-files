@@ -29,7 +29,7 @@ rewritten by `scrub.sh` (1979 commits + 39 tags in ~3 s). All checks via `verify
 | TC-6 | Annotated-tag-message scan clean | **PASS** — 30 `tag` bodies via `git cat-file tag`, 0 matches |
 | TC-7 | Tag state preserved | **PASS** — 39 == 39 tag names identical pre/post; 30 annotated + 9 lightweight (re-pointed, none dropped, no manual re-creation) |
 | TC-8 | Exit-code polarity across batches | **PASS** — leak planted, scanned oldest-first (`rev-list --all --reverse`) in 20-commit `xargs` batches over 1979 commits; the match in the final batch is still reported (output-capture is batch-position independent) |
-| TC-9 | Ambiguous false positives survive | **PASS** — `mcp__sibling-project-E__`, `quality gate`, `sibling project E corpus` all present and unchanged |
+| TC-9 | Ambiguous false positives survive | **PASS** — `mcp__<sibling project E>__`, `quality gate`, `sibling project E corpus` all present and unchanged |
 | TC-10 | Integrity + suite | **validate OK** (see note); **suite**: `Files=78, Tests=1077`, one clone-only failure (see note) |
 | TC-11 | Readability | **PASS** — roster keeps "6 projects (…)"; survey table keeps this repo (`coding-with-files`) + retained `sibling project E`; private projects → `<other-project>` |
 | TC-12 | Scratch purge | **PASS** — the disposable clone is purged at end of g; the rules/scripts/inventories are retained (the owner needs them for the live runbook) and purged as the final runbook step after the push |
@@ -82,7 +82,7 @@ Two reviewers (security + best-practice) ran in parallel on the changeset (workf
 0 production lines) in **two rounds**. Verdicts via `security-review-classify`.
 
 **Round 1 (initial g)**: both no findings — every private token rule-covered or
-intentionally retained (`github@mattkeenan.net`, `sibling project E`/`mcp__sibling-project-E__`, `coding-with-files`);
+intentionally retained (`github@mattkeenan.net`, `sibling project E`/`mcp__<sibling project E>__`, `coding-with-files`);
 G1 self-leak class remediated (plants described, not embedded).
 
 **Round 2 (this amendment — the "Ref-scope" note)**: both no findings. One process finding

@@ -20,7 +20,8 @@ use lib "$FindBin::Bin/lib";
 use CWF::IO ();
 use CWFTest::Fixtures ();
 
-use CWF::ActiveHours qw(GAP_CAP encode_project_dir list_transcripts read_entries
+use CWF::Common qw(encode_project_dir);
+use CWF::ActiveHours qw(GAP_CAP list_transcripts read_entries
                         cwd_confined active_intervals merge_intervals clip_intervals
                         total_length parse_boundaries attribute_phases measure);
 use CWF::TaskLayout ();
