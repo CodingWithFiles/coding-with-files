@@ -1,0 +1,181 @@
+#!/usr/bin/env perl
+#
+# cwf-privacy-check - the commit-time privacy check (Task 317, c- C4).
+#
+# Usage:
+#   cwf-privacy-check --staged           the index, before a commit
+#   cwf-privacy-check --message=FILE     a commit message
+#   cwf-privacy-check --fix-tree         the clean-up (FR4): fix every clear
+#                                        finding in the tracked tree in place,
+#                                        and list what is left for the owner
+#
+# Run by cwf-checkpoint-commit and by CwF's pre-commit and commit-msg hook parts.
+# It never changes the index or the message. First it verifies what runs (D-O7):
+# itself, the scanner, its rule files and every module it loaded from .cwf/lib,
+# against the recorded hashes of the install it belongs to. Then:
+#   - scanner not configured: nothing to check (an install with no scanner and
+#     no privacy.required commits as before);
+#   - scanner broken: refuses;
+#   - otherwise, --staged refuses, whatever the acceptance record says:
+#       a staged acceptance-record line the owner's acceptance ledger does not
+#       hold (a session can stage the record, not write the ledger); when the
+#       ledger is not trusted (sandbox off, denies missing), every added line,
+#       outright: a session could have written the ledger, and could answer a
+#       terminal prompt through a terminal of its own (owner decision). The
+#       route is to make the ledger trusted (enable the sandbox, run
+#       cwf-claude-settings-merge), then `! cwf-privacy-accept`;
+#       a staged acceptance record that does not parse;
+#       a staged privacy block in the project config that does not parse, or
+#       that lowers privacy.scanner or drops privacy.required;
+#     and any finding, except one inside an intact preserved report, which is
+#     reported and left for the history rewrite (FR1d).
+# No output holds a term: findings are re-rendered from the scanner's fields.
+#
+# Exit: 0 clean, 1 refused (findings or a core refusal), 2 broken or a usage
+# error.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Cwd ();
+use Getopt::Long ();
+use CWF::Common qw(capture_git pinned_git);
+use CWF::IO qw(display init_script);
+use CWF::Versioning ();
+use CWF::Privacy ();
+init_script();
+
+my $PROG = 'cwf-privacy-check';
+my $SELF = '.cwf/scripts/command-helpers/cwf-privacy-check';
+my $ALLOW = '.privgrep-allow';
+my $USAGE = "usage: $PROG --staged | --message=FILE | --fix-tree\n";
+my %RANK = (none => 0, cwf => 1, external => 1);
+
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+my ($staged, $message, $fix_tree);
+Getopt::Long::GetOptions('staged' => \$staged, 'message=s' => \$message, 'fix-tree' => \$fix_tree)
+    && !@ARGV && (grep { $_ } $staged, defined $message, $fix_tree) == 1
+    or do { print {*STDERR} $USAGE; exit 2 };
+
+exit main();
+
+sub broken { print {*STDERR} "$PROG: $_[0]\n"; return 2 }
+
+sub main {
+    my $install = Cwd::realpath("$FindBin::Bin/../../..");
+    # The modules CWF::Privacy requires lazily are loaded here, so they are
+    # verified too; anything later that would load from .cwf/lib is refused.
+    my ($ok, $vwhy) = CWF::Privacy::verify_running($install, scripts => [$SELF],
+        modules => [qw(CWF::TaskPath CWF::TaskState CWF::GitHooks)]);
+    return broken("the privacy code does not match its recorded hashes ($vwhy); restore it "
+                . 'with cwf-manage update, or find out why it differs') unless $ok;
+    my ($root, $rc) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    chomp $root;
+    return broken('not inside a git work tree') if $rc || !length $root;
+    my $foreign = CWF::Privacy::foreign_scanner($root, $install);
+    return broken($foreign) if defined $foreign;
+    my $state = CWF::Privacy::scanner_state($root);
+    return broken("the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
+    unless ($state->{state} eq 'configured') {
+        print "privacy: the scanner is not configured; nothing was scanned\n";
+        return 0;
+    }
+    return fix_tree($root) if $fix_tree;
+    my @refusals;
+    if ($staged) {
+        my ($core, $cwhy) = core_refusals($root);
+        return broken($cwhy) unless $core;
+        push @refusals, @$core;
+    }
+    my $r = CWF::Privacy::scan($root, $state, $staged ? 'staged' : 'message', file => $message);
+    return broken($r->{broken}) unless $r->{ran};
+    for my $f (@{ $r->{findings} }) {
+        if ($staged && defined $f->{path}) {
+            my ($intact) = CWF::Privacy::intact_preserved_report($root, $f->{path}, 'index');
+            if ($intact) {
+                print 'privacy: left for the history rewrite (an intact preserved report): '
+                    . CWF::Privacy::finding_line($f) . "\n";
+                next;
+            }
+        }
+        push @refusals, CWF::Privacy::finding_line($f);
+    }
+    unless (@refusals) {
+        print 'privacy: ' . ($staged ? 'the staged changes are' : 'the commit message is') . " clean\n";
+        return 0;
+    }
+    print {*STDERR} "$PROG: refused:\n", map { "  $_\n" } @refusals;
+    print {*STDERR} "$PROG: fix each one; a generic finding the owner may accept with "
+                  . "cwf-privacy-accept, in their own terminal\n";
+    return 1;
+}
+
+# The refusals no acceptance can silence: (\@lines) or (undef, $why).
+sub core_refusals {
+    my ($root) = @_;
+    my @out;
+    # Acceptance lines added in the index that the owner's ledger does not hold.
+    my ($now, $nwhy) = CWF::Privacy::committed_blob($root, 'index', $ALLOW);
+    return (undef, $nwhy) if defined $nwhy;
+    my ($add, $awhy) = CWF::Privacy::acceptance_additions($root, $now);
+    return (undef, $awhy) unless $add;
+    return ([ "$ALLOW: the staged copy cannot be read: $add->{malformed}" ]) if $add->{malformed};
+    print 'privacy: an accepted entry is added: ' . CWF::Privacy::acceptance_shown($_) . "\n"
+        for @{ $add->{vouched} };
+    push @out, map { "$ALLOW: the added entry " . CWF::Privacy::acceptance_shown($_)
+                     . unvouched_why($add) } @{ $add->{unvouched} };
+    # A staged privacy block that is weaker than the committed one.
+    # Both copies are checked as the settings reader checks them, so a staged
+    # block the scanner would refuse after the commit is refused before it.
+    my $rel = CWF::Versioning::config_shown();
+    my ($cn, $cnwhy) = CWF::Privacy::committed_blob($root, 'index', $rel);
+    return (undef, $cnwhy) if defined $cnwhy;
+    my ($cw, $cwwhy) = CWF::Privacy::committed_blob($root, 'HEAD', $rel);
+    return (undef, $cwwhy) if defined $cwwhy;
+    my ($old) = CWF::Privacy::project_privacy($cw, "$rel at HEAD");
+    my ($new, $why) = CWF::Privacy::project_privacy($cn, "the staged $rel");
+    if (!defined $new) {
+        push @out, "$why; its privacy block cannot be checked";
+    } elsif (defined $old) {
+        push @out, "$rel: the staged change lowers privacy.scanner; only the owner may, in "
+                 . 'their own commit with the hooks running'
+            if $RANK{ $new->{scanner} // 'none' } < $RANK{ $old->{scanner} // 'none' };
+        push @out, "$rel: the staged change removes privacy.required"
+            if $old->{required} && !$new->{required};
+    }
+    return (\@out);
+}
+
+# Why an added acceptance line is not vouched for, and the route.
+sub unvouched_why {
+    # With the sandbox off or the file-tool denies missing, a session could
+    # have written the ledger itself, so no addition is vouched for.
+    return ' cannot be vouched for: the acceptance ledger is not trusted here (the sandbox is '
+         . 'off, or the file-tool denies are missing); enable the sandbox and run '
+         . 'cwf-claude-settings-merge, then the owner adds it with `! cwf-privacy-accept`'
+        if $_[0]{untrusted};
+    return ' is not in the owner\'s acceptance ledger; the owner adds it with cwf-privacy-accept';
+}
+
+# The clean-up (FR4): the privacy step run over the tracked tree, so it fixes
+# what a review round's step fixes, and never a preserved report's sealed body
+# (D-O8); the rest is listed for the owner.
+sub fix_tree {
+    my ($root) = @_;
+    # The working-tree copies of the tracked files, which is what a fix writes.
+    my ($list, $lc) = pinned_git($root, 'ls-files', '-z');
+    return broken('git ls-files failed') if $lc;
+    my $r = eval { CWF::Privacy::privacy_step($root, paths => [grep { length } split /\0/, $list]) };
+    return broken('the privacy step failed (' . display($@ =~ s/\s+\z//r) . ')') unless $r;
+    print "privacy: fixed $_\n" for @{ $r->{fixed} };
+    unless (@{ $r->{lines} }) {
+        print "privacy: the tracked tree is clean\n";
+        return 0;
+    }
+    print "privacy: left for the owner (fix by hand, accept as one set with cwf-privacy-accept "
+        . "--baseline, or, in a committed preserved report, leave for the history rewrite):\n",
+        map { "  $_\n" } @{ $r->{lines} };
+    return 1;
+}

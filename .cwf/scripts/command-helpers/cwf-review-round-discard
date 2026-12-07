@@ -1,0 +1,76 @@
+#!/usr/bin/env perl
+#
+# cwf-review-round-discard - discard one review round whose preserved reports
+# hold private text (Task 317, c- D-O8). An owner route: run it yourself, in your
+# own terminal (or with Claude Code's `!`); no agent has a grant for it.
+#
+# Usage:
+#   cwf-review-round-discard --task-num=<n> --family=<plan|changeset>
+#                            --phase=<phase> --run-key=<key>
+#
+# A preserved report is sealed: CwF never rewrites, waives or exempts one. When
+# the privacy step stops a round because a report holds a private term, the way
+# out is to discard that round and redo it. This shows the private findings the
+# scanner sees in the round's reports (never the text itself), asks you to type
+# a confirmation at the terminal, then records the round as discarded (it still
+# counts towards the round limit), deletes its keepalive ref, removes its run
+# directory and stages the change. Interrupted, run it again: it finishes the
+# removal. A round an owner decision names is kept. For a round already
+# committed, the text stays in history until the history rewrite.
+#
+# Exit: 0 discarded, 1 refused or declined, 2 a usage error.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Getopt::Long ();
+use CWF::Common qw(capture_git);
+use CWF::IO qw(init_script display confirm_typed);
+use CWF::TaskPath qw(resolve_num);
+use CWF::Privacy ();
+init_script();
+
+my $PROG  = 'cwf-review-round-discard';
+my $USAGE = "usage: $PROG --task-num=<n> --family=<plan|changeset> --phase=<phase> --run-key=<key>\n";
+
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+my %o;
+Getopt::Long::GetOptions(\%o, 'task-num=s', 'family=s', 'phase=s', 'run-key=s') && !@ARGV
+    && 4 == grep { defined $o{$_} } qw(task-num family phase run-key)
+    or do { print {*STDERR} $USAGE; exit 2 };
+
+exit main();
+
+sub refuse { print {*STDERR} "$PROG: $_[0]\n"; return 1 }
+
+sub main {
+    my ($root, $rc) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    chomp $root;
+    return refuse('not inside a git work tree') if $rc || !length $root;
+    my $task = resolve_num($o{'task-num'});
+    return refuse('no task ' . display($o{'task-num'})) unless $task && $task->{full_path};
+    my %a = (task_dir => $task->{full_path}, task_num => $o{'task-num'}, family => $o{family},
+             phase => $o{phase}, key => $o{'run-key'});
+    my ($plan, $why) = CWF::Privacy::discard_plan($root, %a);
+    return refuse($why) unless $plan;
+    # A gone round may still have its ref or its staging to finish (an earlier
+    # run stopped after the removal); finishing needs no new confirmation.
+    unless ($plan->{gone}) {
+        my $shown = $plan->{resume}
+            ? "Round $a{key} is recorded as discarded; its removal did not finish.\n"
+            : "Round $a{key} ($plan->{dir}) holds private text:\n"
+              . join('', map { "  $_\n" } @{ $plan->{reports} });
+        return refuse('the owner confirms this by typing at a terminal, and stdin is not one: run '
+                    . "$PROG yourself, in your own terminal") unless -t STDIN;
+        my ($no, $phrase) = confirm_typed("${shown}Type 'discard $a{key}' to discard the round: ",
+                                          "discard $a{key}");
+        return refuse("$phrase; nothing was changed") if defined $no;
+    }
+    my ($ok, $awhy) = CWF::Privacy::discard_apply($root, $plan, %a);
+    return refuse("the discard did not finish ($awhy); run this again to finish it") unless $ok;
+    print "$PROG: round $a{key} discarded and staged; it still counts towards the round limit. "
+        . "Redo the round.\n";
+    return 0;
+}

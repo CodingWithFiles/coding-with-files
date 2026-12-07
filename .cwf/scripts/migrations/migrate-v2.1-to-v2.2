@@ -13,7 +13,7 @@
 # rule is CWF::TaskPath's, the headers and statuses are read by
 # CWF::WorkflowFiles and CWF::TaskState, and the converters are CWF::TaskState's
 # (migrate_review_blocks, migrate_owner_record, migrate_round_record,
-# compose_migrated_record, compose_blank_record, template_version_lines), pure
+# compose_run_record, compose_blank_record, template_version_lines), pure
 # functions with the target version explicit, so every v2.2 form is composed and
 # checked before any header says 2.2.
 #
@@ -40,7 +40,7 @@ use Getopt::Long qw(GetOptions);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root pinned_git);
-use CWF::IO qw(decode_text display encode_text init_script pod_usage read_tty_line);
+use CWF::IO qw(confirm_typed decode_text display encode_text init_script pod_usage);
 use CWF::TaskPath qw(enumerate_tasks find_base_dir);
 use CWF::TaskState ();
 use CWF::TaskLayout ();
@@ -319,13 +319,9 @@ sub owner_confirms {
     my $record = "$real_top/" . record_rel($tree);
     my ($read, $why) = CWF::IO::read_bytes($record);
     return "its migration record cannot be read ($why)" unless defined $read;
-    my ($answer, $tty_why) = read_tty_line("$tree: $n closure refusal(s) waived by the reasons in"
-                                           . " its migration record.\nType '$want' to write it: ");
-    my %no = ('no-terminal'  => 'there is no controlling terminal',
-              'write-failed' => 'the prompt could not be written to the terminal',
-              eof            => 'no answer (end of input)');
-    return "$no{$tty_why}: $remedy" if defined $tty_why;
-    return 'the confirmation did not match' unless $answer eq $want;
+    my ($no, $phrase) = confirm_typed("$tree: $n closure refusal(s) waived by the reasons in"
+                                      . " its migration record.\nType '$want' to write it: ", $want);
+    return $no eq 'mismatch' ? $phrase : "$phrase: $remedy" if defined $no;
     # The plan and the clean-tree check are from before the wait: a commit or an
     # edit made while the owner read the prompt is refused, not overwritten.
     my ($now) = $git->('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
@@ -557,9 +553,9 @@ sub plan_records {
             unless $rstat eq 'unchanged';
     }
     if (%keys) {
-        my ($bytes) = CWF::TaskState::compose_migrated_record(task => $num, letter => $letter,
+        my ($bytes) = CWF::TaskState::compose_run_record(task => $num, letter => $letter,
                                                                keys => [sort keys %keys]);
-        my ($check) = CWF::TaskState::parse_migrated_record($bytes, num => $num, letter => $letter);
+        my ($check) = CWF::TaskState::parse_run_record($bytes, num => $num, letter => $letter);
         die "a composed migrated record for phase $letter does not read back\n" unless $check;
         push @{ $p->{writes} }, { path => "$dir/migrated", pass => 'record', bytes => $bytes, create => 2 };
         push @{ $p->{changes} }, "$dir/migrated: " . scalar(keys %keys) . ' run(s) migrated';

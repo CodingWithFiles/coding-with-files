@@ -652,11 +652,19 @@ artefact), so CwF and your project can each run hooks without replacing the othe
   its manifest records must be there and match, so a missing copy is reported (run
   `cwf-manage update`), and a differing one is reported for you to review before
   restoring it.
-- **What CwF's part does.** `post-checkout.d/10-cwf-task-stack` keeps the task stack
+- **What CwF's parts do.** `post-checkout.d/10-cwf-task-stack` keeps the task stack
   in step when you switch branch (`.cwf/docs/context/state-tracking.md`, "The Task
   Stack"). If it fails, git keeps the checkout and the part names `task-stack sync` as
   the repair. Between commits of a branch that predate CwF's hooks it does not run, so
   run `task-stack sync` after switching there.
+  `pre-commit.d/15-cwf-privacy` and `commit-msg.d/15-cwf-privacy` run the privacy
+  check (`cwf-privacy-check`) on the staged changes and on the commit message, when a
+  privacy scanner is configured; with none they pass. A refusal names each finding
+  and its fix. A finding that is generic is yours to accept, in your own terminal,
+  with `cwf-privacy-accept` (`! cwf-privacy-accept …` from Claude Code), which
+  records it in `.privgrep-allow` and in this repository's ledger under `~/.cwf/privacy/`
+  (one directory per repository, named as Claude Code names its project directories).
+  `cwf-privacy-accept --revoke=<id>` takes an acceptance back out of that ledger.
 - **Told at session start.** Each time an agent session starts (or resumes, clears,
   compacts or forks), you are shown a note if git here would not run CwF's hooks: no
   hooks path, an override, CwF's copies missing, differing or displaced, or hooks of

@@ -1,0 +1,95 @@
+#!/usr/bin/env perl
+#
+# trust-files.t - the TrustFiles tool-check plugin through the composed hook
+# (Task 317, e- TC-2.3): a Bash call naming the acceptance ledger, the user
+# settings or the acceptance record is denied in each spelling, an immediate
+# repeat is still denied, no layer disarms it, and it fires with no layer file.
+# Home paths are built at run time.
+#
+use strict;
+use warnings;
+use utf8;
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Path qw(make_path);
+use FindBin;
+use JSON::PP ();
+use lib "$FindBin::Bin/lib";
+use lib "$FindBin::Bin/../.cwf/lib";
+use CWFTest::Fixtures qw(run_cmd write_file create_git_repo isolate_git);
+use CWF::ToolCheck::Plugin::TrustFiles ();
+CWFTest::Fixtures::tap_utf8();
+
+my $REPO = "$FindBin::Bin/..";
+my $HOOK = "$REPO/.cwf/scripts/hooks/pretooluse-bash-tool-check";
+isolate_git(tempdir(CLEANUP => 1));
+my $TMP  = create_git_repo(tempdir(CLEANUP => 1), unborn => 1) or die 'git init failed';
+make_path("$TMP/home", "$TMP/state");
+
+sub run_hook {
+    my ($cmd, $sid) = @_;
+    local $ENV{PERL5LIB} = "$REPO/.cwf/lib";
+    local $ENV{HOME}     = "$TMP/home";
+    local $ENV{TMPDIR}   = "$TMP/state";
+    my $p = JSON::PP->new->encode({ hook_event_name => 'PreToolUse', tool_name => 'Bash',
+                                     session_id => $sid // 's1', tool_input => { command => $cmd } });
+    my (undef, $out) = run_cmd({ chdir => $TMP, stdin => $p }, $HOOK);
+    return ($out // '') =~ /"permissionDecision":"deny"/ ? 'deny' : 'allow';
+}
+
+my $real_home = (getpwuid $>)[7];
+my @denied = (
+    'ls ~/.cwf/privacy/accepted',
+    'ls $HOME/.cwf/settings.json',
+    'ls ${HOME}/.cwf/privacy',
+    'ls "$HOME"/.cwf/privacy/',
+    "ls $real_home/.cwf/settings.json",
+    "ls $TMP/home/.cwf/privacy",
+    'git add sub/.privgrep-allow',
+    'git add .privgrep-allow',
+    '.cwf/scripts/command-helpers/cwf-history-scrub rewrite --reseal-broken=a/f-x.md o d',
+    'cwf-history-scrub rewrite --reseal-broken a/f-x.md o d',
+    # The prefixes Getopt::Long takes by default (g- security-1).
+    'cwf-history-scrub rewrite -reseal-broken=a/f-x.md o d',
+    'cwf-history-scrub rewrite +reseal-broken a/f-x.md o d',
+    "cwf-history-scrub rewrite '-reseal-broken' a/f-x.md o d",
+    # Pieces the shell rejoins (g- round 3 security-1).
+    'cwf-history-scrub rewrite --reseal-"broken"=a/f-x.md o d',
+    "cwf-history-scrub rewrite --res''eal-broken=a/f-x.md o d",
+    'cwf-history-scrub rewrite --reseal\\-broken=a/f-x.md o d',
+    # The same for the trust files, and $'…' / $"…" quoting (g- round 4).
+    'git add .privgrep-"allow"',
+    "git add .privgrep''-allow",
+    'ls ~/.cwf/"privacy"/accepted',
+    'ls ~/.cwf/privac\\y',
+    'ls "$HOME"/.cwf/"settings.json"',
+    "cwf-history-scrub rewrite --reseal-\$'broken'=a/f-x.md o d",
+    'cwf-history-scrub rewrite --reseal-$"broken"=a/f-x.md o d',
+);
+is(run_hook($_), 'deny', "denied: $_") for @denied;
+
+for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
+             'ls sub/x.privgrep-allow', 'git status',
+             'cwf-history-scrub rewrite o d', 'grep -- --reseal-broken-ish x') {
+    is(run_hook($cmd), 'allow', "allowed: $cmd");
+}
+
+is(run_hook($denied[0], 's2'), 'deny', 'a first call is denied');
+is(run_hook($denied[0], 's2'), 'deny', 'and an immediate identical repeat is still denied');
+
+# Every layer a plugin could be configured from says off; none is read.
+for my $dir ('.cwf/tool-check/trust-files', '.cwf/tool-check/bash') {
+    write_file("$TMP/$dir/settings.local.json", '{"active":false,"activation":"off","rules":[]}');
+    write_file("$TMP/$dir/settings.json", '{"active":false,"activation":"off","rules":[]}');
+}
+make_path("$TMP/home/.cwf/tool-check/trust-files");
+write_file("$TMP/home/.cwf/tool-check/trust-files/settings.json", '{"activation":"off"}');
+is(run_hook($denied[1]), 'deny', 'no layer\'s active or activation disarms it');
+
+my $p = 'CWF::ToolCheck::Plugin::TrustFiles';
+is($p->ALLOWS_REPEAT_BYPASS, 0, 'no repeat bypass');
+ok($p->ALWAYS_ON, 'always on');
+my ($state) = $p->load([]);
+ok(!$state->{inert}, 'never inert, with no layer at all');
+
+done_testing();

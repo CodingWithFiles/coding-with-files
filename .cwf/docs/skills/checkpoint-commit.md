@@ -134,6 +134,30 @@ exit 4 (the count failed) until a `--re-review --round=<run-key>` record names
 the latest round. `workflow-manager control` turns all of this into its two
 lines; follow them.
 
+### The privacy check (Task 317)
+
+Before the closure gate, `cwf-checkpoint-commit` replaces private locations in the
+phase file and in its reports' Author Response regions (and, with a privacy scanner
+configured, each listed term with its label). A broken scanner, or a location set
+it cannot determine, refuses with **exit 1**. After the closure gate and staging, and
+before the status is written, `cwf-privacy-check` scans the staged changes and the
+composed message; a finding refuses with **exit 5**, leaving the phase In Progress and
+the task stack as they were. Fix each finding it names; one the owner judges generic
+they accept with `cwf-privacy-accept`, in their own terminal, and the checkpoint is
+re-run. A check that is itself broken (a broken scanner, privacy code that fails its
+recorded hashes, or one that cannot run) refuses with **exit 1**, as nothing there is a
+finding to fix. With the sandbox off, the acceptance ledger is not trusted and every
+new `.privgrep-allow` line refuses: enable the sandbox and run
+`cwf-claude-settings-merge` first. A failure after the status is written (a git hook
+part's refusal, or the re-staging) shows as **exit 1** with its own message; the
+status, the task stack and the staged phase file are put back first.
+
+The review rounds run the [privacy step](../glossary.md#privacy-step) before they open:
+the changeset producer's exit 5 (`privacy-ask`) and 6 (`privacy-stop`) open no round.
+A round discarded by the owner (`cwf-review-round-discard`) leaves the phase file naming
+a run that no longer exists, which closure refuses as `round-end-unusable` until the
+round is redone.
+
 **At the round limit** ([round limit](../glossary.md#round-limit)), in a v2.2 task,
 one decision replaces the post-round and findings gates. When every finding is
 flagged and no owner condition holds, the commit is an [agent

@@ -18,7 +18,7 @@ use JSON::PP;
 use Digest::SHA qw(sha256_hex);
 use CWFTest::Fixtures qw(write_file read_file repo_root);
 
-our @EXPORT_OK = qw(install_dispatcher write_hashes);
+our @EXPORT_OK = qw(install_dispatcher write_hashes copy_tree);
 
 # Copy the dispatcher and .cwf/lib into $repo, as a laid-down install has them,
 # so FindBin and `use lib` resolve inside the fixture.
@@ -30,15 +30,20 @@ sub install_dispatcher {
     copy("$root/.cwf/scripts/command-helpers/cwf-git-hook-dispatch", $dest)
         or die "copy dispatcher: $!";
     chmod 0500, $dest;
-    my $lib = "$root/.cwf/lib";
+    copy_tree("$root/.cwf/lib", "$repo/.cwf/lib");
+    return $dest;
+}
+
+# Copy every regular file under $from to the same relative path under $to.
+sub copy_tree {
+    my ($from, $to) = @_;
     find({ no_chdir => 1, wanted => sub {
         return unless -f $_;
-        my $rel = File::Spec->abs2rel($_, $lib);
-        my $to  = "$repo/.cwf/lib/$rel";
-        make_path(dirname($to));
-        copy($_, $to) or die "copy $_: $!";
-    } }, $lib);
-    return $dest;
+        my $dest = "$to/" . File::Spec->abs2rel($_, $from);
+        make_path(dirname($dest));
+        copy($_, $dest) or die "copy $_: $!";
+    } }, $from);
+    return;
 }
 
 # Record a script-hashes.json in $root covering every file under the githooks

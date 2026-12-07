@@ -31,6 +31,10 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [review end](#review-end)
 - [disposition coverage](#disposition-coverage)
 - [round record](#round-record)
+- [body bound](#body-bound)
+- [privacy step](#privacy-step)
+- [acceptance record](#acceptance-record)
+- [acceptance ledger](#acceptance-ledger)
 - [cwfref](#cwfref)
 - keepalive ref → [cwfref](#cwfref)
 - [reviewers launched](#reviewers-launched)
@@ -504,8 +508,8 @@ contain its own sha, so the record goes forward rather than backward. Advanced o
 phase whose every declared review lens — plus every lens it records and every lens it
 lists as [reviewers launched](#reviewers-launched) — is terminal; otherwise the previous
 value is carried forward unchanged, which widens the window rather than narrowing it. The
-declared set is per-phase (`implementation-exec` runs five reviewers, `testing-exec` two),
-so a fixed five-lens denominator stalled every `g-` phase.
+declared set is per-phase (`implementation-exec` runs six reviewers, `testing-exec` three,
+the privacy lens required from Task 318 on), so a fixed denominator stalled every `g-` phase.
 **See**: `.cwf/docs/skills/security-review.md` § "The anchor"
 
 ---
@@ -524,6 +528,51 @@ Step 0 credits a round only once it is staged and agrees with the phase file tha
 The status walk (`--workflow`) prints one `review round` line per record.
 
 **See**: [run key](#run-key), [review end](#review-end), [cwfref](#cwfref)
+
+---
+
+## body bound
+
+A preserved report's `body <len> <sha12>` field in its [round record](#round-record): the
+length and hash of the report as the reviewer handed it back. The bytes it covers are sealed;
+only the `# Author Response` region after them, written later by the author, may change. A
+privacy fix of a report touches that region alone, so the bound still verifies.
+
+---
+
+## privacy step
+
+The deterministic privacy pass the changeset producer runs before it opens a review round
+(Task 317): private locations and the owner's listed terms in the window are replaced by
+code, so reviewers see fixed bytes; a clear finding code cannot fix stops the round (exit 6),
+and a finding that needs a judgement is put to the owner (exit 5). A [preserved
+report](#preserved-report) is fixed only after its [body bound](#body-bound); private text
+inside the bound means the owner discards that round (`cwf-review-round-discard`) and it is
+redone. The discarded round still counts towards the [round limit](#round-limit).
+
+---
+
+## acceptance record
+
+`.privgrep-allow`, tracked: one line per privacy finding the owner judged generic, `id<TAB>path
+glob<TAB>reason`. The scanner reads it from the index, so a staged answer takes effect at
+once. Written by `cwf-privacy-accept`, an owner route; never holds a term (an id is a keyed
+hash).
+
+---
+
+## acceptance ledger
+
+`~/.cwf/privacy/<project>/accepted`, the owner's own copy of every acceptance line they
+confirmed with `cwf-privacy-accept` in one repository; `<project>` is named as Claude Code
+names its project directories, from the real path of the repository's main checkout (its
+worktrees share it). The directory records that path, so two repositories whose names
+encode alike never share a ledger. An acceptance vouches only in the repository it was made in. A session can stage the
+[acceptance record](#acceptance-record) but not write the ledger (file-tool denies,
+the sandbox, the `TrustFiles` rule), so the commit check refuses an added record line the
+ledger does not hold. `cwf-privacy-accept --revoke=<id>` drops a line from it. Not the review
+[launch ledger](#launch-ledger). Trusted only with the sandbox on and the denies present;
+otherwise every addition is refused.
 
 ---
 
@@ -766,7 +815,9 @@ all. Its floor is unconfigurable; a project may raise it with
 `workflow.closure.refuse-on-states`. Stated in full in
 [The closure gate](skills/checkpoint-commit.md#the-closure-gate). Only when a v2.1 phase
 is migrated to v2.2 is there a second owner route past a refusal: the
-[closure waiver](#closure-waiver-migration).
+[closure waiver](#closure-waiver-migration). Not to be confused with the checkpoint's
+privacy check, which runs after it and refuses with exit 5
+([The privacy check](skills/checkpoint-commit.md#the-privacy-check-task-317)).
 
 **Second, unrelated sense.** `CWF::SubtaskGate` decides whether a **task** may close —
 whether a parent's phase is blocked by a non-terminal child — and the same phrase is used

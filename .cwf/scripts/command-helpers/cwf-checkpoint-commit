@@ -15,7 +15,9 @@ use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 use CWF::Common qw(find_git_root resolve_head_sha read_free_text_file printable);
 use CWF::TaskStack qw(end_guard);
-use CWF::IO qw(decode_text encode_text init_script);
+use CWF::Privacy ();
+use CWF::IO qw(decode_text encode_text init_script write_bytes);
+use File::Temp ();
 init_script();
 
 my $PROG = 'cwf-checkpoint-commit';
@@ -101,6 +103,13 @@ unless (@matches == 1) {
 }
 my $wf_file = $matches[0];
 
+# FR2 (Task 317): private locations in the phase file, and in the Author
+# Response regions of the phase's preserved reports, are replaced before the
+# closure gate, so a location written after the review is refused there as
+# unreviewed content rather than committed. A configured scanner's redact runs
+# too; a broken one, or a location set that cannot be determined, refuses.
+privacy_fix($task, $letter, $wf_file);
+
 # THE CLOSURE GATE, and it runs BEFORE status_set — not after, and not after the
 # commit. A phase whose review round produced no evidence at all must not be
 # recorded Finished, and a refusal that leaves the status written but the phase
@@ -127,12 +136,19 @@ if (defined $refusal) {
     exit 4;
 }
 
-# end_guard pops the task when this write ends it, and refuses the write when the
-# task is not the top of the task stack (FR4 of Task 283). It wraps the write
-# alone: the stack's lock is released before any git command below, so no git
-# hook can wait on it.
-eval { end_guard($wf_file, 'Finished', sub { status_set($wf_file, 'Finished') }); 1 }
-    or do { warn "$PROG: status update failed: $@"; exit 1 };
+# The message, composed before anything is staged or written, so the privacy
+# check below reads the exact bytes git will commit.
+my $stem = phase_stem_of(basename($wf_file));
+my $phase_name = defined $stem ? ($stem =~ s/-/ /gr) : $letter;
+my $msg = "Task $task->{num}: Complete $phase_name phase\n\n" . wrap_why($why)
+        . "\n\nCo-developed-by: $attr";
+# Encoded here: system() hands git the string's internal bytes, which for
+# characters is not reliably UTF-8. The file is private and its directory is
+# removed on every exit path (File::Temp's CLEANUP).
+my $msg_octets = encode_text($msg, 'the commit message');
+my $msg_tmp = File::Temp::tempdir(CLEANUP => 1) . '/message';
+eval { write_bytes($msg_tmp, $msg_octets, mode => 0600); 1 }
+    or do { warn "$PROG: cannot write the commit message to a temp file: $@"; exit 1 };
 
 system('git', 'add', $wf_file) == 0
     or do { warn "$PROG: git add failed\n"; exit 1 };
@@ -167,18 +183,60 @@ for my $reviews (qw(plan-reviews changeset-reviews)) {
     exit 1;
 }
 
-# The stem, derived ONCE. It is what the commit subject renders and what
-# next_wf_file indexes the phase set with, and those had been two separate
-# hand-written derivations of the same thing.
-my $stem = phase_stem_of(basename($wf_file));
-my $phase_name = defined $stem ? ($stem =~ s/-/ /gr) : $letter;
-my $msg = "Task $task->{num}: Complete $phase_name phase\n\n" . wrap_why($why)
-        . "\n\nCo-developed-by: $attr";
+# THE PRIVACY CHECK (Task 317, C5), on the staged changes and the message,
+# before the status is written: a refusal (exit 5) leaves the phase In Progress
+# and the task stack as they were. Kept beside CwF's hook parts because it
+# refuses before anything is written, and it covers installs without them.
+# Exit 5 is a finding only (the check's exit 1); a broken check (its exit 2: a
+# broken scanner, privacy code that fails its hashes), one that could not run,
+# or a signal is exit 1, as a broken scanner is everywhere else.
+my $privacy_check = "$FindBin::Bin/cwf-privacy-check";
+for my $mode ('--staged', "--message=$msg_tmp") {
+    my $rc = system({ $privacy_check } $privacy_check, $mode);
+    next if $rc == 0;
+    if ($rc > 0 && ($rc & 127) == 0 && $rc >> 8 == 1) {
+        warn "$PROG: refusing to close '$letter' — the privacy check refused (see above); "
+           . "nothing was committed\n";
+        exit 5;
+    }
+    my $how = $rc == -1 ? "could not be run ($!)"
+            : $rc & 127 ? 'was killed by signal ' . ($rc & 127)
+            :             'is broken (exit ' . ($rc >> 8) . ', see above)';
+    warn "$PROG: refusing to close '$letter' — the privacy check $how; nothing was committed\n";
+    exit 1;
+}
 
-# Encoded here: system() hands git the string's internal bytes, which for
-# characters is not reliably UTF-8.
-system('git', 'commit', '-m', encode_text($msg, 'the commit message')) == 0
-    or do { warn "$PROG: git commit failed\n"; exit 1 };
+# end_guard pops the task when this write ends it, and refuses the write when the
+# task is not the top of the task stack (FR4 of Task 283). It wraps the write
+# alone: the stack's lock is released before any git command below, so no git
+# hook can wait on it.
+my $old_status = status_get($wf_file);
+eval { end_guard($wf_file, 'Finished', sub { status_set($wf_file, 'Finished') }); 1 }
+    or do { warn "$PROG: status update failed: $@"; exit 1 };
+
+# Any failure from here puts the status and the task stack back, and the
+# restored phase file in the index, so nothing reads as Finished. A failed
+# commit's hook refusal shows here as exit 1, with the hook's own message above.
+system('git', 'add', $wf_file) == 0 or undo_close('git add of the phase file failed');
+system('git', 'commit', '-F', $msg_tmp) == 0 or undo_close('git commit failed');
+
+sub undo_close {
+    my ($failed) = @_;
+    my $undone = eval {
+        CWF::TaskStack::end_guard_undo($wf_file, sub { status_set($wf_file, $old_status) }); 1
+    };
+    if ($undone) {
+        system('git', 'add', $wf_file) == 0
+            or warn "$PROG: the phase file's status was restored, but could not be re-staged; "
+                  . "run git add on it\n";
+    } else {
+        warn "$PROG: putting the phase back failed ($@): check that its status reads "
+           . "'$old_status' in " . printable($wf_file) . ", and run /cwf-current-task push "
+           . "$task->{num}\n";
+    }
+    warn "$PROG: $failed; the phase is not closed\n";
+    exit 1;
+}
 
 # One-shot, and not tied to validate below, which is non-fatal: a file left
 # behind would be committed as the next phase's message.
@@ -192,6 +250,49 @@ my $cwf_manage = "$FindBin::Bin/../cwf-manage";
 my $validate_exit = system { $cwf_manage } $cwf_manage, 'validate';
 if ($validate_exit != 0) {
     warn "$PROG: cwf-manage validate reported issues (non-fatal)\n";
+}
+
+sub privacy_fix {
+    my ($task, $letter, $wf_file) = @_;
+    my $root = find_git_root();
+    my $refuse = sub { warn "$PROG: refusing to close '$letter' — $_[0]\n"; exit 1 };
+    my ($locs, $lwhy) = CWF::Privacy::locations($root);
+    $refuse->("the private locations could not be determined ($lwhy)") unless $locs;
+    my $state = CWF::Privacy::scanner_state($root);
+    $refuse->("the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
+    my $rel_of = sub { index($_[0], "$root/") == 0 ? substr($_[0], length($root) + 1) : undef };
+    my @todo = ([$rel_of->($wf_file)]);
+    # As the closure gate below: a step that throws or cannot list the rounds
+    # refuses, never reads as "no reports to fix".
+    my $family;
+    eval { $family = CWF::TaskState::round_family($letter, $task->{full_path}); 1 }
+        or $refuse->('the review rounds could not be determined (' . printable($@ =~ s/\s+\z//r) . ')');
+    if (defined $family) {
+        my ($runs, $rwhy) = CWF::TaskState::phase_round_records($task->{full_path},
+                                                                family => $family, letter => $letter);
+        $refuse->("the review rounds could not be listed ($rwhy)") unless $runs;
+        my $phase = CWF::TaskState::round_phase($family, $letter);
+        for my $run (@$runs) {
+            $refuse->("round $run->{key} has an unusable record ($run->{why})") unless $run->{record};
+            my $rec = $run->{record};
+            for my $lens (@{ $rec->{lens_order} }) {
+                my $bound = ($rec->{lens_detail}{$lens} // {})->{body} or next;
+                my $path = CWF::Common::preserved_report_path($task->{full_path}, $family,
+                                                             $phase, $run->{key}, $lens);
+                push @todo, [$rel_of->($path), $bound] if defined $path && -f $path;
+            }
+        }
+    }
+    for my $t (@todo) {
+        my ($rel, $bound) = @$t;
+        $refuse->('a phase file or report is outside the repository') unless defined $rel;
+        my ($done, $why) = CWF::Privacy::fix_file($root, $rel, locs => $locs, state => $state,
+                                                  (defined $bound ? (region => $bound) : ()));
+        $refuse->("cannot remove private locations: $why") unless defined $done;
+        warn "$PROG: replaced private locations in " . printable($rel) . "\n"
+            if $done eq 'changed';
+    }
+    return;
 }
 
 # ---------------------------------------------------------------------------

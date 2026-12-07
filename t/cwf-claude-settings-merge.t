@@ -19,6 +19,7 @@ use CWFTest::Fixtures qw(run_cmd write_file write_file_bytes must_read_bytes mus
                          tap_utf8);
 use File::Spec;
 use File::Path qw(make_path);
+use CWF::Privacy ();
 use File::Temp qw(tempdir);
 use Cwd qw(getcwd);
 use JSON::PP;
@@ -637,7 +638,10 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     is($e1, 0, '(a) exit 0');
     my $s = read_settings($tmp);
     ok(!exists $s->{sandbox}, '(a) no sandbox key');
-    ok(!exists $s->{permissions}{deny}, '(a) no permissions.deny key');
+    # The privacy trust-file denies are written whatever the sandbox (Task 317):
+    # the file tools are not sandboxed.
+    is_deeply($s->{permissions}{deny}, \@CWF::Privacy::TRUST_FILE_DENIES,
+              '(a) only the trust-file denies');
     ok($s->{permissions}{allow} && @{ $s->{permissions}{allow} }, '(a) allow still populated');
 
     # (b) config present, sandbox block absent
@@ -647,7 +651,8 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     is($e2, 0, '(b) exit 0');
     my $s2 = read_settings($tmp2);
     ok(!exists $s2->{sandbox}, '(b) no sandbox key');
-    ok(!exists $s2->{permissions}{deny}, '(b) no permissions.deny key');
+    is_deeply($s2->{permissions}{deny}, \@CWF::Privacy::TRUST_FILE_DENIES,
+              '(b) only the trust-file denies');
     ok(!exists $s2->{env}, '(b) no env object added');
 };
 
@@ -734,7 +739,8 @@ subtest 'TC-6: reconcile by shape — removal, preservation, no orphan, AC1c' =>
     ok(!exists $s->{sandbox}, 'OFF: sandbox block removed');
     ok(!grep({ /^Read\(/ } @{ $s->{permissions}{deny} || [] }),
        'OFF: every CWF-shaped Read(...) removed (incl. identical user entry — AC1c)');
-    is_deeply($s->{permissions}{deny}, ['Bash(curl *)'], 'OFF: only non-CWF deny remains');
+    is_deeply($s->{permissions}{deny}, ['Bash(curl *)', @CWF::Privacy::TRUST_FILE_DENIES],
+              'OFF: only the non-CWF deny and the trust-file denies remain');
 };
 
 # ----- TC-6b: idempotent ON re-run ------------------------------------------

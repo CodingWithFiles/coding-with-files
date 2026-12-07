@@ -143,11 +143,7 @@ sub validate_config_hash {
     return @violations;
 }
 
-sub _is_bool {
-    my ($v) = @_;
-    return ref($v) =~ /^JSON::PP::Boolean$/
-        || (defined $v && !ref($v) && $v =~ /^[01]$/);
-}
+sub _is_bool { return CWF::IO::is_json_bool($_[0]) }
 
 sub _scalar_repr {
     my ($v) = @_;

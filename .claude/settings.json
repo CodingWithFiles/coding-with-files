@@ -73,7 +73,7 @@
             "type" : "command"
           }
         ],
-        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security"
+        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-privacy-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-privacy|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security"
       }
     ],
     "SubagentStop" : [
@@ -85,7 +85,7 @@
             "type" : "command"
           }
         ],
-        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security"
+        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-privacy-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-privacy|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security"
       }
     ],
     "UserPromptSubmit" : [
@@ -154,13 +154,22 @@
       "Bash(.cwf/scripts/command-helpers/cwf-active-hours:*)",
       "Bash(.cwf/scripts/hooks/sessionstart-hooks-check)",
       "Bash(.cwf/scripts/command-helpers/cwf-record-finding-resolution:*)",
-      "Bash(.cwf/scripts/hooks/posttooluse-owner-question-stop)"
+      "Bash(.cwf/scripts/hooks/posttooluse-owner-question-stop)",
+      "Bash(.cwf/scripts/command-helpers/cwf-exec-size:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-laydown-prepare:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-privacy-check:*)"
     ],
     "deny" : [
       "Bash(.cwf/scripts/cwf-manage approve-phase-set:*)",
       "Edit(**/phase-set-approvals.json)",
       "Bash(.cwf/scripts/cwf-manage update-phase-baseline:*)",
-      "Edit(**/phase-baseline.json)"
+      "Edit(**/phase-baseline.json)",
+      "Edit(~/.cwf/privacy/**)",
+      "Write(~/.cwf/privacy/**)",
+      "Edit(~/.cwf/settings.json)",
+      "Write(~/.cwf/settings.json)",
+      "Edit(**/.privgrep-allow)",
+      "Write(**/.privgrep-allow)"
     ]
   },
   "worktree" : {

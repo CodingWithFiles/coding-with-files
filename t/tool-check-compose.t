@@ -38,6 +38,7 @@ use_ok('CWF::ToolCheck',
 
 use_ok('CWF::ToolCheck::Plugin::BashRules');
 use_ok('CWF::ToolCheck::Plugin::AgentScope');
+use_ok('CWF::ToolCheck::Plugin::TrustFiles');
 
 # ----- TC-1: the exhaustive verdict table -----------------------------------
 subtest 'TC-1: fold is deny-iff-any-deny, over every combination and permutation' => sub {
@@ -511,7 +512,8 @@ subtest 'TC-S4: an embedded (?{...}) yields no-match, never execution' => sub {
 # FAILURE_DISPOSITION silently degrades to fail-open: a protection that reads as
 # present and is not. This is the contract test that catches it.
 subtest 'every shipped plugin satisfies the contract' => sub {
-    my @plugins = qw(CWF::ToolCheck::Plugin::BashRules CWF::ToolCheck::Plugin::AgentScope);
+    my @plugins = qw(CWF::ToolCheck::Plugin::BashRules CWF::ToolCheck::Plugin::AgentScope
+                     CWF::ToolCheck::Plugin::TrustFiles);
     plan tests => scalar(@plugins) * 7 + 2;
 
     my %match   = map { $_ => 1 } qw(deny-on-match allow-on-match);

@@ -174,8 +174,10 @@ and not only on an expectation:
 - **Written by code, never hand-typed.**
   `.cwf/scripts/command-helpers/cwf-record-reviewers --file=<wf file>
   --reviewers=<comma,separated>`. The vocabulary is the lens names lowercased
-  (`security`, `best-practice`, `improvements`, `robustness`, `misalignment`);
-  anything else is refused at the write.
+  (`security`, `best-practice`, `improvements`, `robustness`, `misalignment`,
+  `privacy`); anything else is refused at the write. From Task 318 on
+  (`PRIVACY_LENS_CUTOVER`), a roster that neither launches nor skips `privacy`
+  makes the round unreadable, so the phase does not close until one runs it.
 - **Emitted lowercase and without spaces.** The same string is passed to
   `security-review-classify --expect`, whose `split /,/` does not trim, so a
   spaced roster would pass the denominator and hard-error reconciliation.
@@ -778,6 +780,56 @@ Five categories the subagent must cover. Each carries (i) a one-line definition,
   Safe at this callsite because `$task_num` has been validated upstream as decimal-numeric. Risky if copy-pasted into a context where `$task_num` is replaced by a slug, branch name, or any other partly-user-controlled string.
 - **Required framing**: report as `safe here because <invariant>; audit future uses where <invariant> might not hold`. The pattern-risk carve-out exists so the subagent surfaces real signal without sliding into aspirational suggestions.
 - **Do instead**: prefer list-form spawn (as in (a) and (d) above) so the safety doesn't depend on the callsite's invariant; or, if backticks are required, document the invariant inline so the next reader knows what they would break by reusing the snippet.
+
+## Privacy: what the controls cover, and what they do not (Task 317)
+
+The privacy controls are detection and friction, not prevention. Stated so no
+one reads more into them:
+
+- **Commit-time integrity (D-O7).** `cwf-privacy-check` verifies itself, the
+  scanner, its rule files and every module it loads from `.cwf/lib` against the
+  hash manifest before it scans. That is no stronger than the manifest: a
+  session that can edit the privacy code can also edit `script-hashes.json`,
+  and a commit made with hooks bypassed is never checked. Preserved reports in
+  history that predate a term are left for the history rewrite.
+- **The `TrustFiles` rule.** A built-in tool-check plugin denies any agent Bash
+  call naming the acceptance ledger (`~/.cwf/privacy/`), the user settings
+  (`~/.cwf/settings.json`) or the acceptance record (`.privgrep-allow`), with no
+  repeat bypass and no off switch. It also denies any call passing
+  `cwf-history-scrub`'s owner-only `--reseal-broken` (in any `-`, `+` or `--`
+  spelling), because a reseal stamps the owner's acknowledgement into rewritten
+  history. Every rule also matches the command with plain quoting removed
+  (quotes, backslashes, and the `$` of `$'…'` or `$"…"`). Its limits: the hook
+  fails open (a fault lets the call through), it matches the protected name as
+  written (any other way to reach the file evades it: a shell expansion such as
+  a variable, a glob, an escape inside `$'…'` or a command substitution; a
+  relative path after `cd`, or a `./` or `x/../` segment; a parent directory
+  such as `ls -R ~/.cwf`; or a script file), and its script lives in the
+  repository.
+- **Accepted risk** (owner decision, pending evidence to the contrary): beyond
+  the rule above and the file-tool denies, keeping a session from writing those
+  files relies on the model's own guardrails.
+- **An untrusted acceptance ledger refuses.** With the sandbox off or the
+  file-tool denies missing, a session could have written the ledger, so every
+  staged acceptance addition is refused outright; a terminal prompt would be no
+  control, since a session can make a terminal of its own.
+- **One ledger per repository** (owner decision, Task 317 f- round 3). A
+  finding's id depends only on its rule, its text and the owner's key, so one
+  shared ledger let an acceptance made in one repository vouch for the same line
+  in another. Each repository's ledger is its own directory, named from its main
+  checkout's real path as Claude Code names its project directories, so its
+  worktrees share it (round 4). That name is lossy (`a.b` and `a-b` encode
+  alike), so the directory records the path it was made for, and a ledger made
+  for another path is refused, never shared. A moved repository starts empty. A line the owner removes from `.privgrep-allow` stays vouched for until
+  they run `cwf-privacy-accept --revoke=<id>`.
+- **Accepted risk: a session can read the ledger** (owner decision, same round).
+  A `Read` deny would become a sandbox read deny, and a commit made from a
+  session could then not vouch for a line the owner accepted. What reading buys
+  a session is bounded by the per-repository ledger and `--revoke`.
+- **What runs is what was verified.** `cwf-privacy-check` and
+  `cwf-privacy-accept` verify their own install, so when the repository selects
+  `cwf-privgrep` they refuse to run in another repository, whose scanner they
+  did not verify.
 
 ## Plan-phase row
 

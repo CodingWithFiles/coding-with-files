@@ -50,7 +50,7 @@
 #
 # Registration directives (read by cwf-claude-settings-merge):
 # cwf-hook-event: SubagentStop
-# cwf-hook-matcher: cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security
+# cwf-hook-matcher: cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-privacy-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-privacy|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security
 #
 # The matcher is ROUTING, not validation — it decides which stops reach this
 # hook, and a registration can drift from this file. `agent_type` is therefore

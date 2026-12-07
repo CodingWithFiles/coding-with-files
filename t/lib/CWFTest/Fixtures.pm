@@ -26,8 +26,25 @@ use Carp ();
 use Encode ();
 use CWF::IO ();
 use CWF::Common ();
+use File::Temp ();
 
-our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_task_chain create_v20_task create_git_repo create_config
+# No test reads the owner's ~/.cwf (Task 317, NFR3). CWF::Privacy finds the
+# home through the user database, so every test that loads this module gets a
+# temp privacy home: in process through CWF::ReportPreserve's hook, and in every
+# Perl child (git-run hook parts included) through PERL5OPT. -I rather than
+# PERL5LIB, so a child whose PERL5LIB a test pins still finds the module.
+{
+    my $tlib = File::Spec->rel2abs(File::Spec->catdir(File::Basename::dirname(__FILE__), '..'));
+    $ENV{CWFTEST_PRIVACY_HOME} //= File::Temp::tempdir('cwf-privacy-home-XXXXXX',
+                                                       TMPDIR => 1, CLEANUP => 1);
+    my $opt = "-I$tlib -MCWFTest::PrivacyHome=$ENV{CWFTEST_PRIVACY_HOME}";
+    $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, $opt
+        unless ($ENV{PERL5OPT} // '') =~ /CWFTest::PrivacyHome/;
+    no warnings 'once';
+    $CWF::ReportPreserve::HOME_OF = sub { $ENV{CWFTEST_PRIVACY_HOME} };
+}
+
+our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_task_chain create_v20_task create_git_repo git_must git_output create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
@@ -717,8 +734,10 @@ sub have_git {
     return $rc == 0;
 }
 
+# create_git_repo($base, %o) - $base/repo with a local identity and one commit;
+# %o: unborn => 1 makes no commit (an unborn HEAD).
 sub create_git_repo {
-    my ($base) = @_;
+    my ($base, %o) = @_;
 
     return undef unless have_git();
 
@@ -729,6 +748,7 @@ sub create_git_repo {
     return undef unless _git_or_undef($repo, 'init', '-q');
     return undef unless _git_or_undef($repo, 'config', 'user.email', 'test@example.com');
     return undef unless _git_or_undef($repo, 'config', 'user.name', 'CWFTest');
+    return $repo if $o{unborn};
 
     # Create an initial commit
     eval { write_file("$repo/README.md", "# Test repo\n"); 1 } or do {
@@ -740,6 +760,22 @@ sub create_git_repo {
     return undef unless _git_or_undef($repo, 'commit', '-q', '-m', 'Initial commit');
 
     return $repo;
+}
+
+# git_must($repo, @args) - run git in $repo, dying with the failed command.
+sub git_must {
+    my ($repo, @args) = @_;
+    _git_or_undef($repo, @args) or die "git @args failed in $repo\n";
+    return;
+}
+
+# git_output($repo, @args) - git's stdout, or die naming the command (stderr is
+# discarded). git_must for a command whose output the test reads.
+sub git_output {
+    my ($repo, @args) = @_;
+    my ($out, $c) = CWF::Common::capture_git({ chdir => $repo, stderr => 'discard' }, @args);
+    die "git @args failed in $repo\n" if $c;
+    return $out;
 }
 
 # provision_manifest_paths($dst)

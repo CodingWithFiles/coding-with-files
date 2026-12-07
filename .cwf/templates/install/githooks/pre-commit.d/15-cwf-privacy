@@ -1,0 +1,5 @@
+#!/bin/sh
+# CwF's pre-commit part: the privacy check on the staged changes (Task 317). It
+# only refuses; it never changes the index. With no privacy scanner configured
+# and no privacy.required, it passes.
+exec "${0%/*}/../../.cwf/scripts/command-helpers/cwf-privacy-check" --staged

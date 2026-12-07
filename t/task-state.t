@@ -2563,4 +2563,75 @@ subtest 'TC-29: a windowless halt names its phase' => sub {
     };
 }
 
+# Task 317: the disposition and marker bindings over lines a caller holds (the
+# history scrub reads phase files from commits, which have no path).
+subtest 'disposition_seal_verifies/reseal and off_record_evidence_verify/reseal over lines' => sub {
+    require CWF::ArtefactHelpers;
+    my $dir = tempdir(CLEANUP => 1) . '/9-feature-x';
+    make_path($dir);
+    my $wf = "$dir/f-implementation-exec.md";
+    CWFTest::Fixtures::write_file($wf, "# T\n\n## Task Reference\n- **Template Version**: 2.2\n\n"
+                                     . "## Status\n**Status**: In Progress\n");
+    my $id = CWF::ArtefactHelpers::record_identity('9', 'f');
+    my $lines = sub { [split /^/, CWFTest::Fixtures::read_file($wf)] };
+    is(CWF::TaskState::disposition_seal_verifies($lines->(), $id), undef, 'no section: undef');
+    is(CWF::TaskState::off_record_evidence_verify($lines->()), undef, 'no marker: undef');
+    is(CWF::TaskState::disposition_reseal($lines->(), $lines->(), $id), '<original-unverified>',
+       'no section: nothing to reseal');
+
+    sealed_disposition($wf, 'deferred', reason => 'fixture: waiting');
+    my $sealed = $lines->();
+    is(CWF::TaskState::disposition_seal_verifies($sealed, $id)->{verified}, 1, 'a sealed record verifies');
+    is(CWF::TaskState::disposition_seal_verifies($sealed, CWF::ArtefactHelpers::record_identity('9', 'g'))
+           ->{verified}, 0, 'not under another identity');
+    my $edited = [map { s/fixture: waiting/fixture: changed/r } @$sealed];
+    my $v = CWF::TaskState::disposition_seal_verifies($edited, $id);
+    is_deeply([$v->{verified}, $v->{why}], [0, '<digest mismatch>'], 'an edit inside it does not verify');
+    # security-2 (f- round 5): a reseal never launders an edit made before it.
+    my $again = [@$edited];
+    is(CWF::TaskState::disposition_reseal($again, $edited, $id), '<original-unverified>',
+       'reseal over an original that does not verify: refused');
+    is(CWF::TaskState::disposition_seal_verifies($again, $id)->{verified}, 0, 'and nothing was resealed');
+    is(CWF::TaskState::disposition_reseal($edited, $sealed, $id), undef, 'reseal from a verified original: done');
+    is(CWF::TaskState::disposition_seal_verifies($edited, $id)->{verified}, 1, 'and it verifies again');
+    is(CWF::TaskState::disposition_reseal($edited, $sealed, undef), '<original-unverified>',
+       'no identity: refused');
+
+    CWF::TaskState::off_record_evidence_set($wf, 'fixture: no reviewer ran');
+    my $fresh = $lines->();
+    is(CWF::TaskState::off_record_evidence_verify($fresh), 1, 'a fresh marker verifies');
+    my $later = [@$fresh, "an added line\n"];
+    is(CWF::TaskState::off_record_evidence_verify($later), 0, 'an edit to the file: stale');
+    my $stale = [@$later];
+    is(CWF::TaskState::off_record_evidence_reseal([@$later, "more\n"], $stale), '<original-unverified>',
+       'reseal over a stale marker: refused');
+    is(CWF::TaskState::off_record_evidence_reseal($later, $fresh), undef, 'reseal from a verified original: done');
+    is(CWF::TaskState::off_record_evidence_verify($later), 1, 'and it verifies again');
+};
+
+subtest 'resolutions_parse: the reader\'s judgement over bytes' => sub {
+    require CWF::ArtefactHelpers;
+    my $id = CWF::ArtefactHelpers::record_identity('9', 'f');
+    my $key = 'abcdefabcdef-1700000000';
+    my $seal = sub {
+        my (@l) = @_;
+        return join('', map { "$_\n" } @l) . 'digest ' . CWF::ArtefactHelpers::record_digest($id, \@l) . "\n";
+    };
+    my %a = (num => '9', letter => 'f', key => $key);
+    my ($rec, $why) = CWF::TaskState::resolutions_parse(
+        $seal->("$id run $key", 'finding security 0123456789ab applied'), %a);
+    ok($rec, 'a sealed, well-formed record parses') or diag $why;
+    is(scalar @{ $rec->{flags} }, 1, 'with its flag');
+    ($rec, $why) = CWF::TaskState::resolutions_parse(
+        $seal->("$id run $key", 'finding security 0123456789ab applied', 'finding security 0123456789ab declined'), %a);
+    is($why, 'record-field-invalid', 'a duplicate finding, though sealed: refused');
+    ($rec, $why) = CWF::TaskState::resolutions_parse($seal->("$id run $key", 'nonsense'), %a);
+    is($why, 'record-field-invalid', 'a line outside the grammar, though sealed: refused');
+    ($rec, $why) = CWF::TaskState::resolutions_parse(
+        $seal->("$id run $key", 'finding security 0123456789ab applied') =~ s/applied/declined/r, %a);
+    is($why, 'digest-unverified', 'an edit after the seal: refused');
+    ($rec, $why) = CWF::TaskState::resolutions_parse($seal->("$id run other-1", 'finding security 0123456789ab applied'), %a);
+    is($why, 'phase-mismatch', 'another run: refused');
+};
+
 done_testing();

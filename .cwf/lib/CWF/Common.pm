@@ -104,14 +104,18 @@ sub parse_semver {
 #
 # Returns: absolute path string, or undef if not inside a git repo.
 sub find_git_root {
-    my ($common) = capture_git({ stderr => 'discard' },
+    my ($dir) = @_;                           # optional: resolve from $dir, not the cwd
+    my %opt = (stderr => 'discard', (defined $dir ? (chdir => $dir) : ()));
+    my ($common) = capture_git({ %opt },
         'rev-parse', '--path-format=absolute', '--git-common-dir');
+    $common //= '';
     chomp $common;
     $common =~ s{/+$}{};                      # normalise trailing slash before matching
     if (length $common && $common =~ s{/\.git$}{}) {
         return $common if length $common;     # parent of the common .git dir == main root
     }
-    my ($root) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    my ($root) = capture_git({ %opt }, 'rev-parse', '--show-toplevel');
+    $root //= '';
     chomp $root;
     return length $root ? $root : undef;
 }
@@ -530,10 +534,10 @@ sub version_cmp {
 # pattern: the previous `\Acwf-([a-z-]+?)-reviewer-changeset\z` accepted
 # `cwf-a-reviewer-changeset-reviewer-changeset` (the lazy quantifier lets the
 # infix appear twice), and the captured name fed a filesystem path.
-my @CHANGESET_REVIEWERS = qw(best-practice improvements misalignment robustness security);
+my @CHANGESET_REVIEWERS = qw(best-practice improvements misalignment privacy robustness security);
 my %IS_CHANGESET_REVIEWER = map { $_ => 1 } @CHANGESET_REVIEWERS;
 
-# The five changeset-review reviewer names, in lexical order (the same order
+# The changeset-review reviewer names, in lexical order (the same order
 # security-review-classify emits, so callers can compare listings directly).
 sub changeset_reviewers { return @CHANGESET_REVIEWERS }
 

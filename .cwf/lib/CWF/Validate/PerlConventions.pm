@@ -150,6 +150,11 @@ our %LINE_MODEL_EXEMPT = map { $_ => 1 } (
     # terminator reaches the answer) but for a different reason from the two
     # above, and it is the reason a later reviewer re-checks the entry against.
     '.cwf/scripts/command-helpers/plan-mechanical-check',
+    # git command output and git's own object format (a commit's headers use a
+    # bare newline by definition, and are rejoined with one).
+    '.cwf/scripts/command-helpers/cwf-history-scrub',
+    # `for-each-ref` output and a tag object's header/body split (git's format).
+    '.cwf/scripts/command-helpers/cwf-privgrep',
 );
 
 # The owner of the phase-set/task-directory pair (TaskLayout), the phase-set
@@ -250,6 +255,16 @@ our %IO_BYTES_EXEMPT = (
         { sub => 'run_part', call => qr/\Apipe\(my \$r, my \$w\)\z/ },
         { sub => 'run_part', call => qr/\Aopen\(STDIN, '<&', \$r\)\z/ },
         { sub => 'run_part', call => qr/\Abinmode \$w, ':raw'\z/ },
+    ],
+    # One long-running `git cat-file --batch` fed object names and read for
+    # their bytes: a whole history is too many objects for a capture each and
+    # too large for one capture, and CWF::IO has no two-way pipe.
+    '.cwf/scripts/command-helpers/cwf-history-scrub' => [
+        { sub => '', call => qr/\AIPC::Open2 \(\)\z/ },
+        { sub => 'cat_file_batch',
+          call => qr/\Aopen2\(my \$out, my \$in, 'git', '-C', \$dest, '--no-replace-objects', 'cat-file', '--batch'\)\z/ },
+        { sub => 'cat_file_batch', call => qr/\Abinmode \$in\z/ },
+        { sub => 'cat_file_batch', call => qr/\Abinmode \$out\z/ },
     ],
     # The reader names a file the user asked for, which may be a link.
     '.cwf/scripts/command-helpers/cwf-markdown-reader' => [

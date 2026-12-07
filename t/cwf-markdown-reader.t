@@ -686,7 +686,8 @@ subtest 'the loaded module set is pinned' => sub {
         PerlIO.pm PerlIO/encoding.pm parent.pm strict.pm utf8.pm vars.pm warnings.pm
         warnings/register.pm
     );
-    is_deeply([ sort grep { !m{\ACWF/} && !$core{$_} } keys %inc ], [],
+    # The test-only privacy home every child gets through PERL5OPT (Task 317).
+    is_deeply([ sort grep { !m{\ACWF/} && !$core{$_} && $_ ne 'CWFTest/PrivacyHome.pm' } keys %inc ], [],
               'every other module is within the audited core set')
         or diag join ' ', sort grep { !m{\ACWF/} && !$core{$_} } keys %inc;
     ok(!$inc{'FindBin.pm'}, 'FindBin is not loaded (its Cwd fallback spawns /bin/pwd)');

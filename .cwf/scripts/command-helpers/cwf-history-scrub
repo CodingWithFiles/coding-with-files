@@ -1,0 +1,1189 @@
+#!/usr/bin/env perl
+#
+# cwf-history-scrub - rewrite a repository's history so that no reachable
+# commit, message, file name or ref holds a private location or a listed term
+# (Task 317, c- C8, FR5). An owner tool: it is run by hand, after the task, and
+# rehearsed on a clone first.
+#
+# Usage:
+#   cwf-history-scrub rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]... ORIGIN DEST
+#   cwf-history-scrub verify  [--config=DIR] DEST
+#
+# `rewrite` never writes to ORIGIN: it clones it, with every ref, into DEST (which
+# must not exist), and works there. Before rewriting anything it checks every
+# acceptance line at ORIGIN's HEAD against the owner's acceptance ledger for
+# ORIGIN (a line the ledger does not hold stops the run, as the commit check
+# refuses it; unvouched lines are named by id only), then scans the whole
+# history with the install's own, verified, cwf-privgrep (--config names its configuration directory, so the term list is
+# read at run time and never by this script), and stops with the full list if
+# any finding is one no rule can fix (FR5d). Only then are the honoured
+# acceptance lines listed (id and glob, its private text fixed; by id in the
+# report). Then, depth first and memoised by
+# object name:
+#   - text: private locations (this user's, ORIGIN's, each --extra-location)
+#     replaced, the scanner's `redact` applied, then every 7-40 hex run that
+#     names exactly one old object replaced by that object's new name (FR5b).
+#     Digest fields and run keys are never remapped. An unknown, ambiguous or
+#     not-yet-rewritten name is left and listed;
+#   - records: a preserved report's body bound, a round, resolutions, migrated
+#     or discarded record's digest, a disposition's digest and digest-of-round,
+#     an off-record evidence marker and a script-hashes.json entry are
+#     recomputed only when the old binding verifies, and a recomputed one is
+#     judged again by the library parser that reads it; one that fails and whose
+#     bytes the rewrite changes stops the run, naming the file; one that fails
+#     and is left unchanged is listed (FR5c). A disposition with no seal at all
+#     (`<no digest>`: written before records were sealed) has none to break, so
+#     it is rewritten, given none, and listed (`unsealed-record`). In a phase
+#     file the owner names with --reseal-broken (its path after the rewrite), a
+#     disposition or off-record evidence marker whose seal does not verify is
+#     resealed, changed or not, with a note under it saying so, and listed
+#     (`resealed-broken`): the owner's acknowledgement is the authority, and a
+#     name that matches no broken seal stops the run. Every re-recorded script-hashes.json
+#     entry is listed (`rehashed`): its file's bytes changed, so review its diff;
+#   - commits and tags: author and committer kept byte for byte, a signature
+#     dropped and listed;
+#   - a tree a ref names directly (a review round's kept end tree, under
+#     refs/cwf) is rewritten as a root, as a commit's tree is.
+# Refs move last, in one transaction, with no reflog (FR5e); the old history is
+# then pruned from DEST. Then `verify` runs (FR5f): a clean full-history scan
+# (tag messages and tree refs included), every acceptance line at HEAD one the
+# rewrite checked, every remapped name resolving to a reachable object, every
+# binding verifying (script-hashes.json entries included), no unreachable
+# object, and `git fsck`. A run that stops leaves DEST unusable: discard it and
+# run again into a fresh DEST (NFR5).
+#
+# Objects are written by this script, as loose objects in git's own format (zlib
+# over `type len\0data`, named by SHA-1), not through `git hash-object -w`,
+# `mktree` and `commit-tree` as d- Part 4 planned: those are a process per
+# object, tens of thousands for a history. verify's `git fsck --full` checks
+# every object written. Hence SHA-1 repositories only; any other object format
+# is refused before anything is written.
+#
+# The report, one `<kind>\t<value>` line per listed item, and the object map,
+# `<old> <new> <type>`, are written to DEST/.git/cwf-history-scrub/. Nothing
+# printed or written holds a term: paths are shown after the rewrite.
+#
+# Not recomputed, and left as they are: a v2.1 plan round's `masked` hash and a
+# round's `ignored` digest (their inputs are not in the repository).
+#
+# Exit: 0 rewritten and verified, 1 stopped or not verified, 2 a usage error or
+# a fault before anything was cloned.
+#
+use strict;
+use warnings;
+use utf8;
+no warnings 'recursion';
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Cwd ();
+use Getopt::Long ();
+use IPC::Open2 ();
+use Digest::SHA ();
+use Compress::Zlib ();
+use JSON::PP ();
+use CWF::Common qw(capture_git pinned_git);
+use CWF::IO qw(init_script display read_bytes write_bytes decode_text);
+use CWF::Privacy ();
+use CWF::ReportPreserve ();
+use CWF::ArtefactHelpers ();
+use CWF::TaskPath ();
+use CWF::TaskState ();
+use CWF::WorkflowFiles ();
+init_script();
+
+my $PROG     = 'cwf-history-scrub';
+my $SELF     = '.cwf/scripts/command-helpers/cwf-history-scrub';
+my $MANIFEST = '.cwf/security/script-hashes.json';
+my $ALLOW    = '.privgrep-allow';
+my $USAGE = "usage: $PROG rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]... ORIGIN DEST\n"
+          . "       $PROG verify [--config=DIR] DEST\n";
+my $KEY = $CWF::Common::RUN_KEY_ATOM;
+my $RESEAL_NOTE = '_Resealed by the history rewrite at the owner\'s request: this record\'s seal did '
+                . 'not verify before the rewrite. The new seal is an acknowledgement of that, not '
+                . 'evidence for the record\'s past; the original commits keep the record as it was._';
+
+# Fields that hold digests or keys, never object names (FR5b): matched first,
+# so the hex inside them is kept as it is.
+my $PROTECTED = qr{
+      (?:digest(?:-of-round)?|ignored)\ [0-9a-f]{12}(?![0-9A-Za-z_])
+    | body\ [0-9]+\ [0-9a-f]{12}(?![0-9A-Za-z_])
+    | (?:finding|security)\ [a-z][a-z-]*\ [0-9a-f]{12}(?![0-9A-Za-z_])
+    | Off-record\ evidence\*\*:\s*[0-9a-f]{12}
+    | (?:run|round)\ $KEY(?![0-9A-Za-z_-])            # a record naming a run
+    | (?<![0-9A-Za-z_])[0-9a-f]{12}-[0-9]+          # a run key in a path
+    | (?<![0-9A-Za-z_])[0-9a-f]{16}(?=\t)           # an acceptance id
+    | \bid\ [0-9a-f]{16}(?![0-9A-Za-z_])
+}x;
+my $HEX_RUN   = qr/(?<![0-9A-Za-z_])([0-9a-f]{7,40})(?![0-9A-Za-z_])/;
+my $RUN_DIR   = qr{(?:\A|/)([^/]+)/(changeset|plan)-reviews/([a-z-]+)/($KEY)\z};
+my $PHASE_DIR = qr{(?:\A|/)([^/]+)/(changeset|plan)-reviews/([a-z-]+)\z};
+# New object names are indexed by prefix up to this length for remap_hex; a
+# longer abbreviation (a clash among the first 16 hex) falls back to a scan.
+my $PFX_MAX = 16;
+
+# Only `--` introduces an option: the agent deny on the owner-only reseal flag
+# matches its spelling, so that spelling must be the only one that works.
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev', 'require_order',
+                        'prefix_pattern=--', 'long_prefix_pattern=--');
+my $cmd = shift @ARGV // '';
+my %o = (extra => [], reseal => []);
+Getopt::Long::GetOptions(\%o, 'config=s', 'extra-location=s@' => $o{extra}, 'reseal-broken=s@' => $o{reseal})
+    or do { print {*STDERR} $USAGE; exit 2 };
+my %RESEAL = map { $_ => 0 } @{ $o{reseal} };
+if (!($cmd eq 'rewrite' && @ARGV == 2) && !($cmd eq 'verify' && @ARGV == 1 && !%RESEAL)) {
+    print {*STDERR} $USAGE;
+    exit 2;
+}
+
+# The run's state: the clone, the scanner, the locations, the old objects, the
+# memos and the report.
+my %R = (report => {}, new => {}, newset => {}, pfx => {}, busy => {}, digest => {},
+         parsed => {}, root => {}, sha => {});
+
+exit main();
+
+sub stop {
+    my ($why) = @_;
+    die { why => $why };
+}
+sub note {
+    my ($kind, $value) = @_;
+    $R{report}{$kind}{$value} = 1;
+    return;
+}
+
+sub main {
+    my $install = Cwd::realpath("$FindBin::Bin/../../..");
+    my ($ok, $vwhy) = CWF::Privacy::verify_running($install, scripts => [$SELF],
+        modules => [qw(CWF::TaskPath CWF::TaskState CWF::GitHooks CWF::WorkflowFiles)]);
+    unless ($ok) {
+        print {*STDERR} "$PROG: the privacy code does not match its recorded hashes ($vwhy)\n";
+        return 2;
+    }
+    $R{argv} = ["$install/$CWF::Privacy::PRIVGREP_REL", (defined $o{config} ? ('--config', $o{config}) : ())];
+    return $cmd eq 'verify' ? verify(Cwd::realpath($ARGV[0]) // $ARGV[0]) : rewrite(@ARGV);
+}
+
+# ---- rewrite ---------------------------------------------------------------------
+
+sub rewrite {
+    my ($origin, $dest) = @_;
+    my $real = Cwd::realpath($origin);
+    return fail2('ORIGIN is not a directory') unless defined $real && -d $real;
+    my $exists = lstat $dest;
+    return fail2('DEST already exists: a run needs a fresh DEST (a stopped one is discarded)')
+        if $exists || !$!{ENOENT};
+    my (undef, $c, undef, $err) = capture_git({ stderr => 'capture' }, 'clone', '--mirror', '--no-local',
+                                              '-q', '--', $real, "$dest/.git");
+    return fail2('the clone failed: ' . display(($err // '') =~ s/\s+\z//r)) if $c;
+    $dest = Cwd::realpath($dest);
+    $R{dest} = $dest;
+    my $r = eval { rewrite_clone($real); 1 };
+    my $e = $r ? undef : $@;
+    close_batch();
+    return verify($dest) if $r;
+    my $why = ref $e eq 'HASH' ? $e->{why} : display("$e" =~ s/\s+\z//r);
+    print {*STDERR} "$PROG: stopped: $why\n$PROG: nothing in ORIGIN was changed; discard "
+                  . display($dest) . " and run again into a fresh DEST\n";
+    return 1;
+}
+
+sub fail2 {
+    my ($why) = @_;
+    print {*STDERR} "$PROG: $why\n";
+    return 2;
+}
+
+# The whole history, against the acceptance record at HEAD (FR5d's "outside the
+# acceptance record").
+sub history_scan {
+    my ($dest, $state) = @_;
+    my $head = !(pinned_git($dest, 'rev-parse', '--verify', '-q', 'HEAD'))[1];
+    return CWF::Privacy::scan($dest, $state, 'history', ($head ? (allow_rev => 'HEAD') : ()));
+}
+
+# A read of DEST's objects or refs, pinned as every history read is: no replace
+# refs, no grafts, no shallow file from the environment.
+sub git_read {
+    my (@args) = @_;
+    my ($out, $c) = pinned_git($R{dest}, @args);
+    stop("git $args[0] failed") if $c;
+    return $out;
+}
+
+# A change to DEST itself (its config, its refs' logs, its object store).
+sub git_ok {
+    my (@args) = @_;
+    my ($out, $c, undef, $err) = capture_git({ chdir => $R{dest}, stderr => 'capture' }, @args);
+    stop("git $args[0] failed: " . display(($err // '') =~ s/\s+\z//r)) if $c;
+    return $out;
+}
+
+sub rewrite_clone {
+    my ($origin) = @_;
+    my $dest = $R{dest};
+    git_ok('config', 'core.bare', 'false');
+    # The ref transaction must leave no reflog naming an old object.
+    git_ok('config', 'core.logAllRefUpdates', 'false');
+    git_ok('remote', 'remove', 'origin');
+    my $format = git_read('rev-parse', '--show-object-format');
+    stop('only SHA-1 repositories are supported (objects are written by this script)')
+        unless $format =~ /\Asha1\n?\z/;
+
+    $R{state} = CWF::Privacy::scanner_probe($R{argv}, $dest, cwf => 1);
+    stop("the privacy scanner is broken: $R{state}{why}") unless $R{state}{state} eq 'configured';
+    my ($locs, $lwhy) = CWF::Privacy::locations($origin);
+    stop("the private locations could not be determined ($lwhy)") unless $locs;
+    push @$locs, map { { literal => $_, kind => 'repo' } } grep { length } @{ $o{extra} };
+    $R{locs} = $locs;
+
+    check_acceptances($origin);
+
+    # FR5d: the whole history, before anything is rewritten.
+    my $scan = history_scan($dest, $R{state});
+    stop($scan->{broken}) unless $scan->{ran};
+    my @owner = grep { $_->{kind} ne 'clear' && !own_location_finding($_) } @{ $scan->{findings} };
+    if (@owner) {
+        print {*STDERR} "$PROG: findings no rule can fix (fix each in ORIGIN, or accept it there "
+                      . "with cwf-privacy-accept, commit, and run again):\n",
+                        map { '  ' . CWF::Privacy::finding_line($_) . "\n" } @owner;
+        stop(scalar(@owner) . ' finding(s) need the owner; nothing was rewritten');
+    }
+    list_honoured();
+
+    # The old objects, for resolving names (FR5b).
+    my $all = git_read('cat-file', '--batch-all-objects', '--batch-check=%(objectname) %(objecttype)');
+    for my $line (split /\n/, $all) {
+        my ($id, $type) = split / /, $line;
+        $R{type}{$id} = $type;
+    }
+    $R{old} = [sort keys %{ $R{type} }];
+    cat_file_batch($dest);
+
+    my @refs = map { [split / /, $_, 3] } split /\n/,
+               git_read('for-each-ref', '--format=%(objectname) %(objecttype) %(refname)');
+    my @tips = map { $_->[0] } grep { $_->[1] eq 'commit' } @refs;
+    push @tips, grep { length } split /\n/, git_read('for-each-ref', '--format=%(*objectname)', 'refs/tags');
+    my %is_commit = map { $_ => 1 } grep { ($R{type}{$_} // '') eq 'commit' } @tips;
+    if (%is_commit) {
+        for my $c (split /\n/, git_read('rev-list', '--topo-order', '--reverse', sort keys %is_commit)) {
+            rewrite_object($c);
+        }
+    }
+    # Refs last, in one transaction; a ref name holding an object name is renamed.
+    for my $ref (@refs) { rewrite_object($ref->[0]) }
+    my @unused = sort grep { !$RESEAL{$_} } keys %RESEAL;
+    stop('--reseal-broken names no file with a broken seal: ' . join(', ', map { display($_) } @unused))
+        if @unused;
+    my $tx = '';
+    for my $ref (@refs) {
+        my ($old, undef, $name) = @$ref;
+        my $new = rewrite_object($old);
+        my $newname = transform_ref($name);
+        if ($newname eq $name) {
+            $tx .= "update $name $new $old\n" if $new ne $old;
+        } else {
+            $tx .= "delete $name $old\ncreate $newname $new\n";
+        }
+    }
+    my (undef, $uc, undef, $uerr) = capture_git({ chdir => $dest, stdin => $tx, stderr => 'capture' },
+                                                'update-ref', '--stdin');
+    stop('moving the refs failed: ' . display(($uerr // '') =~ s/\s+\z//r)) if $uc;
+    close_batch();
+    # The old history out of DEST: no reflog keeps it, and nothing unreachable is kept.
+    git_ok('reflog', 'expire', '--expire=now', '--all');
+    git_ok('gc', '-q', '--prune=now');
+    my $head_ok = !(pinned_git($dest, 'rev-parse', '--verify', '-q', 'HEAD'))[1];
+    git_ok('reset', '-q', '--hard') if $head_ok;
+    write_report();
+    my $changed = grep { $R{new}{$_} ne $_ } keys %{ $R{new} };
+    print "$PROG: rewrote $changed objects; refs moved\n";
+    return 1;
+}
+
+# FR5d's "outside the acceptance record" holds only for lines the owner vouched
+# for. The commit check refuses a staged line the owner's ledger does not hold;
+# a line that reached HEAD without that check (hooks bypassed, or committed
+# before they were installed) would otherwise silence its finding across the
+# whole history. Each line honoured is listed, by id and glob, never by reason.
+sub check_acceptances {
+    my ($origin) = @_;
+    my ($octets, $why) = CWF::Privacy::committed_blob($R{dest}, 'HEAD', $ALLOW);
+    stop($why) if defined $why;
+    return unless defined $octets;
+    my ($lines, $lwhy) = CWF::Privacy::acceptance_lines($octets);
+    stop("$ALLOW at HEAD is malformed ($lwhy)") unless $lines;
+    return unless @$lines;
+    my ($v, $vwhy) = CWF::Privacy::acceptance_vouch($origin, $lines);
+    stop($vwhy) unless $v;
+    stop('your acceptance ledger cannot be believed for ORIGIN: its Claude Code settings do not '
+       . 'turn the sandbox on with the ledger denies, so a session could have written it')
+        if $v->{untrusted};
+    # By id only: a glob is not shown until the pre-scan has passed.
+    my @unvouched = @{ $v->{unvouched} };
+    if (@unvouched) {
+        print {*STDERR} "$PROG: acceptance lines at HEAD that your acceptance ledger does not hold "
+                      . "(accept each with cwf-privacy-accept in ORIGIN, or remove it, commit, and "
+                      . "run again):\n", map { '  id ' . acceptance_id($_) . "\n" } @unvouched;
+        stop(scalar(@unvouched) . ' acceptance line(s) are not vouched for; nothing was rewritten');
+    }
+    $R{honoured} = [@$lines];
+    return;
+}
+
+# The honoured lines, listed once the pre-scan has passed (so a glob holding a
+# term no rule fixes is never printed): on stdout by id and glob with its
+# locations and terms fixed, in the report by id, which the rewrite keeps as
+# it is, so verify reads the same form.
+sub list_honoured {
+    my @lines = @{ $R{honoured} || [] };
+    return unless @lines;
+    print "$PROG: the scan honours these acceptance lines:\n";
+    for my $line (@lines) {
+        my $id = acceptance_id($line);
+        my ($fixed) = CWF::Privacy::fix_clear($R{dest}, $line, locs => $R{locs}, state => $R{state});
+        stop("acceptance line id $id could not be shown with its private text fixed") unless defined $fixed;
+        note('accepted', $id);
+        print '  ' . CWF::Privacy::acceptance_shown($fixed) . "\n";
+    }
+    return;
+}
+
+sub acceptance_id {
+    my ($line) = @_;
+    return (split /\t/, $line)[0];
+}
+
+sub write_report {
+    my $dir = "$R{dest}/.git/cwf-history-scrub";
+    mkdir $dir, 0700 or $!{EEXIST} or stop("cannot create the report directory ($!)");
+    my $report = '';
+    for my $kind (sort keys %{ $R{report} }) {
+        for my $value (sort keys %{ $R{report}{$kind} }) {
+            $report .= "$kind\t$value\n";
+        }
+    }
+    write_bytes("$dir/report", $report, mode => 0600);
+    write_bytes("$dir/map", join('', map { "$_ $R{new}{$_} $R{type}{$_}\n" }
+                                     grep { defined $R{type}{$_} } sort keys %{ $R{new} }), mode => 0600);
+    for my $kind (sort grep { $_ ne 'remapped' && $_ ne 'accepted' } keys %{ $R{report} }) {
+        print "$PROG: listed $kind: " . scalar(keys %{ $R{report}{$kind} }) . "\n";
+    }
+    return;
+}
+
+# ---- objects ---------------------------------------------------------------------
+
+# One `git cat-file --batch` for the whole run: a history is tens of thousands of
+# objects, too many for a spawn each and too large to capture at once. Pinned as
+# pinned_git pins: no replace refs, no grafts, no inherited shallow file, and no
+# inherited GIT_DIR pointing it at another repository.
+sub cat_file_batch {
+    my ($dest) = @_;
+    delete local @ENV{@CWF::Common::GIT_LOCATION_VARS, 'GIT_SHALLOW_FILE'};
+    local $ENV{GIT_GRAFT_FILE} = '/dev/null';
+    IPC::Open2::open2(my $out, my $in, 'git', '-C', $dest, '--no-replace-objects', 'cat-file', '--batch');
+    binmode $in;
+    binmode $out;
+    @R{qw(in out)} = ($in, $out);
+    return;
+}
+
+sub close_batch {
+    for my $k (qw(in out)) {
+        close $R{$k} if $R{$k};
+        delete $R{$k};
+    }
+    return;
+}
+
+sub read_object {
+    my ($id) = @_;
+    print { $R{in} } "$id\n";
+    my $h = readline $R{out};
+    stop('git cat-file stopped') unless defined $h;
+    my ($type, $size) = $h =~ /\A[0-9a-f]+ (\S+) ([0-9]+)\n\z/ or stop("object $id is missing");
+    my $data = '';
+    while (length $data < $size + 1) {
+        my $n = read $R{out}, $data, $size + 1 - length $data, length $data;
+        stop('git cat-file stopped') unless $n;
+    }
+    chop $data;
+    return ($type, $data);
+}
+
+sub blob_text {
+    my ($entry) = @_;
+    return (read_object($entry->{id}))[1];
+}
+
+# A loose object, written once (git's own format: zlib over `type len\0data`).
+sub write_object {
+    my ($type, $data) = @_;
+    my $raw = "$type " . length($data) . "\0$data";
+    my $id = Digest::SHA::sha1_hex($raw);
+    my $dir = "$R{dest}/.git/objects/" . substr($id, 0, 2);
+    my $path = "$dir/" . substr($id, 2);
+    unless (-e $path) {
+        mkdir $dir, 0755 unless -d $dir;
+        write_bytes($path, Compress::Zlib::compress($raw), mode => 0444);
+    }
+    unless ($R{newset}{$id}++) {
+        for my $len (7 .. $PFX_MAX) {
+            $R{pfx}{ substr($id, 0, $len) }++;
+        }
+    }
+    return $id;
+}
+
+sub rewrite_object {
+    my ($id) = @_;
+    my $type = $R{type}{$id} // stop("object $id is not in the repository");
+    return rewrite_root($id) if $type eq 'tree';
+    return $R{new}{$id} if defined $R{new}{$id};
+    my $new = $type eq 'commit' ? rewrite_commit($id)
+            : $type eq 'tag'    ? rewrite_tag($id)
+            :                     rewrite_blob($id);
+    $R{new}{$id} //= $new;
+    return $new;
+}
+
+# A whole tree (a commit's, or one a ref names): its paths start at the root, and
+# its script-hashes.json follows its files.
+sub rewrite_root {
+    my ($id) = @_;
+    return $R{root}{$id} if defined $R{root}{$id};
+    $R{root}{$id} = fix_manifest($id, rewrite_tree($id, '', ''));
+    $R{new}{$id} = $R{root}{$id};
+    return $R{root}{$id};
+}
+
+sub rewrite_blob {
+    my ($id) = @_;
+    return $R{new}{$id} if defined $R{new}{$id};
+    my (undef, $data) = read_object($id);
+    my $new = transform_text($data);
+    return $R{new}{$id} = $new eq $data ? $id : write_object('blob', $new);
+}
+
+# Header lines with their continuations, and the message.
+sub split_headers {
+    my ($raw) = @_;
+    my ($head, $msg) = $raw =~ /\A(.*?)\n\n(.*)\z/s ? ($1, $2) : ($raw =~ s/\n\z//r, undef);
+    my @h;
+    for my $l (split /\n/, $head) {
+        if ($l =~ /\A / && @h) { $h[-1][1] .= "\n$l" }
+        else                    { push @h, [split / /, $l, 2] }
+    }
+    return (\@h, $msg);
+}
+
+sub join_headers {
+    my ($h, $msg) = @_;
+    return join('', map { "$_->[0] $_->[1]\n" } @$h) . (defined $msg ? "\n$msg" : '');
+}
+
+sub rewrite_commit {
+    my ($id) = @_;
+    $R{busy}{$id} = 1;
+    my (undef, $raw) = read_object($id);
+    my ($h, $msg) = split_headers($raw);
+    my @out;
+    for my $f (@$h) {
+        my ($k, $v) = @$f;
+        if ($k eq 'tree') {
+            push @out, [tree => rewrite_root($v)];
+        } elsif ($k eq 'parent') {
+            push @out, [parent => $R{new}{$v} // rewrite_object($v)];
+        } elsif ($k =~ /\A(?:gpgsig|gpgsig-sha256|mergetag)\z/) {
+            note('signature-dropped', $id);
+        } else {
+            push @out, $f;
+        }
+    }
+    my $new = write_object('commit', join_headers(\@out, defined $msg ? transform_text($msg) : undef));
+    delete $R{busy}{$id};
+    return $R{new}{$id} = $new;
+}
+
+sub rewrite_tag {
+    my ($id) = @_;
+    my (undef, $raw) = read_object($id);
+    my ($h, $msg) = split_headers($raw);
+    my @out;
+    for my $f (@$h) {
+        if    ($f->[0] eq 'object') { push @out, [object => rewrite_object($f->[1])] }
+        elsif ($f->[0] eq 'tag')    { push @out, [tag => transform_ref($f->[1])] }
+        else                        { push @out, $f }
+    }
+    if (defined $msg && $msg =~ s/^-----BEGIN (?:PGP|SSH) SIGNATURE-----\n.*\z//ms) {
+        note('signature-dropped', $id);
+    }
+    return $R{new}{$id} = write_object('tag', join_headers(\@out, defined $msg ? transform_text($msg) : undef));
+}
+
+# ---- trees -------------------------------------------------------------------------
+
+sub parse_tree {
+    my ($data) = @_;
+    my @e;
+    while ($data =~ /\G([0-7]+) ([^\0]+)\0(.{20})/gcs) {
+        push @e, { mode => $1, name => $2, id => unpack('H*', $3) };
+    }
+    stop('a tree object does not parse') unless (pos($data) // 0) == length $data;
+    return \@e;
+}
+
+# A tree's entries, parsed once per object (trees never change), or undef when
+# $id is not a tree. Callers copy an entry before changing it.
+sub tree_of {
+    my ($id) = @_;
+    unless (exists $R{parsed}{$id}) {
+        my ($type, $data) = read_object($id);
+        $R{parsed}{$id} = $type eq 'tree' ? parse_tree($data) : undef;
+    }
+    return $R{parsed}{$id};
+}
+
+sub write_tree {
+    my ($entries) = @_;
+    my $key = sub {
+        my ($e) = @_;
+        return $e->{mode} eq '40000' ? "$e->{name}/" : $e->{name};
+    };
+    my $data = join '', map { "$_->{mode} $_->{name}\0" . pack('H*', $_->{id}) }
+                        sort { $key->($a) cmp $key->($b) } @$entries;
+    return write_object('tree', $data);
+}
+
+sub rewrite_tree {
+    my ($id, $old_prefix, $new_prefix) = @_;
+    my $key = "$id\0$old_prefix";
+    return $R{tree}{$key} if defined $R{tree}{$key};
+    $R{busy}{$id} = 1;
+    my $entries = tree_of($id) // stop("object $id is not a tree");
+    my @new;
+    # Subtrees first: a phase file's disposition names a round whose new digest
+    # its review directory gives.
+    for my $e (sort { ($b->{mode} eq '40000') <=> ($a->{mode} eq '40000') } @$entries) {
+        my $name = transform_name($e->{name});
+        my $old_path = length $old_prefix ? "$old_prefix/$e->{name}" : $e->{name};
+        my $new_path = length $new_prefix ? "$new_prefix/$name" : $name;
+        my $nid = $e->{mode} eq '40000'  ? rewrite_tree($e->{id}, $old_path, $new_path)
+                : $e->{mode} eq '160000' ? $e->{id}
+                :                          undef;
+        push @new, { %$e, name => $name, nid => $nid, old_path => $old_path, new_path => $new_path };
+    }
+    my %blob = map { $_->{name} => $_ } grep { !defined $_->{nid} } @new;
+    rewrite_bound(\%blob, $old_prefix);
+    for my $e (@new) {
+        $e->{nid} //= rewrite_blob($e->{id});
+    }
+    my $new = write_tree([map { { mode => $_->{mode}, name => $_->{name}, id => $_->{nid} } } @new]);
+    delete $R{busy}{$id};
+    $R{new}{$id} //= $new;
+    return $R{tree}{$key} = $new;
+}
+
+# ---- bindings ------------------------------------------------------------------------
+
+# Where a directory sits, from its path: a preserved run, a phase's review
+# directory, or any other directory (a task's, whose phase files carry records).
+sub place_of {
+    my ($prefix) = @_;
+    my %p;
+    if (my @m = $prefix =~ $RUN_DIR) {
+        %p = (kind => 'run', task => $m[0], family => $m[1], key => $m[3],
+              letter => CWF::TaskState::round_phase_letter($m[1], $m[2]));
+    } elsif (@m = $prefix =~ $PHASE_DIR) {
+        %p = (kind => 'phase-dir', task => $m[0], family => $m[1],
+              letter => CWF::TaskState::round_phase_letter($m[1], $m[2]));
+    } elsif (@m = $prefix =~ m{([^/]+)\z}) {
+        %p = (kind => 'dir', task => $m[0]);
+    } else {
+        return { kind => 'root' };
+    }
+    ($p{num}) = CWF::TaskPath::parse_dirname($p{task});
+    $p{identity} = CWF::ArtefactHelpers::record_identity($p{num}, $p{letter}) if defined $p{letter};
+    return \%p;
+}
+
+# The round record under the parser the closure gate reads it with, in whichever
+# format version it parses (a historic tree does not say), or undef.
+sub round_rec {
+    my ($octets, $p) = @_;
+    return undef unless defined $p->{num} && defined $p->{letter};
+    for my $version (qw(2.2 2.1)) {
+        my ($rec) = CWF::TaskState::round_record_parse($octets, family => $p->{family}, num => $p->{num},
+                                                       letter => $p->{letter}, key => $p->{key},
+                                                       version => $version);
+        return $rec if $rec;
+    }
+    return undef;
+}
+
+# The record-digest seal (CWF::ArtefactHelpers::record_digest over the lines
+# above the last) recomputed over changed bytes. Never trusted on its own: each
+# caller passes the result to the library parser that judges that record.
+sub reseal {
+    my ($octets, $identity) = @_;
+    my @l = map { s/\n\z//r } split /^/, $octets;
+    pop @l;
+    return join('', map { "$_\n" } @l) . 'digest ' . CWF::ArtefactHelpers::record_digest($identity, \@l) . "\n";
+}
+
+# Each record kind in a preserved run or a phase's review directory, judged by
+# the library parser the closure gate reads it with: whether $octets verifies.
+sub record_verifies {
+    my ($kind, $octets, $p) = @_;
+    return 0 unless defined $p->{num} && defined $p->{letter};
+    return round_rec($octets, $p) ? 1 : 0 if $kind eq 'round';
+    if ($kind eq 'resolutions') {
+        my ($rec) = CWF::TaskState::resolutions_parse($octets, num => $p->{num}, letter => $p->{letter},
+                                                       key => $p->{key});
+        return $rec ? 1 : 0;
+    }
+    my ($keys) = CWF::TaskState::parse_run_record($octets, num => $p->{num}, letter => $p->{letter},
+                                                  kind => $kind);
+    return $keys ? 1 : 0;
+}
+
+# Every binding among the blobs of the directory at $prefix, judged on their
+# current bytes: the one judgement both the rewrite (on the old bytes) and
+# verify (on the new) read. Each is { file, kind, what, ok }.
+sub bindings {
+    my ($prefix, $blob) = @_;
+    my $p = place_of($prefix);
+    my @c;
+    my $add = sub {
+        my (%b) = @_;
+        push @c, { %b, ok => $b{ok} ? 1 : 0 };
+    };
+    if ($p->{kind} eq 'run' && $blob->{round}) {
+        my $rec = round_rec(blob_text($blob->{round}), $p);
+        $add->(file => 'round', kind => 'round', what => 'its round record', ok => $rec);
+        if ($rec) {
+            for my $lens (sort keys %{ $rec->{lens_detail} }) {
+                my $bound = $rec->{lens_detail}{$lens}{body} or next;
+                my $rep = $blob->{"$lens.md"} or next;
+                # The bound covers the report's last bytes: the Author Response
+                # is inserted above them, after the report was preserved.
+                my ($from) = CWF::ReportPreserve::author_response_region(blob_text($rep), $bound);
+                $add->(file => "$lens.md", kind => 'body', what => 'its body bound', ok => defined $from,
+                       bound => $bound);
+            }
+        } else {
+            # A round that does not verify gives no bound to trust: every
+            # report is bound through it.
+            for my $name (sort grep { /\.md\z/ } keys %$blob) {
+                $add->(file => $name, kind => 'body', what => 'its round record', ok => 0);
+            }
+        }
+        if ($blob->{resolutions}) {
+            $add->(file => 'resolutions', kind => 'record', what => 'its record',
+                   ok => record_verifies('resolutions', blob_text($blob->{resolutions}), $p));
+        }
+    } elsif ($p->{kind} eq 'phase-dir') {
+        for my $kind (grep { $blob->{$_} } qw(migrated discarded)) {
+            $add->(file => $kind, kind => 'record', what => 'its record',
+                   ok => record_verifies($kind, blob_text($blob->{$kind}), $p));
+        }
+    } elsif ($p->{kind} eq 'dir') {
+        for my $name (sort grep { /\.md\z/ } keys %$blob) {
+            my $letter = CWF::WorkflowFiles::phase_letter_of($name) // next;
+            my $identity = CWF::ArtefactHelpers::record_identity($p->{num}, $letter) // next;
+            my @l = split /^/, blob_text($blob->{$name});
+            my $d = CWF::TaskState::disposition_seal_verifies(\@l, $identity);
+            $add->(file => $name, kind => 'disposition', what => 'its disposition', ok => $d->{verified},
+                   why => $d->{why})
+                if $d;
+            my $m = CWF::TaskState::off_record_evidence_verify(\@l);
+            $add->(file => $name, kind => 'marker', what => 'its off-record evidence marker', ok => $m)
+                if defined $m;
+        }
+    }
+    return \@c;
+}
+
+# FR5c's rule for one binding: recompute when it verified; list it when it did
+# not and the rewrite leaves it as it was; otherwise stop, naming the file.
+sub guarded {
+    my ($e, $ok, $old, $new, $what) = @_;
+    if ($new ne $old && !$ok) {
+        stop(display($e->{new_path}) . ": $what does not verify, and the rewrite would change it");
+    }
+    note('binding-failed-before', display($e->{new_path})) unless $ok;
+    $e->{nid} = $new eq $old ? $e->{id} : write_object('blob', $new);
+    return;
+}
+
+# The blobs of one directory that carry a binding, rewritten under its guard.
+sub rewrite_bound {
+    my ($blob, $prefix) = @_;
+    my %check;
+    for my $c (@{ bindings($prefix, $blob) }) {
+        push @{ $check{ $c->{file} } }, $c;
+    }
+    return unless %check;
+    my $p = place_of($prefix);
+    if ($p->{kind} eq 'run') {
+        run_dir($blob, $p, \%check);
+    } elsif ($p->{kind} eq 'phase-dir') {
+        for my $name (sort keys %check) {
+            record_blob($blob->{$name}, $name, $p, $check{$name}[0]);
+        }
+    } else {
+        for my $name (sort keys %check) {
+            phase_file($blob->{$name}, $p, $check{$name});
+        }
+    }
+    return;
+}
+
+# A preserved run: each report's body bound, then the round, which carries the
+# new bounds, resealed; the resolutions record on its own.
+sub run_dir {
+    my ($blob, $p, $check) = @_;
+    my $identity = $p->{identity};
+    my $re = $blob->{round};
+    my $round = blob_text($re);
+    my $round_ok = $check->{round}[0]{ok};
+    my $new_round = transform_text($round);
+    for my $name (sort grep { /\.md\z/ } keys %$check) {
+        my $c = $check->{$name}[0];
+        my $rep = $blob->{$name};
+        my $old = blob_text($rep);
+        my $new = transform_text($old);
+        my $nb;
+        if ($c->{ok}) {
+            # The bound body and what sits above it are rewritten apart, so the
+            # new bound covers exactly the rewritten body.
+            my (undef, $to) = CWF::ReportPreserve::author_response_region($old, $c->{bound});
+            my $body = transform_text(substr($old, $to));
+            $new = transform_text(substr($old, 0, $to)) . $body;
+            $nb = [length $body, substr(Digest::SHA::sha256_hex($body), 0, 12)];
+        }
+        guarded($rep, $c->{ok}, $old, $new, $c->{what});
+        next if $new eq $old || !$round_ok;
+        my $lens = $name =~ s/\.md\z//r;
+        stop(display($rep->{new_path}) . ': its new body bound could not be computed') unless $nb;
+        $new_round =~ s/^(lens \Q$lens\E .* body )[0-9]+ [0-9a-f]{12}$/$1$nb->[0] $nb->[1]/m
+            or stop(display($re->{new_path}) . ": the round record has no body bound for $lens to update");
+    }
+    $new_round = resealed($re, $round_ok, $round, $new_round, 'round', $p);
+    guarded($re, $round_ok, $round, $new_round, 'its round record');
+    my ($od) = $round =~ /^digest ([0-9a-f]{12})$/m;
+    my ($nd) = $new_round =~ /^digest ([0-9a-f]{12})$/m;
+    $R{digest}{"$identity\0$p->{key}"} = [$od, $nd] if defined $od && defined $nd;
+    if (my $c = $check->{resolutions}) {
+        record_blob($blob->{resolutions}, 'resolutions', $p, $c->[0]);
+    }
+    return;
+}
+
+# One digest-sealed record (resolutions, migrated, discarded): transformed,
+# resealed when it verified, and guarded.
+sub record_blob {
+    my ($e, $kind, $p, $c) = @_;
+    my $old = blob_text($e);
+    my $new = resealed($e, $c->{ok}, $old, transform_text($old), $kind, $p);
+    guarded($e, $c->{ok}, $old, $new, $c->{what});
+    return;
+}
+
+# $new resealed when the old record verified and the rewrite changed it, then
+# judged by the library's parser: a reseal that does not verify stops the run.
+sub resealed {
+    my ($e, $ok, $old, $new, $kind, $p) = @_;
+    return $new unless $ok && $new ne $old;
+    my $sealed = reseal($new, $p->{identity});
+    stop(display($e->{new_path}) . ': the resealed record does not verify')
+        unless record_verifies($kind, $sealed, $p);
+    return $sealed;
+}
+
+# A phase file: the text, then its disposition's digest-of-round and digest,
+# then its off-record evidence marker, each under its guard. A change anywhere
+# in the file counts, since each digest covers more than its own line.
+sub phase_file {
+    my ($e, $p, $checks) = @_;
+    my %ok = map { $_->{kind} => $_->{ok} } @$checks;
+    my $identity = CWF::ArtefactHelpers::record_identity($p->{num},
+                                                         CWF::WorkflowFiles::phase_letter_of($e->{name}));
+    my $old = blob_text($e);
+    my $new = transform_text($old);
+    my $where = display($e->{new_path});
+    my ($d) = grep { $_->{kind} eq 'disposition' } @$checks;
+    my $unsealed = exists $ok{disposition} && !$ok{disposition} && ($d->{why} // '') eq '<no digest>';
+    # A broken seal on a file the owner named with --reseal-broken is resealed,
+    # with a note saying so, whether or not the rewrite changes the file.
+    my $ack = exists $RESEAL{$where};
+    my $ack_d = $ack && exists $ok{disposition} && !$ok{disposition} && !$unsealed;
+    my $ack_m = $ack && exists $ok{marker} && !$ok{marker};
+    if ($ack_d || $ack_m) {
+        $RESEAL{$where}++;
+        note('resealed-broken', $where);
+    }
+    if (exists $ok{disposition}) {
+        $new =~ s{^((?:superseded \S+ )?round ($KEY) digest-of-round )([0-9a-f]{12})$}{
+            my $m = $R{digest}{"$identity\0$2"};
+            $1 . ($m && $m->[0] eq $3 ? $m->[1] : $3)
+        }gme;
+        if ($ack_d) {
+            my @nl = split /^/, $new;
+            my $why = CWF::TaskState::_disposition_reseal_acknowledged(\@nl, $identity, $RESEAL_NOTE);
+            stop("$where: its disposition could not be resealed ($why)") if defined $why;
+            $new = join '', @nl;
+        } elsif ($new ne $old && $unsealed) {
+            # Written before records were sealed: there is no seal to break, and
+            # none is added, so the record reads exactly as unverified as before.
+            note('unsealed-record', $where);
+        } elsif ($new ne $old) {
+            stop("$where: its disposition does not verify, and the rewrite would change it")
+                unless $ok{disposition};
+            my @nl = split /^/, $new;
+            my $why = CWF::TaskState::disposition_reseal(\@nl, [split /^/, $old], $identity);
+            stop("$where: its disposition could not be resealed ($why)") if defined $why;
+            $new = join '', @nl;
+        } elsif (!$ok{disposition}) {
+            note('binding-failed-before', $where);
+        }
+    }
+    if (exists $ok{marker}) {
+        if ($ack_m) {
+            # Last: the marker's digest covers every other line of the file.
+            my @nl = split /^/, $new;
+            my $why = CWF::TaskState::_off_record_evidence_reseal_acknowledged(\@nl, $RESEAL_NOTE);
+            stop("$where: its off-record evidence marker could not be resealed ($why)") if defined $why;
+            $new = join '', @nl;
+        } elsif ($new ne $old) {
+            stop("$where: its off-record evidence marker does not verify, and the rewrite would "
+               . 'change it') unless $ok{marker};
+            my @nl = split /^/, $new;
+            my $why = CWF::TaskState::off_record_evidence_reseal(\@nl, [split /^/, $old]);
+            stop("$where: its off-record evidence marker could not be resealed ($why)") if defined $why;
+            $new = join '', @nl;
+        } elsif (!$ok{marker}) {
+            note('binding-failed-before', $where);
+        }
+    }
+    $e->{nid} = $new eq $old ? $e->{id} : write_object('blob', $new);
+    return;
+}
+
+# ---- script-hashes.json --------------------------------------------------------------
+
+sub sha256_of {
+    my ($blob) = @_;
+    return $R{sha}{$blob} //= Digest::SHA::sha256_hex((read_object($blob))[1]);
+}
+
+# A manifest blob's entries ([path, sha256]), or undef when it does not decode.
+sub manifest_entries {
+    my ($blob) = @_;
+    my $j = eval { JSON::PP->new->decode((read_object($blob))[1]) };
+    return undef unless ref $j eq 'HASH';
+    my @e;
+    for my $sec (grep { ref $j->{$_} eq 'HASH' } sort keys %$j) {
+        for my $ent (grep { ref eq 'HASH' && defined $_->{path} && defined $_->{sha256} }
+                     values %{ $j->{$sec} }) {
+            push @e, [$ent->{path}, $ent->{sha256}];
+        }
+    }
+    return \@e;
+}
+
+# The manifest at a root: an entry whose file the rewrite changed is recomputed
+# when it matched the old file, and listed (`rehashed`); an entry that did not
+# match is listed (`binding-failed-before`), changed or not, so verify can tell
+# it from one the rewrite broke.
+sub fix_manifest {
+    my ($old_root, $new_root) = @_;
+    my $om = path_blob($old_root, $MANIFEST) // return $new_root;
+    my $nm = path_blob($new_root, $MANIFEST) // return $new_root;
+    my $entries = manifest_entries($om);
+    unless ($entries) {
+        note('binding-failed-before', display($MANIFEST));
+        return $new_root;
+    }
+    my (undef, $text) = read_object($nm);
+    my $out = $text;
+    for my $ent (@$entries) {
+        my ($path, $recorded) = @$ent;
+        my $new_path = join '/', map { transform_name($_) } split m{/}, $path;
+        my $ob = path_blob($old_root, $path) // next;
+        my $old_sha = sha256_of($ob);
+        my $nb = path_blob($new_root, $new_path);
+        my $changed = defined $nb && $nb ne $ob;
+        if ($recorded ne $old_sha) {
+            # FR5c: a binding that already failed may be left, but not changed.
+            stop('a ' . display($MANIFEST) . ' entry that did not verify before the rewrite '
+                 . 'covers a file the rewrite changes: ' . display($new_path)) if $changed;
+            note('binding-failed-before', display("$MANIFEST: $new_path"));
+            next;
+        }
+        next unless $changed;
+        my $new_sha = sha256_of($nb);
+        $out =~ s/\Q$old_sha\E/$new_sha/g;
+        note('rehashed', display($new_path));
+    }
+    return $new_root if $out eq $text;
+    return set_path($new_root, [split m{/}, $MANIFEST], write_object('blob', $out));
+}
+
+sub path_blob {
+    my ($tree, $path) = @_;
+    for my $part (split m{/}, $path) {
+        my $entries = tree_of($tree) or return undef;
+        my ($e) = grep { $_->{name} eq $part } @$entries or return undef;
+        $tree = $e->{id};
+    }
+    return $tree;
+}
+
+sub set_path {
+    my ($tree, $parts, $blob) = @_;
+    my @entries = map { { %$_ } } @{ tree_of($tree) };
+    my ($e) = grep { $_->{name} eq $parts->[0] } @entries;
+    $e->{id} = @$parts == 1 ? $blob : set_path($e->{id}, [@$parts[1 .. $#$parts]], $blob);
+    return write_tree(\@entries);
+}
+
+# ---- text --------------------------------------------------------------------------
+
+# Locations and terms fixed, then object names remapped. Binary content is left.
+sub transform_text {
+    my ($octets) = @_;
+    return $octets if $octets =~ /\0/ || !eval { decode_text($octets); 1 };
+    my ($out, $why) = CWF::Privacy::fix_clear($R{dest}, $octets, locs => $R{locs}, state => $R{state});
+    stop("the transform failed ($why)") unless defined $out;
+    $out =~ s{($PROTECTED)|$HEX_RUN}{ defined $1 ? $1 : remap_hex($2) }ge;
+    return $out;
+}
+
+# A tree entry, ref or tag name, once per name (each is a scanner run). A run
+# key names a directory and is kept.
+sub transform_name {
+    my ($name) = @_;
+    return $R{name}{$name} if defined $R{name}{$name};
+    return $R{name}{$name} = $name if $name =~ $CWF::Common::RUN_KEY_RE;
+    my $new = transform_text($name);
+    stop('a name would be rewritten to one that is not a name') if $new !~ /\A[^\/\0\n]+\z/;
+    return $R{name}{$name} = $new;
+}
+
+# Whether a location-shape finding is one this rewrite fixes. The scanner judges
+# "own" by the repository it runs in, DEST, while the rewrite fixes ORIGIN's
+# locations (and each --extra-location): the flagged line is read and judged by
+# that set. Verify re-scans afterwards, so a judgement too generous here still
+# fails the run.
+sub own_location_finding {
+    my ($f) = @_;
+    return 0 unless $f->{line} && grep { $_ eq ($f->{rule} // '') } @CWF::Privacy::LOCATION_RULES;
+    my ($type, $obj) = ($f->{where} // '') =~ /\A(commit|tag) ([0-9a-f]+) message\z/;
+    ($type, $obj) = ('blob', $1) if !$type && ($f->{where} // '') =~ / \(([0-9a-f]+)\)\z/;
+    return 0 unless $type;
+    my $text = git_read('cat-file', $type, $obj);
+    $text = (split /\n\n/, $text, 2)[1] // '' if $type ne 'blob';
+    my $line = (split /\n/, $text)[ $f->{line} - 1 ];
+    return defined $line && CWF::ReportPreserve::normalise_paths($line, $R{locs}) ne $line;
+}
+
+# A ref name, or the name a tag object carries. A label may hold spaces, which
+# a ref cannot: its words are joined with '-', and git judges the result.
+sub transform_ref {
+    my ($name) = @_;
+    my $new = join '/', map { transform_name($_) =~ s/\s+/-/gr } split m{/}, $name;
+    return $new if $new eq $name;
+    my (undef, $c) = capture_git({ stderr => 'capture' }, 'check-ref-format', '--allow-onelevel', $new);
+    stop('a ref name would be rewritten to one git refuses: ' . display($new)) if $c;
+    return $new;
+}
+
+# The old objects whose names start with $h.
+sub candidates {
+    my ($h) = @_;
+    my $old = $R{old};
+    my ($lo, $hi) = (0, scalar @$old);
+    while ($lo < $hi) {
+        my $mid = int(($lo + $hi) / 2);
+        if ($old->[$mid] lt $h) { $lo = $mid + 1 } else { $hi = $mid }
+    }
+    my @c;
+    while ($lo < @$old && index($old->[$lo], $h) == 0) { push @c, $old->[$lo++] }
+    return @c;
+}
+
+# Whether the first $len hex of the new object $new also begin another object's
+# name, old or new.
+sub abbrev_taken {
+    my ($new, $len) = @_;
+    my $p = substr($new, 0, $len);
+    return 1 if candidates($p) > 0;
+    return ($R{pfx}{$p} // 0) > 1 if $len <= $PFX_MAX;
+    for my $id (keys %{ $R{newset} }) {
+        return 1 if $id ne $new && index($id, $p) == 0;
+    }
+    return 0;
+}
+
+sub remap_hex {
+    my ($h) = @_;
+    my $plain = $h =~ /[a-f]/ && $h =~ /[0-9]/;   # all digits or all letters: rarely a name
+    my @c = candidates($h);
+    if (@c != 1) {
+        note(@c ? 'ambiguous' : 'unresolved', $h) if $plain;
+        return $h;
+    }
+    my $old = $c[0];
+    my $new = $R{new}{$old};
+    if (!defined $new && !$R{busy}{$old} && $R{type}{$old} =~ /\A(?:tree|blob)\z/) {
+        $new = rewrite_object($old);
+    }
+    unless (defined $new) {
+        note('forward-reference', $h);
+        return $h;
+    }
+    return $h if $new eq $old;
+    my $len = length $h;
+    my $taken = 1;
+    while ($len < 40 && $taken) {
+        $taken = abbrev_taken($new, $len);
+        $len++ if $taken;
+    }
+    my $abbr = substr($new, 0, $len);
+    note('remapped', $abbr);
+    return $abbr;
+}
+
+# ---- verify ------------------------------------------------------------------------
+
+sub verify {
+    my ($dest) = @_;
+    $R{dest} = $dest;
+    my @fail;
+    my $state = CWF::Privacy::scanner_probe($R{argv}, $dest, cwf => 1);
+    if ($state->{state} ne 'configured') {
+        print {*STDERR} "$PROG: verify: the privacy scanner is broken: $state->{why}\n";
+        return 1;
+    }
+    my $scan = history_scan($dest, $state);
+    push @fail, $scan->{ran} ? (map { 'finding: ' . CWF::Privacy::finding_line($_) } @{ $scan->{findings} })
+                             : $scan->{broken};
+    my ($report) = read_bytes("$dest/.git/cwf-history-scrub/report");
+    my %listed;
+    for my $line (split /\n/, $report // '') {
+        my ($k, $v) = split /\t/, $line, 2;
+        $listed{$k}{$v} = 1;
+    }
+    push @fail, verify_acceptances($dest, $listed{accepted} || {});
+    my ($objs, $c) = pinned_git($dest, 'rev-list', '--objects', '--all');
+    push @fail, 'git rev-list failed' if $c;
+    $R{old} = [sort map { (split / /)[0] } split /\n/, $objs // ''];
+    for my $abbr (sort keys %{ $listed{remapped} || {} }) {
+        push @fail, "a remapped name does not resolve to one reachable object: $abbr"
+            unless candidates($abbr) == 1;
+    }
+    cat_file_batch($dest);
+    my %listed_path = map { %{ $listed{$_} || {} } } qw(binding-failed-before unsealed-record);
+    my %seen;
+    for my $root (verify_roots($dest)) {
+        push @fail, check_tree($root, '', \%seen, \%listed_path);
+        push @fail, check_manifest($root, \%listed_path);
+    }
+    close_batch();
+    my ($fout, $fc, undef, $ferr) = capture_git({ chdir => $dest, stderr => 'capture' },
+                                                'fsck', '--full', '--unreachable', '--no-reflogs',
+                                                '--no-progress');
+    push @fail, 'git fsck failed: ' . display(($ferr // '') =~ s/\s+\z//r) if $fc;
+    my $unreachable = () = ($fout // '') =~ /^unreachable /mg;
+    push @fail, "$unreachable unreachable object(s) remain in DEST: the old history is not gone"
+        if $unreachable;
+    if (@fail) {
+        my %u;
+        print {*STDERR} "$PROG: verify failed:\n", map { "  $_\n" } grep { !$u{$_}++ } @fail;
+        return 1;
+    }
+    print "$PROG: verified: the history scan is clean outside the acceptance record, every "
+        . "acceptance line was checked against the ledger, every remapped name resolves, every "
+        . "binding verifies, no old object remains, git fsck is clean\n";
+    return 0;
+}
+
+# Every acceptance line at DEST's HEAD is one the rewrite checked against the
+# owner's ledger (the report's `accepted` list).
+sub verify_acceptances {
+    my ($dest, $accepted) = @_;
+    my ($octets, $why) = CWF::Privacy::committed_blob($dest, 'HEAD', $ALLOW);
+    return $why if defined $why;
+    my ($lines, $lwhy) = CWF::Privacy::acceptance_lines($octets);
+    return "$ALLOW at HEAD is malformed ($lwhy)" unless $lines;
+    my @fail;
+    for my $line (@$lines) {
+        my $id = acceptance_id($line);
+        push @fail, "an acceptance line at HEAD was not checked against the ledger: id $id"
+            unless $accepted->{$id};
+    }
+    return @fail;
+}
+
+# Every root tree in DEST: each commit's, and each a ref names directly or
+# through tags (a review round's kept end tree).
+sub verify_roots {
+    my ($dest) = @_;
+    my @roots;
+    for my $commit (grep { length } split /\n/, (pinned_git($dest, 'rev-list', '--all'))[0] // '') {
+        my ($tree) = (read_object($commit))[1] =~ /\Atree ([0-9a-f]{40})/;
+        push @roots, $tree if defined $tree;
+    }
+    my ($refs) = pinned_git($dest, 'for-each-ref', '--format=%(objectname) %(objecttype)');
+    for my $ref (split /\n/, $refs // '') {
+        my ($id, $type) = split / /, $ref;
+        my %tag_seen;
+        while ($type eq 'tag' && !$tag_seen{$id}++) {
+            ($id, $type) = (read_object($id))[1] =~ /\Aobject ([0-9a-f]{40})\ntype (\w+)\n/
+                or last;
+        }
+        push @roots, $id if $type eq 'tree';
+    }
+    my %u;
+    return grep { !$u{$_}++ } @roots;
+}
+
+# Every binding in the tree at $prefix, but those listed as failing before.
+sub check_tree {
+    my ($id, $prefix, $seen, $listed) = @_;
+    return () if $seen->{"$id\0$prefix"}++;
+    my $entries = tree_of($id) // return ('not a tree: ' . display(length $prefix ? $prefix : '(root)'));
+    my %blob = map { $_->{name} => $_ } grep { $_->{mode} =~ /\A1[02]/ } @$entries;
+    my @fail;
+    for my $c (@{ bindings($prefix, \%blob) }) {
+        next if $c->{ok};
+        my $shown = display(length $prefix ? "$prefix/$c->{file}" : $c->{file});
+        push @fail, "a binding does not verify: $shown" unless $listed->{$shown};
+    }
+    for my $t (grep { $_->{mode} eq '40000' } @$entries) {
+        push @fail, check_tree($t->{id}, length $prefix ? "$prefix/$t->{name}" : $t->{name}, $seen, $listed);
+    }
+    return @fail;
+}
+
+# Every script-hashes.json entry at a root matches its file, but those listed
+# as failing before.
+sub check_manifest {
+    my ($root, $listed) = @_;
+    my $m = path_blob($root, $MANIFEST) // return ();
+    my $entries = manifest_entries($m);
+    unless ($entries) {
+        return $listed->{ display($MANIFEST) } ? () : ('a binding does not verify: ' . display($MANIFEST));
+    }
+    my @fail;
+    for my $ent (@$entries) {
+        my ($path, $recorded) = @$ent;
+        my $b = path_blob($root, $path) // next;
+        next if sha256_of($b) eq $recorded;
+        my $shown = display("$MANIFEST: $path");
+        push @fail, "a binding does not verify: $shown" unless $listed->{$shown};
+    }
+    return @fail;
+}

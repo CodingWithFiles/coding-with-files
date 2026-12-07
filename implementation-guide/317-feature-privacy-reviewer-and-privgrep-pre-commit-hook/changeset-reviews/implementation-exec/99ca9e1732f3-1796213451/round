@@ -1,0 +1,13 @@
+task 317 phase f
+start 99ca9e1732f36f2e8e2813c2af006313665e4aff
+end 602aafdeb71ade737531da8b2d95d5cebc64827f
+lens security findings 3 security 1,2,3 body 7570 9c9363807ba6
+lens best-practice findings 5 body 7392 0e145da0da43
+lens improvements findings 5 body 6515 e7df9881465a
+lens robustness findings 5 security 1,3 body 6808 712ec6060640
+lens misalignment findings 5 body 6899 1b594d8b689f
+lens privacy no findings
+limit 3
+ignored cc3d768c64ef
+head ede8bc66201fb62ec02ac3e741ce7e182f306f0b
+digest 2060a4b1b6dc

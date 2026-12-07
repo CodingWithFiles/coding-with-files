@@ -37,7 +37,7 @@ use constant {
 
 our @EXPORT_OK = qw(
     check checked expected_for_head with_lock read_stack describe_line
-    push_task pop_task clear_stack sync_head create_allowed end_guard
+    push_task pop_task clear_stack sync_head create_allowed end_guard end_guard_undo
     delete_check delete_pop
     STACK_FILE LOCK_FILE DETACHED STATE_DOC
 );
@@ -425,6 +425,32 @@ sub end_guard {
         _pop_frame_top($lines) if @frame && $frame[-1] eq $name && task_is_terminal($task);
     }) if $before;
     return $result;
+}
+
+=head2 end_guard_undo($file, \&restore)
+
+Undoes an C<end_guard> write whose commit then failed (Task 317): C<restore>
+writes the old status back first, so the task has not ended, and only then is it
+pushed back if C<end_guard> had popped it (C<push_task> refuses an ended task).
+Returns 1; dies, naming the step, when either fails.
+
+=cut
+
+sub end_guard_undo {
+    my ($file, $restore) = @_;
+    eval { $restore->(); 1 } or die "restoring the status failed: $@";
+    my $task = _task_of_file($file);
+    return 1 unless $task && !task_is_terminal($task);
+    my $name = basename($task->{full_path});
+    # Read and pushed under one lock, as end_guard decides and acts; push_task
+    # takes it re-entrantly.
+    eval {
+        with_lock(sub {
+            push_task($task->{num}) unless grep { $_ eq $name } @{ checked()->{frame} };
+        });
+        1;
+    } or die "the status was restored, but pushing the task back failed: $@";
+    return 1;
 }
 
 =head2 delete_check($dirname, $num)

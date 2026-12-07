@@ -1,0 +1,27 @@
+# Local knowledge any developer's machine leaks. Generic: no names in here.
+
+rule private-term
+  terms    @config/terms
+  message  private term
+  fix      remove it, or replace it with its label; a listed term cannot be accepted
+
+rule home-path
+  pattern  (?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9_.\-]*
+  allow    \A/(?:home|Users)/(?:user|username|me|you|example|alice|bob)\z
+  message  home directory path
+  fix      make it relative, or use a placeholder such as /home/<user>
+
+rule windows-home
+  pattern  [A-Za-z]:\\+Users\\+[A-Za-z0-9_][A-Za-z0-9_.\-]*
+  message  Windows home directory path
+  fix      make it relative, or use a placeholder such as C:\Users\<user>
+
+rule dashed-home
+  pattern  -(?:home|Users)-[A-Za-z0-9_.]+-
+  message  home path in its dashed spelling (a tool's per-project directory name)
+  fix      remove it, or use a placeholder such as -~
+
+rule agent-scratch
+  pattern  /tmp/claude-\d+
+  message  per-user agent scratch path
+  fix      use /tmp/claude-{uid}, or <scratch> for the CwF scratch parent

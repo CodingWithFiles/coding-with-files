@@ -4508,9 +4508,9 @@ subtest 'LC-16/LC-17: epoch-less runs refuse and are each named; keyed, they pas
 
 sub put_migrated {
     my ($task_dir, @keys) = @_;
-    my ($octets, $why) = CWF::TaskState::compose_migrated_record(task => '1', letter => 'f',
+    my ($octets, $why) = CWF::TaskState::compose_run_record(task => '1', letter => 'f',
                                                                   keys => \@keys);
-    die "compose_migrated_record: $why" unless defined $octets;
+    die "compose_run_record: $why" unless defined $octets;
     CWFTest::Fixtures::write_file_bytes("$task_dir/changeset-reviews/implementation-exec/migrated",
                                         $octets);   # octets, as composed
 }

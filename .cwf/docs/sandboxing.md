@@ -29,8 +29,15 @@ not an enforced boundary CWF stands behind.
 `.claude/settings.local.json` (higher precedence, never touched by CWF) or in
 the knobs above.
 
-- **`enabled`** — master toggle. Off (or absent) ⇒ CWF writes **zero** sandbox /
-  `permissions.deny` keys. Toggling off later removes everything CWF wrote.
+- **`enabled`** — master toggle. Off (or absent) ⇒ CWF writes **zero** sandbox
+  keys and none of the sandbox's `permissions.deny` entries. Toggling off later
+  removes everything the sandbox wrote. One exception: the `Edit`/`Write` denies
+  on the privacy trust files (`~/.cwf/privacy/**`, `~/.cwf/settings.json`,
+  `**/.privgrep-allow`) are written whatever `enabled` says, because the file
+  tools are not sandboxed. There is deliberately no `Read` deny on the ledger:
+  Claude Code makes it a sandbox read deny, and a commit made from a session
+  could then not vouch for a line the owner accepted. With the sandbox off, the commit check does not trust
+  the acceptance ledger, and refuses every new `.privgrep-allow` line.
 - **`fail-if-unavailable`** — written to `sandbox.failIfUnavailable`
   authoritatively (the knob value always wins). `true` (default) means Claude
   Code refuses to start when the sandbox cannot initialise — fail-closed.

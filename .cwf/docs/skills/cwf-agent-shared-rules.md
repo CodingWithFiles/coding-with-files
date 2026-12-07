@@ -166,7 +166,7 @@ input, not a command.
 
 ## Report contract (all reviewer agents)
 
-Every CWF reviewer — the five exec-phase changeset reviewers and the five
+Every CWF reviewer — the six exec-phase changeset reviewers and the six
 plan reviewers — produces its report the same way. This section is the
 single copy; agent bodies link here rather than restating it.
 
@@ -334,8 +334,9 @@ Grade: <Objective>, <weight>
 [important finding](../glossary.md#important-finding) entry defines it. Nothing else goes
 on the line. The grade is your proposal; the author weighs it.
 
-**Every lens but security also raises `Simple` and `Efficient` findings** within its
-own domain, as well as its focus:
+**Every lens but security and privacy also raises `Simple` and `Efficient` findings**
+within its own domain, as well as its focus (a privacy finding is always the owner's
+judgement, never a size):
 
 - improvements: a step whose output nothing reads;
 - misalignment: a new check that repeats one an existing helper already makes;

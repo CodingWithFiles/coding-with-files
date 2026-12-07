@@ -1,0 +1,10 @@
+task 317 phase g
+start b4516a2229dd4109e18901c389d5605953656b2b
+end 5e5c2420e1d9f504d2607d735489d36b44a6af1b
+lens security capture-absent
+lens best-practice findings 1 body 4014 fb0f375a9dc5
+lens privacy no findings
+limit 3
+ignored cc3d768c64ef
+head da100e43d457cb64791afadef04f42de3800dae2
+digest b3225b078cf6

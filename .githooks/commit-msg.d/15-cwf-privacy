@@ -1,0 +1,5 @@
+#!/bin/sh
+# CwF's commit-msg part: the privacy check on the commit message (Task 317). It
+# only refuses; it never changes the message. With no privacy scanner
+# configured and no privacy.required, it passes.
+exec "${0%/*}/../../.cwf/scripts/command-helpers/cwf-privacy-check" --message="$1"

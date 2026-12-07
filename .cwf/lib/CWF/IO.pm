@@ -21,7 +21,8 @@ use Encode ();
 our @EXPORT_OK = qw(
     init_script
     read_bytes read_text read_json read_context_block each_line
-    is_content_fault is_not_object read_stdin_bytes read_stdin_line read_tty_line
+    is_content_fault is_not_object is_json_bool read_stdin_bytes read_stdin_line read_tty_line
+    confirm_typed
     write_bytes write_text write_json append_text
     capture_cmd run_quiet print_bytes
     decode_text encode_text display
@@ -267,6 +268,13 @@ sub read_json {
     return ($data, undef, $st);
 }
 
+# is_json_bool($v) — a JSON boolean, or 0/1 from a round-trip: the one test the
+# config readers share for a decoded boolean.
+sub is_json_bool {
+    my ($v) = @_;
+    return ref($v) eq 'JSON::PP::Boolean' || (defined $v && !ref($v) && $v =~ /\A[01]\z/);
+}
+
 # read_context_block($path) — the `# changeset-context:` block at the head of a
 # changeset artefact, as its `#` lines: the one reader for the parties that bind
 # to it (CWF::ReportPreserve's over-cap fact, cwf-record-code-review-disposition's
@@ -354,6 +362,25 @@ sub read_tty_line {
     my $line = _read_line($tty, 'the terminal');
     close $tty;
     return defined $line ? ($line, undef, undef, undef) : (undef, 'eof', undef, undef);
+}
+
+# confirm_typed($prompt, $want) -> () when the owner typed exactly $want at the
+# controlling terminal, else ($why, $phrase): $why is 'mismatch' (an answer that
+# was not $want) or 'terminal' (no answer could be read), and $phrase says so for
+# a person. Callers branch on $why, never on the phrase. Each adds its own
+# remedy and its own checks before it (a stdin test, a name allowlist). This is
+# friction, not a control: a session can make a terminal of its own.
+sub confirm_typed {
+    my ($prompt, $want) = @_;
+    my ($answer, $tty_why) = read_tty_line($prompt);
+    my %no = ('no-terminal'  => 'there is no controlling terminal',
+              'write-failed' => 'the prompt could not be written to the terminal',
+              eof            => 'no answer (end of input)');
+    # An unknown reason refuses too: a failure is never read as a yes.
+    return ('terminal', $no{$tty_why} // "the terminal could not be read ($tty_why)")
+        if defined $tty_why;
+    return () if $answer eq $want;
+    return ('mismatch', 'the confirmation did not match');
 }
 
 # --- Writes -----------------------------------------------------------------
@@ -533,8 +560,8 @@ my @GIT_ENV_SCRUB = qw(
     GIT_ATTR_NOSYSTEM
 );
 
-my %CAPTURE_OPTS   = map { $_ => 1 } qw(chdir env stderr unset stdin);
-my %CAPTURE_STDERR = map { $_ => 1 } qw(inherit discard merge);
+my %CAPTURE_OPTS   = map { $_ => 1 } qw(chdir env stderr unset stdin timeout);
+my %CAPTURE_STDERR = map { $_ => 1 } qw(inherit discard merge capture);
 
 # The child's setup, shared by capture_cmd and run_quiet: the environment scrub
 # and the caller's env, then chdir. Runs in the child only; every failure is
@@ -566,21 +593,33 @@ sub _child_env {
 #   chdir  => <path>        run the child there (default: inherit)
 #   env    => \%vars        set in the child AFTER the scrub
 #   unset  => \@names       removed in the child on top of the scrub
-#   stderr => 'inherit'|'discard'|'merge'   default 'inherit'
+#   stderr => 'inherit'|'discard'|'merge'|'capture'   default 'inherit';
+#                           'capture' returns it, as bytes, as a fourth value
+#                           (through an unnamed temporary file, so a large
+#                           stderr cannot block the child)
 #   stdin  => $bytes        fed to the child's STDIN (default /dev/null). All of
 #                           it is written before any output is read, which is
 #                           safe for a child that reads all its input first.
 #                           SIGPIPE is ignored for the write, and EPIPE means
 #                           only that the child did not read its input: the
 #                           exit status says whether it failed.
+#   timeout => <seconds>    a positive whole number: the child runs in its own
+#                           process group, and when it has not finished by then
+#                           the whole group is killed (Task 317). The result is
+#                           -2 with $detail 'timeout', so a hang never reads as
+#                           a clean, empty run. An alarm the caller set is kept
+#                           (the sooner applies; the rest is re-armed), and
+#                           INT/TERM kill the group, then the caller.
 #   any other key           croak (a caller error)
 #
 # Returns ($stdout, $code, $detail):
 #   $stdout  raw bytes, never decoded, never undef; POSSIBLY PARTIAL on -2 and
 #            on a non-zero exit.
 #   $code    >= 0 the exit status; -1 fork failed; -2 the child did not exit
-#            normally (a signal), or the pipe could not be closed
-#   $detail  undef on success; $! on -1; the signal number on a signalled child
+#            normally (a signal or the timeout), or the pipe could not be closed
+#   $detail  undef on success; $! on -1; the signal number on a signalled child;
+#            'timeout' when the time limit killed it
+#   $stderr  under stderr => 'capture' only: the child's stderr as raw bytes
 # In SCALAR context returns $stdout, and DIES on a spawn failure or a signalled
 # child, which would otherwise read as "no output" or a complete one.
 #
@@ -601,8 +640,12 @@ sub capture_cmd {
         if defined $opt->{unset} && ref $opt->{unset} ne 'ARRAY';
     # `//`-style test, not `||`: `stderr => ''` is a caller error.
     my $stderr = defined $opt->{stderr} ? $opt->{stderr} : 'inherit';
-    Carp::croak("capture_cmd: stderr must be 'inherit', 'discard' or 'merge', not '$stderr'")
+    Carp::croak("capture_cmd: stderr must be 'inherit', 'discard', 'merge' or 'capture', "
+                . "not '$stderr'")
         unless $CAPTURE_STDERR{$stderr};
+    my $limit = $opt->{timeout};
+    Carp::croak('capture_cmd: timeout must be a positive whole number of seconds')
+        if defined $limit && $limit !~ /\A[1-9][0-9]*\z/;
     my $feed = $opt->{stdin};
     if (defined $feed) {
         utf8::downgrade(my $o = $feed, 1)
@@ -610,9 +653,14 @@ sub capture_cmd {
         $feed = $o;
     }
     my $want = wantarray;
+    Carp::croak("capture_cmd: stderr => 'capture' needs list context (it is the fourth value)")
+        if $stderr eq 'capture' && !$want;
     require POSIX;   # before the fork: the child must not load anything
 
-    my ($in_r, $in_w);
+    my ($in_r, $in_w, $err_fh);
+    if ($stderr eq 'capture') {
+        open($err_fh, '+>', undef) or return _spawn_failed($want, "no temporary file: $!");
+    }
     if (defined $feed) {
         pipe($in_r, $in_w) or return _spawn_failed($want, "$!");
     }
@@ -624,6 +672,8 @@ sub capture_cmd {
         return _spawn_failed($want, $err);
     }
     if ($pid == 0) {
+        # Its own group, so the time limit kills whatever it started too.
+        POSIX::setpgid(0, 0) or POSIX::_exit(127) if defined $limit;
         # Every redirect is CHECKED: each is a stated guarantee (the /dev/null
         # STDIN exists so a git child cannot consume the JSON a hook is fed).
         if (defined $feed) {
@@ -632,7 +682,9 @@ sub capture_cmd {
         } else {
             open(STDIN, '<', '/dev/null') or POSIX::_exit(127);
         }
-        if ($stderr eq 'discard') {
+        if ($stderr eq 'capture') {
+            open(STDERR, '>&', $err_fh) or POSIX::_exit(127);
+        } elsif ($stderr eq 'discard') {
             open(STDERR, '>', '/dev/null') or POSIX::_exit(127);
         } elsif ($stderr eq 'merge') {
             open(STDERR, '>&', \*STDOUT) or POSIX::_exit(127);
@@ -641,19 +693,49 @@ sub capture_cmd {
         { no warnings 'exec'; exec { $program } $program, @args; }
         POSIX::_exit(127);
     }
-    if (defined $feed) {
-        close $in_r;
-        binmode $in_w, ':raw';
-        local $SIG{PIPE} = 'IGNORE';
-        print {$in_w} $feed;   # EPIPE: the child did not read; its status decides
-        close $in_w;
+    my $timed_out;
+    # An alarm the caller already set (a hook's own deadline) is kept: the
+    # sooner of the two applies, and the rest of the caller's is re-armed after.
+    my ($outer, $t0) = (0, time);
+    if (defined $limit) {
+        # Set here too, so the group exists before the alarm can name it.
+        POSIX::setpgid($pid, $pid);
+        $outer = alarm 0;
+        $limit = $outer if $outer && $outer < $limit;
     }
-    binmode $fh, ':raw';
-    my $out = do { local $/; <$fh> };
-    $out = '' unless defined $out;
-    my $closed = close $fh;
-    my $status = $?;
-    my ($code, $detail) = POSIX::WIFSIGNALED($status) ? (-2, POSIX::WTERMSIG($status))
+    my ($out, $closed, $status);
+    {
+        # Local to this block, which ends before the caller's alarm is re-armed,
+        # so the caller's handler is back for it, and back on any unwind too.
+        local $SIG{ALRM} = defined $limit ? sub { $timed_out = 1; kill 'KILL', -$pid } : $SIG{ALRM};
+        # Its own group is out of a terminal Ctrl-C's reach, so pass the signal
+        # on, then die of it as the caller would have.
+        local @SIG{qw(INT TERM)} = defined $limit
+            ? (map { my $s = $_; sub { kill 'KILL', -$pid; $SIG{$s} = 'DEFAULT'; kill $s, $$ } }
+                   qw(INT TERM))
+            : @SIG{qw(INT TERM)};
+        alarm $limit if defined $limit;
+        if (defined $feed) {
+            close $in_r;
+            binmode $in_w, ':raw';
+            local $SIG{PIPE} = 'IGNORE';
+            print {$in_w} $feed;   # EPIPE: the child did not read; its status decides
+            close $in_w;
+        }
+        binmode $fh, ':raw';
+        $out = do { local $/; <$fh> };
+        $out = '' unless defined $out;
+        $closed = close $fh;
+        $status = $?;
+        alarm 0 if defined $limit;
+    }
+    if (defined $limit && $outer) {
+        my $left = $outer - (time - $t0);
+        # Expired meanwhile: fire it at once, under the caller's own handler.
+        alarm($left > 0 ? $left : 1);
+    }
+    my ($code, $detail) = $timed_out                  ? (-2, 'timeout')
+                        : POSIX::WIFSIGNALED($status) ? (-2, POSIX::WTERMSIG($status))
                         : (!$closed && $status == -1)  ? (-2, undef)
                         : !POSIX::WIFEXITED($status)   ? (-2, undef)
                         :                                (POSIX::WEXITSTATUS($status), undef);
@@ -662,6 +744,13 @@ sub capture_cmd {
           . (defined $detail ? " (signal $detail)" : '') . "\n"
             if $code == -2;
         return $out;
+    }
+    if ($err_fh) {
+        seek $err_fh, 0, 0;
+        binmode $err_fh, ':raw';
+        my $err = do { local $/; <$err_fh> };
+        close $err_fh;
+        return ($out, $code, $detail, defined $err ? $err : '');
     }
     return ($out, $code, $detail);
 }

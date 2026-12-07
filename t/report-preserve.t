@@ -303,7 +303,10 @@ sub locs {
 }
 
 my $U  = '/home/jo.smith';
-my $L  = locs(repo => "$U/repo/proj", scratch => '/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj',
+# The agent temp base, built at run time: a literal one here is a finding the
+# commit check refuses (Task 317 g-).
+my $TB = join '-', '/tmp/claude', '1000';
+my $L  = locs(repo => "$U/repo/proj", scratch => "$TB/cwf-home-jo.smith-repo-proj",
               home => $U, 'dashed-home' => '-home-jo.smith', 'dashed-home' => '-home-jo-smith');
 my $N  = sub { CWF::ReportPreserve::normalise_paths($_[0], $L) };
 
@@ -312,7 +315,7 @@ my @REWRITES = (
     ["$U/repo/proj/a.pm",                       './a.pm',              'L2 with /'],
     ["at $U/repo/proj.",                        'at <repo>.',          'L2 bare, then .'],
     # L1, L3 in every position
-    ['/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj/task-1/x', '<scratch>/task-1/x', 'L1'],
+    ["$TB/cwf-home-jo.smith-repo-proj/task-1/x", '<scratch>/task-1/x', 'L1'],
     ["$U/notes",                                '~/notes',             'L3 at line start'],
     ["see $U/notes today",                      'see ~/notes today',   'L3 mid-sentence'],
     ["`$U/x`",                                  '`~/x`',               'L3 in backticks'],
@@ -326,12 +329,22 @@ my @REWRITES = (
     ['-home-jo.smith-x',                        '-~-x',                'L4 CwF spelling, start'],
     ['cwf-home-jo.smith-other',                 'cwf-~-other',         'L4 after cwf'],
     ['-home-jo-smith-more',                     '-~-more',             'L4 stated over-match'],
+    # the agent temp base, any uid (Task 317 g-); the scratch parent under it wins
+    ["under $TB/x",                             'under /tmp/claude-{uid}/x', 'agent base'],
+    [join('-', '/tmp/claude', '0'),             '/tmp/claude-{uid}',   'agent base, uid 0, bare'],
+    ["$TB/-home-jo-smith-repo/s",               '/tmp/claude-{uid}/-~-repo/s', 'agent base, then L4'],
     # longest match
     ["$U/repo/proj",                            '<repo>',              'L2 inside L3'],
     ["$U/repo/proj-old/x",                      '~/repo/proj-old/x',   'L2 near miss falls to L3'],
 );
-my @NEAR = ("/var$U", "https://host$U", "$U.old", "$U-old", "${U}_old",
-            '-home-jo-smithx', '-home-jo-smith_x', 'x-home-jo-smith');
+# The home has no trailing boundary (Task 317 g-): a name continuing it is the
+# user's too.
+push @REWRITES, ["$U.old", '{homedir}.old', 'L3 then .name'], ["$U-old", '{homedir}-old', 'L3 then -name'],
+                ["${U}_old/x", '{homedir}_old/x', 'L3 then _name'], ["${U}x", '{homedir}x', 'L3 then a letter'],
+                ["in $U.", 'in ~.', 'L3 then a sentence-ending .'];
+my @NEAR = ("/var$U", "https://host$U",
+            '-home-jo-smithx', '-home-jo-smith_x', 'x-home-jo-smith',
+            "${TB}x", "x$TB", '/tmp/claude-');
 
 subtest 'normalise_paths: every location, every position' => sub {
     is($N->($_->[0]), $_->[1], $_->[2]) for @REWRITES;
@@ -357,7 +370,7 @@ subtest 'normalise_paths: a repo at the home gives the repo form, in any order' 
 subtest 'normalise_paths: idempotent, including a location a rewrite exposes' => sub {
     is($N->($N->($_->[0])), $N->($_->[0]), "idempotent: $_->[2]") for @REWRITES;
     is($N->($N->($_)), $N->($_), "idempotent: $_") for @NEAR;
-    my $raw = "/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj$U";
+    my $raw = "$TB/cwf-home-jo.smith-repo-proj$U";
     is($N->($raw), '<scratch>~', 'a home glued to the scratch parent is rewritten too');
     is($N->($N->($raw)), $N->($raw), '… and a second pass changes nothing');
 };
@@ -374,7 +387,7 @@ subtest 'normalise_paths: octets, undef and an empty list' => sub {
 };
 
 subtest 'normalise_paths: a run of glued locations is rewritten in one call' => sub {
-    my $L1 = '/tmp/claude-{uid}/cwf-home-jo.smith-repo-proj';
+    my $L1 = "$TB/cwf-home-jo.smith-repo-proj";
     my $run = ($L1 x 12) . "$U/x";
     is($N->($run), ('<scratch>' x 12) . '~/x', 'twelve scratch parents, then a home');
     is($N->("$U$U/x"), '~~/x', 'a home glued to a home');

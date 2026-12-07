@@ -151,13 +151,13 @@ subtest 'generate_slug() - non-ASCII characters dropped' => sub {
 subtest 'changeset_reviewers() - the roster' => sub {
     plan tests => 2;
     my @r = CWF::Common::changeset_reviewers();
-    is(scalar @r, 5, 'five changeset reviewers');
-    is_deeply([@r], [qw(best-practice improvements misalignment robustness security)],
+    is(scalar @r, 6, 'six changeset reviewers');
+    is_deeply([@r], [qw(best-practice improvements misalignment privacy robustness security)],
               'lexical order, matching security-review-classify output order');
 };
 
 subtest 'is_changeset_reviewer() - exact membership, not a pattern' => sub {
-    plan tests => 9;
+    plan tests => 10;
     ok(CWF::Common::is_changeset_reviewer($_), "$_ validates")
         for CWF::Common::changeset_reviewers();
     ok(!CWF::Common::is_changeset_reviewer(''),        'empty name rejected');

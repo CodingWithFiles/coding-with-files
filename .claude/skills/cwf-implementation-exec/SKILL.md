@@ -51,12 +51,12 @@ allowed-tools:
 
 **The fix round is Step 8 again.** After a round, apply the fixes, then re-run Step 8: its window starts at the last round's end, so it reviews only the fixes. Closure refuses while anything differs from the latest round's reviewed end — see [Content after the round](../../../.cwf/docs/skills/checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024).
 
-**Step 8 (Changeset Reviews — security + best-practice + three lens reviewers, run in PARALLEL)**:
+**Step 8 (Changeset Reviews — security + best-practice + four lens reviewers, run in PARALLEL)**:
 
-Five independent reviewers assess the exec changeset: the **security** reviewer (always), the **best-practice** reviewer (only when the user has matching best-practice docs), and three **lens** reviewers — **improvements** (reuse), **robustness** (reliability), and **misalignment** (alignment) — each whenever there is a changeset to review. The three lens reviewers are advisory exactly like best-practice: they share no state with the security guard — the SubagentStop verdict guard is name-matched to `cwf-security-reviewer-changeset` only — and each emits its own `cwf-review` verdict classified independently. (This MAP runs only after **implementation-exec**; `cwf-testing-exec` keeps the narrower two-reviewer MAP.) **Launch all selected Agent calls together in a single message so they run in parallel; never one-then-the-other.**
+Six independent reviewers assess the exec changeset: the **security** reviewer (always), the **best-practice** reviewer (only when the user has matching best-practice docs), three **lens** reviewers — **improvements** (reuse), **robustness** (reliability), and **misalignment** (alignment) — and the **privacy** reviewer (local knowledge the privacy scanner cannot see; Task 317), each whenever there is a changeset to review. Every privacy finding is ambiguous: put each to the owner (generic → `declined`, the owner's reason as its Author Response line; private → fix the file and the owner adds the term to their term list). The three lens reviewers are advisory exactly like best-practice: they share no state with the security guard — the SubagentStop verdict guard is name-matched to `cwf-security-reviewer-changeset` only — and each emits its own `cwf-review` verdict classified independently. (This MAP runs only after **implementation-exec**; `cwf-testing-exec` keeps the narrower three-reviewer MAP.) **Launch all selected Agent calls together in a single message so they run in parallel; never one-then-the-other.**
 
-- Fetch **only these sections** — `.cwf/docs/skills/security-review.md` § "Exec-phase prompt template" + § "Changeset coverage" and `.cwf/docs/skills/best-practice-review.md` § "Exec prompt template" + § "Doc-list discipline" — per `.cwf/docs/conventions/subagent-tool-selection.md` § "Reading part of a file, not the whole of it". The three lens reviewers reuse the same exec prompt shape (`{phase_stem}` + `{changeset_file}`) as the security reviewer.
-- Determine current branch: `git rev-parse --abbrev-ref HEAD`. If `main`: append **all five** `no findings: on main` sections — `## Security Review`, `## Best-Practice Review`, `## Improvements Review`, `## Robustness Review`, `## Misalignment Review`, each as `\n\n**State**: no findings\n\nno findings: on main\n` — then proceed to Step 9 (no agents).
+- Fetch **only these sections** — `.cwf/docs/skills/security-review.md` § "Exec-phase prompt template" + § "Changeset coverage" and `.cwf/docs/skills/best-practice-review.md` § "Exec prompt template" + § "Doc-list discipline" — per `.cwf/docs/conventions/subagent-tool-selection.md` § "Reading part of a file, not the whole of it". The four lens reviewers (privacy included) reuse the same exec prompt shape (`{phase_stem}` + `{changeset_file}`) as the security reviewer.
+- Determine current branch: `git rev-parse --abbrev-ref HEAD`. If `main`: append **all six** `no findings: on main` sections — `## Security Review`, `## Best-Practice Review`, `## Improvements Review`, `## Robustness Review`, `## Misalignment Review`, `## Privacy Review`, each as `\n\n**State**: no findings\n\nno findings: on main\n` — then proceed to Step 9 (no agents).
 
 **Preflight — launch from the worktree root.** Before the Prep helpers or the MAP, ensure
 your cwd is the working-tree root; if not, `cd` there in a single standalone call. See
@@ -68,10 +68,10 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
    ```
    .cwf/scripts/command-helpers/security-review-changeset --phase-stem=implementation-exec
    ```
-   Capture stdout/stderr/exit. It writes the full diff to a `.out` file per § "Changeset coverage" and prints `security-review-changeset: wrote <N> lines to <abs-path>`. **`<N>` is the diff body, not the file**: every artefact now opens with the always-emitted `# changeset-context:` block, so `count 0` on a non-empty file is the *empty changeset* signal, exactly as before — take the count from this line and never from the file's size. This single run is the source of truth for **four** sections — the security section **and** the three lens sections (improvements / robustness / misalignment), which share its verdict-or-agent decision across every exit state. Branch on the **exit code first**, then the count:
-   - **exit 0, count > 0**: the security agent **and** the three lens agents will be launched in the MAP; `{changeset_file}` = the `<abs-path>` for all four.
-   - **exit 0, count 0**: record `## Security Review` **and** each of `## Improvements Review` / `## Robustness Review` / `## Misalignment Review` as `no findings` (`no findings: empty changeset`); no security or lens agent.
-   - **exit 0 but no parseable confirmation line**: record those same four sections as `error` (`error: changeset helper produced no parseable confirmation line`); no security or lens agent.
+   Capture stdout/stderr/exit. It writes the full diff to a `.out` file per § "Changeset coverage" and prints `security-review-changeset: wrote <N> lines to <abs-path>`. **`<N>` is the diff body, not the file**: every artefact now opens with the always-emitted `# changeset-context:` block, so `count 0` on a non-empty file is the *empty changeset* signal, exactly as before — take the count from this line and never from the file's size. This single run is the source of truth for **five** sections — the security section **and** the four lens sections (improvements / robustness / misalignment / privacy), which share its verdict-or-agent decision across every exit state. Branch on the **exit code first**, then the count:
+   - **exit 0, count > 0**: the security agent **and** the four lens agents will be launched in the MAP; `{changeset_file}` = the `<abs-path>` for all five.
+   - **exit 0, count 0**: record `## Security Review` **and** each of `## Improvements Review` / `## Robustness Review` / `## Misalignment Review` / `## Privacy Review` as `no findings` (`no findings: empty changeset`); no security or lens agent.
+   - **exit 0 but no parseable confirmation line**: record those same five sections as `error` (`error: changeset helper produced no parseable confirmation line`); no security or lens agent.
    - **exit 2** (cap exceeded — the CODE portion is over the cap): the phase **STOPS** and **NO reviewer is launched** — not on the code, not on the docs, not on any subset. Follow `.cwf/docs/skills/security-review.md` § "Over-cap: the phase stops, and no reviewer runs". There is no second confirmation line and no doc-scoped artefact to parse.
      - Record the halt: `.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt --file=<wf-file> --window='<record>' --from-changeset=<abs .out path>`. **Write the flags in that order.** The allowlist grants this helper only its `--halt` route, by literal text prefix, so a different order costs you a permission prompt (never a wrong result — `GetOptions` does not care). The discharging routes are meant to prompt. Here, `<record>` is `<record>` is everything after `# breach ` on that line of the primary `.out`'s context block, **copied verbatim and never re-derived**. `--from-changeset` names that same `.out` — the absolute path from the confirmation line you parsed a moment ago — and makes the helper check your transcription against it. **Always pass it**; you always have the path, because you cannot have reached this branch without it. If there is no `# breach ` line, run the same command with **both** `--window` and `--from-changeset` omitted — never invent or re-derive one, and never skip the halt.
      - **If the halt command fails, read WHICH failure it is — the two are opposite.** The bar not being recorded is the fail-open this whole branch exists to prevent, so the one thing you may never do is carry on with no record.
@@ -82,8 +82,10 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
        If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
    - **exit 3 or 4** (testing-exec only; listed so neither is mistaken for an error to record): stop, launch no reviewer, record nothing, and put the owner's choice to them (`ask-user` / owner-choice).
+   - **exit 5** (`privacy-ask`): the privacy step fixed what code can and lists, on stderr, each finding that needs a judgement. Launch no reviewer and record nothing; put each listed finding to the owner (generic → the owner runs `! cwf-privacy-accept`; private → the text is fixed and the owner adds the term to their term list), then re-run this helper.
+   - **exit 6** (`privacy-stop`): the scanner is broken, or a clear finding code cannot fix is listed. Launch no reviewer, record nothing, and report the listed files to the owner; a preserved report holding private text is discarded by the owner (`! cwf-review-round-discard`) and that round is redone.
      If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
-   - **any other non-zero**: record those same four sections as `error` (`error: changeset construction failed (<helper stderr>)`); no security or lens agent.
+   - **any other non-zero**: record those same five sections as `error` (`error: changeset construction failed (<helper stderr>)`); no security or lens agent.
    - **Regardless of exit code**: surface any stderr `warning:` line (e.g. the deprecated `security.review.test-paths` key) to the user verbatim and note it **once** under `## Security Review` (it derives from this one helper run — do not duplicate it under the lens sections).
 
 2. Best-practice context — run **exactly** as below (same no-boilerplate rule):
@@ -106,14 +108,15 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
    - **exit 0, count 0**: launch the misalignment agent **anyway**, with the same `<abs-path>`. Do **not** copy helper #2's "count 0 → no findings, no agent" branch: zero entries means no `Applies-to` glob matched, not that there is nothing to review — the lens also covers overlap, reuse and unused abstractions, none of which depend on the set. Suppressing it would be strictly worse than the pre-Task-237 behaviour, where the reviewer always ran.
    - **Regardless of exit code**: surface any stderr `warning:` line verbatim and note it under `## Misalignment Review`.
 
-**Invariant**: *every one of the five sections is always emitted* — by the classifier when its agent launched, or by a direct verdict-or-agent record when it did not (on-main, empty changeset, helper error). No section is ever silently absent.
+**Invariant**: *every one of the six sections is always emitted* — by the classifier when its agent launched, or by a direct verdict-or-agent record when it did not (on-main, empty changeset, helper error). No section is ever silently absent.
 
-**MAP (launch in parallel)**: in ONE message, issue the Agent calls for whichever reviewers the Prep selected (0 to 5 calls):
+**MAP (launch in parallel)**: in ONE message, issue the Agent calls for whichever reviewers the Prep selected (0 to 6 calls):
 - security: `subagent_type="cwf-security-reviewer-changeset"`, `{phase_stem}` = `"implementation-exec"`, `{changeset_file}`.
 - best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{phase_stem}` = `"implementation-exec"`, `{changeset_file}`, `{bp_context_file}`.
 - improvements: `subagent_type="cwf-improvements-reviewer-changeset"`, `{phase_stem}` = `"implementation-exec"`, `{changeset_file}`.
 - robustness: `subagent_type="cwf-robustness-reviewer-changeset"`, `{phase_stem}` = `"implementation-exec"`, `{changeset_file}`.
 - misalignment: `subagent_type="cwf-misalignment-reviewer-changeset"`, `{phase_stem}` = `"implementation-exec"`, `{changeset_file}`, `{alignment_set_file}` (from Prep #3 — this is the only lens that takes it).
+- privacy: `subagent_type="cwf-privacy-reviewer-changeset"`, `{phase_stem}` = `"implementation-exec"`, `{changeset_file}`. Launched with the security reviewer's decision (a changeset to review), and recorded under `## Privacy Review`.
 
 **Record the roster in the same breath as launching it.** Run this once, with the same comma-separated value you will pass to `--expect` below:
 
@@ -149,7 +152,7 @@ Most reviewers will return a single acknowledgement line naming that path — th
 .cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase-stem implementation-exec --expect <r1,r2,...>
 ```
 
-`<r1,r2,...>` is **the reviewers the Prep actually selected**, not the nominal five — Prep legitimately launches fewer (no bp agent on a zero-count resolve, no misalignment agent on an `alignment-resolve` failure). Naming a reviewer that never launched produces a spurious `missing:` line and a `capture-absent` state over a section already correctly recorded, which is how a new state gets learned as noise and then ignored.
+`<r1,r2,...>` is **the reviewers the Prep actually selected**, not the nominal six — Prep legitimately launches fewer (no bp agent on a zero-count resolve, no misalignment agent on an `alignment-resolve` failure). Naming a reviewer that never launched produces a spurious `missing:` line and a `capture-absent` state over a section already correctly recorded, which is how a new state gets learned as noise and then ignored.
 
 It prints one `<reviewer>: <token>` line per discovered `.out` (lexical order), then one `missing: <reviewer>` line for each expected reviewer whose `.out` is absent. Map each `<reviewer>:` prefix to its heading and record `**State**: <token>`, followed by the report path as a pointer:
 
@@ -158,6 +161,7 @@ It prints one `<reviewer>: <token>` line per discovered `.out` (lexical order), 
 - `improvements` → `## Improvements Review`
 - `robustness` → `## Robustness Review`
 - `misalignment` → `## Misalignment Review`
+- `privacy` → `## Privacy Review`
 
 **Name the round in the same write.** On its own line immediately above the first lens section, record ``Run key: `<run-key>` ``, copied from `review-report-preserve`'s summary line and never composed. On a re-run, replace it. If the helper printed `round: refused (<cause>)` or `round: not recorded (<why>)`, report that line to the user: the round has no usable record. `round: re-staged (pre-existing)` is expected on a re-run of the same round. Anywhere else, report it: this run did not write that record. The rules are in [Preserving the reports](../../../.cwf/docs/skills/security-review.md#preserving-the-reports).
 
@@ -227,6 +231,8 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — every reviewer `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+
+**Exit 5 is the privacy check** (Task 317): a finding in the staged changes or the message, named with its fix. Fix it and re-run; a finding you judge generic, put to the owner, who accepts it with `cwf-privacy-accept` in their own terminal. See [The privacy check](../../../.cwf/docs/skills/checkpoint-commit.md#the-privacy-check-task-317).
 
 **Content after the round also blocks (Task 302.4).** Each refusal names its route; take it:
 - `post-round-change` — re-run Step 8 (the fix round), or the owner waives the round.

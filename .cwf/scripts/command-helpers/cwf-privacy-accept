@@ -1,0 +1,212 @@
+#!/usr/bin/env perl
+#
+# cwf-privacy-accept - the owner's answer that a privacy finding is generic
+# (Task 317, c- C3). An owner route: run it yourself, in your own terminal (or
+# with Claude Code's `!`); no agent has a grant for it, so it always prompts.
+#
+# Usage:
+#   cwf-privacy-accept --id=<16 hex> --glob=<path glob> --reason=<text> [--all-paths]
+#   cwf-privacy-accept --baseline
+#   cwf-privacy-accept --revoke=<16 hex>
+#
+# The first form accepts one finding: the scanner's id, the paths it is generic
+# in (`:message` for commit messages), and why. A glob that matches every path
+# needs --all-paths as well. The second accepts the tracked tree's current
+# findings as one set (the FR4 clean-up): the privacy code is verified against
+# its recorded hashes, the scanner's `baseline` appends them to .privgrep-allow,
+# and you review the lines read back from the record (exactly what is recorded)
+# before confirming; a line accepting every path refuses the set, and declining
+# puts the record back as it was. A term, or a location, is never accepted: the
+# scanner refuses those, because a leak is removed, not accepted.
+#
+# Each form shows what it will record and asks you to type a confirmation at
+# the terminal; with no terminal it refuses. On confirmation the lines are
+# appended to .privgrep-allow and staged (the next commit carries them), and to
+# your acceptance ledger for this repository, which the commit check reads:
+# ~/.cwf/privacy/<project>/accepted, <project> named as Claude Code names its
+# project directories, from the main checkout's path (worktrees share it). An
+# acceptance vouches only in the repository it was made in.
+#
+# The third form drops an id from that ledger, so a session that adds its line
+# back to .privgrep-allow is refused. It changes nothing else: remove the line
+# from .privgrep-allow yourself.
+#
+# Exit: 0 recorded, 1 refused or declined, 2 a usage error.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Cwd ();
+use Getopt::Long ();
+use CWF::Common qw(capture_git record_free_text_ok);
+use CWF::IO qw(init_script display read_bytes write_bytes confirm_typed capture_cmd);
+use CWF::Privacy ();
+init_script();
+
+my $PROG  = 'cwf-privacy-accept';
+my $SELF  = '.cwf/scripts/command-helpers/cwf-privacy-accept';
+my $USAGE = "usage: $PROG --id=<16 hex> --glob=<path glob> --reason=<text> [--all-paths]\n"
+          . "       $PROG --baseline\n"
+          . "       $PROG --revoke=<16 hex>\n";
+
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+my %o;
+Getopt::Long::GetOptions(\%o, 'id=s', 'glob=s', 'reason=s', 'all-paths', 'baseline', 'revoke=s')
+    && !@ARGV or do { print {*STDERR} $USAGE; exit 2 };
+my $single = grep { defined $o{$_} } qw(id glob reason);
+my $others = $single || $o{'all-paths'};
+my $baseline_form = $o{baseline} && !$others && !defined $o{revoke};
+my $single_form   = !$o{baseline} && $single == 3 && !defined $o{revoke};
+my $revoke_form   = defined $o{revoke} && !$o{baseline} && !$others;
+if (!$baseline_form && !$single_form && !$revoke_form) {
+    print {*STDERR} $USAGE;
+    exit 2;
+}
+
+exit main();
+
+sub refuse { print {*STDERR} "$PROG: $_[0]\n"; return 1 }
+
+sub main {
+    my ($root, $rc) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    chomp $root;
+    return refuse('not inside a git work tree') if $rc || !length $root;
+    return revoke($root) if $revoke_form;
+    return $o{baseline} ? baseline($root) : single($root);
+}
+
+# Revoking only ever narrows what is vouched for, so it asks for no typed
+# confirmation; a session cannot write the ledger anyway.
+sub revoke {
+    my ($root) = @_;
+    my $id = $o{revoke};
+    my ($n, $why) = CWF::Privacy::revoke_acceptance($root, $id);
+    return refuse("nothing was revoked: $why") unless defined $n;
+    return refuse("id $id is not in your acceptance ledger for this repository") unless $n;
+    print "$PROG: revoked id $id ($n " . ($n == 1 ? 'entry' : 'entries') . ') from your acceptance '
+        . "ledger for this repository; remove its line from .privgrep-allow to stop accepting it\n";
+    return 0;
+}
+
+# A glob every path matches: nothing but `*`, `?` and `/`.
+sub all_paths { return $_[0] =~ m{\A[*?/]+\z} }
+
+sub single {
+    my ($root) = @_;
+    my ($id, $glob, $reason) = @o{qw(id glob reason)};
+    return refuse('--id must be the scanner\'s 16 hex digits') unless $id =~ /\A[0-9a-f]{16}\z/;
+    for my $f (['--glob', $glob], ['--reason', $reason]) {
+        return refuse("$f->[0] may not hold a tab, a line break or an invisible character")
+            if $f->[1] =~ /\t/ || !record_free_text_ok($f->[1]);
+        return refuse("$f->[0] is empty") unless $f->[1] =~ /\S/;
+    }
+    return refuse('--glob ' . display($glob) . ' matches every path; to accept the finding '
+                . 'everywhere, add --all-paths') if all_paths($glob) && !$o{'all-paths'};
+    my $line = "$id\t$glob\t$reason";
+    my $why = confirm("Accept privacy finding $id as generic\n  in:  " . display($glob)
+                    . "\n  why: " . display($reason) . "\n", "accept $id");
+    return refuse($why) if length $why;
+    my ($ok, $rwhy) = CWF::Privacy::record_acceptance($root, [$line]);
+    return refuse("nothing more was recorded: $rwhy") unless $ok;
+    print "$PROG: recorded and staged id $id for " . display($glob) . "\n";
+    return 0;
+}
+
+# The scanner's baseline report, one line each. Findings not baselined (which
+# can run to thousands) are summarised per rule and id: a count and the first
+# place, so the entries to confirm stay readable.
+sub print_baseline_output {
+    my ($out) = @_;
+    my (%n, %first, @order);
+    for my $line (split /^/, $out // '') {
+        $line =~ s/\n\z//;
+        if ($line =~ /\A(.*?): (\S+): not baselined: (.*) \[id ([0-9a-f]{16})\]\z/) {
+            my $key = "$2 [id $4]: $3";
+            push @order, $key unless $n{$key}++;
+            $first{$key} //= $1;
+            next;
+        }
+        print display($line), "\n";
+    }
+    print "not baselined: $n{$_} x ", display($_), "\n    first at ", display($first{$_}), "\n"
+        for @order;
+    return;
+}
+
+sub baseline {
+    my ($root) = @_;
+    # What runs is verified first, as the commit check does, so the scanner
+    # that writes the record is the one the install recorded.
+    my $install = Cwd::realpath("$FindBin::Bin/../../..");
+    my ($vok, $vwhy) = CWF::Privacy::verify_running($install, scripts => [$SELF]);
+    return refuse("the privacy code does not match its recorded hashes ($vwhy); restore it with "
+                . 'cwf-manage update, or find out why it differs') unless $vok;
+    my $foreign = CWF::Privacy::foreign_scanner($root, $install);
+    return refuse($foreign) if defined $foreign;
+    my $state = CWF::Privacy::scanner_state($root);
+    return refuse("the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
+    return refuse('no privacy scanner is configured, so there is nothing to baseline')
+        unless $state->{state} eq 'configured';
+    my $path = "$root/.privgrep-allow";
+    my ($before, $why) = read_bytes($path);
+    return refuse("the acceptance record cannot be read ($why)") unless defined $before || $why eq 'absent';
+    my ($had_lines, $hwhy) = CWF::Privacy::acceptance_lines($before);
+    return refuse(".privgrep-allow cannot be read: $hwhy") unless $had_lines;
+    my %had = map { $_ => 1 } @$had_lines;
+    my ($out, $code) = capture_cmd({ chdir => $root, stderr => 'inherit' },
+                                   @{ $state->{argv} }, 'baseline');
+    my ($after) = read_bytes($path);
+    my ($after_lines, $awhy) = CWF::Privacy::acceptance_lines($after);
+    my @added = grep { !$had{$_} } @{ $after_lines || [] };
+    my $restore = sub {
+        my $ok = eval {
+            if (defined $before) { write_bytes($path, $before, mode => 'preserve') }
+            elsif (-e $path)     { unlink $path or die "$!\n" }
+            1;
+        };
+        return $ok ? '' : ' (and the record could not be put back: restore .privgrep-allow by hand)';
+    };
+    if ($code == 2 || $code < 0) {
+        return refuse('the scanner\'s baseline failed; nothing was recorded' . $restore->());
+    }
+    return refuse(".privgrep-allow no longer parses after the baseline ($awhy); nothing was "
+                . 'recorded' . $restore->()) unless $after_lines;
+    print_baseline_output($out);
+    print "$PROG: the findings above marked `not baselined` must be fixed, not accepted\n" if $code == 1;
+    unless (@added) {
+        print "$PROG: no new entries to accept\n";
+        return $code == 1 ? 1 : 0;
+    }
+    # What is confirmed is exactly what will be recorded: the lines the
+    # baseline added, read back from the record, not the scanner's account.
+    my @wide = grep { all_paths((split /\t/)[1]) } @added;
+    return refuse(scalar(@wide) . ' added entries would accept a finding on every path; nothing '
+                . 'was recorded' . $restore->()) if @wide;
+    my $list = join '', map { my ($id, $glob, $reason) = split /\t/, $_, 3;
+                              '  id ' . display($id) . ' in ' . display($glob) . ': '
+                            . display($reason) . "\n" } @added;
+    $why = confirm(scalar(@added) . " entries were appended to .privgrep-allow:\n$list",
+                   'accept ' . scalar(@added));
+    if (length $why) {
+        return refuse("$why; the record is put back as it was" . $restore->());
+    }
+    my ($ok, $rwhy) = CWF::Privacy::record_acceptance($root, \@added, record => 0);
+    return refuse("nothing more was recorded: $rwhy") unless $ok;
+    print "$PROG: recorded and staged " . scalar(@added) . " entries; you may edit their reasons "
+        . "in .privgrep-allow before committing\n";
+    return $code == 1 ? 1 : 0;
+}
+
+# '' when the owner typed $want at the terminal, else why not. The stdin test
+# is friction, not a control: it keeps an agent's run from prompting.
+sub confirm {
+    my ($shown, $want) = @_;
+    my $remedy = "run $PROG yourself, in your own terminal";
+    return "the owner confirms this by typing at a terminal, and stdin is not one: $remedy"
+        unless -t STDIN;
+    my ($no, $phrase) = confirm_typed("${shown}Type '$want' to record it: ", $want);
+    return '' unless defined $no;
+    return $no eq 'mismatch' ? "$phrase; nothing was recorded" : "$phrase: $remedy";
+}

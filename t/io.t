@@ -233,6 +233,39 @@ subtest 'capture_cmd: a stdin child exiting unread is not a failure; SIGPIPE res
     is($code, 3, 'a non-zero exit unread is that exit');
 };
 
+subtest 'capture_cmd: timeout kills the child and reads as -2 timeout (Task 317)' => sub {
+    my ($out, $code, $detail) = capture_cmd({ timeout => 1 }, $PERL, '-e', 'print "x"; sleep 20');
+    is($code, -2, 'a child past its limit is -2');
+    is($detail, 'timeout', 'with the detail timeout');
+    ($out, $code) = capture_cmd({ timeout => 5 }, $PERL, '-e', 'print "ok"');
+    is_deeply([$out, $code], ['ok', 0], 'a child within its limit is unaffected');
+    ok(!eval { capture_cmd({ timeout => 0 }, $PERL, '-e', '1'); 1 }, 'a zero timeout is a caller error');
+
+    # A caller's own alarm survives, under its own handler, and a sooner one wins.
+    my $fired = 0;
+    local $SIG{ALRM} = sub { $fired++ };
+    alarm 30;
+    capture_cmd({ timeout => 5 }, $PERL, '-e', '1');
+    my $left = alarm 0;
+    ok($left > 20 && $left <= 30, 'the caller\'s alarm is re-armed with what it had left');
+    alarm 1;
+    ($out, $code, $detail) = capture_cmd({ timeout => 20 }, $PERL, '-e', 'sleep 10');
+    is($detail, 'timeout', 'the caller\'s sooner alarm limits the child');
+    select undef, undef, undef, 1.5;
+    is($fired, 1, 'and the caller\'s handler still fires');
+    alarm 0;
+
+    my (undef, undef, undef, $err) =
+        capture_cmd({ stderr => 'capture' }, $PERL, '-e', 'print "out"; print STDERR "the cause"');
+    is($err, 'the cause', 'stderr => capture returns it as a fourth value');
+    ok(!eval { my $x = capture_cmd({ stderr => 'capture' }, $PERL, '-e', '1'); 1 },
+       'stderr => capture in scalar context is a caller error');
+    my $mine = sub { 1 };
+    local $SIG{ALRM} = $mine;
+    capture_cmd({ timeout => 5 }, $PERL, '-e', '1');
+    is($SIG{ALRM}, $mine, 'the caller\'s ALRM handler is back after a timed run');
+};
+
 subtest 'capture_cmd: a failed exec is exit 127; scalar context dies on a signal' => sub {
     my $out = eval { my $x = capture_cmd({}, "$tmp/no-such-program"); $x };
     is($out, '', 'a failed exec is exit 127, not a spawn failure: output empty');

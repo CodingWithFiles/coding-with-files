@@ -92,7 +92,7 @@ sub plan_block {
     my $state  = $opt{state}  || {};
     my $report = $opt{report} || {};
     my $out = "## Plan Review — $type\n\nRun key: `deadbeefcafe`\n\n";
-    for my $lens ('Security', 'Best-Practice', 'Improvements', 'Robustness', 'Misalignment') {
+    for my $lens (@CWF::TaskState::REVIEW_LENSES) {
         next unless exists $state->{$lens};
         $out .= "### $lens Review\n\n**State**: $state->{$lens}\n\n";
         $out .= "Report: `$report->{$lens}`\n\n" if $report->{$lens};
@@ -105,7 +105,7 @@ sub exec_block {
     my (%opt) = @_;
     my $state = $opt{state} || {};
     my $out = '';
-    for my $lens ('Security', 'Best-Practice', 'Improvements', 'Robustness', 'Misalignment') {
+    for my $lens (@CWF::TaskState::REVIEW_LENSES) {
         next unless exists $state->{$lens};
         $out .= "## $lens Review\n\n**State**: $state->{$lens}\n\n";
         $out .= "Report: `$opt{report}{$lens}`\n\n" if $opt{report} && $opt{report}{$lens};

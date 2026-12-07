@@ -401,8 +401,8 @@ subtest 'three rounds reach the limit' => sub {
     ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
     isnt($rc, 0, 'an unreadable migrated-rounds record: refused');
     like($e, qr/migrated-rounds record cannot be read.*Put this to the owner/, '...with its cause');
-    my ($m, $mwhy) = CWF::TaskState::compose_migrated_record(task => '1', letter => 'f', keys => [$key1]);
-    die "compose_migrated_record: $mwhy" unless defined $m;
+    my ($m, $mwhy) = CWF::TaskState::compose_run_record(task => '1', letter => 'f', keys => [$key1]);
+    die "compose_run_record: $mwhy" unless defined $m;
     write_file_bytes($mig, $m);
     ($rc, $o, $e) = flag($root, 'f', $key2, 'robustness-1', '--resolution=applied');
     is($rc, 0, 'a migrated predecessor does not count: not gated') or diag "$o$e";

@@ -1729,7 +1729,8 @@ subtest 'TC-20: an author response written into the copy does not read as diverg
 # ---------------------------------------------------------------------------
 # Task 316 — path normalisation
 # ---------------------------------------------------------------------------
-my $HOME_DIR = (getpwuid($>))[7];
+# The home the helper sees: the test's temp privacy home (CWFTest::Fixtures).
+my $HOME_DIR = $ENV{CWFTEST_PRIVACY_HOME};
 
 # A findings report naming each private location of $repo, as octets.
 sub path_report {
@@ -1840,7 +1841,7 @@ subtest 'Task 316: a copy holding a raw path is never staged' => sub {
         my $how = $scratch_present ? 'with a current scratch report' : 'with none';
         is($rc, 3, "raw copy, $how: exit 3");
         like($o, qr/^security: refused \(copy-not-normalised\)$/m, "raw copy, $how: copy-not-normalised");
-        like($e, qr/not normalised/, "raw copy, $how: says why");
+        like($e, qr/holds a private location or term/, "raw copy, $how: says why");
     }
 
     my ($repo, $scratch, $num, $rel) = path_round();

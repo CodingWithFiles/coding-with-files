@@ -27,7 +27,10 @@ MAP's agents are as below; what changes:
    ```
    Branch on it exactly as `cwf-implementation-exec` Step 8 branches (exit 2 the over-cap halt,
    exit 3 the round limit reached, exit 4 the rounds uncountable: stop and put the owner's
-   choice; exit 4 with `round-limit-invalid`: fix `max_review_rounds`, then re-run). Its `.out`
+   choice; exit 4 with `round-limit-invalid`: fix `max_review_rounds`, then re-run; exit 5
+   `privacy-ask` and exit 6 `privacy-stop`: the [privacy step](../glossary.md#privacy-step)
+   opened no round, so put each listed finding to the owner, or report the listed files,
+   then re-run). Its `.out`
    is every reviewer's `{changeset_file}`, in place of
    `plan_change_committed`/`plan_change_worktree`; each `prior_round_lens_review[<lens>]: …`
    line it prints is that lens's `{prior_round_lens_review}`.
@@ -357,10 +360,21 @@ Launch all Agent calls in a single message (parallel execution). Each call uses 
 | Misalignment  | `cwf-plan-reviewer-misalignment`      |
 | Robustness    | `cwf-plan-reviewer-robustness`        |
 | Security      | `cwf-plan-reviewer-security`          |
+| Privacy       | `cwf-plan-reviewer-privacy`           |
 | Best Practice | `cwf-plan-reviewer-best-practice` (conditional — only when step 0 reports ≥1 match) |
 
 The columns are distinct typed agents rather than forks of one context-loaded parent;
 the token trade-off was measured — see `.cwf/docs/fork-prompt-cache.md`.
+
+**The privacy column** (Task 317) judges what the privacy scanner's rules cannot: people,
+hosts, accounts, private services, output copied from a local tool. It takes the core
+template's inputs plus `{changeset_file}`. Every privacy finding is ambiguous, so each goes
+to the owner: *generic* → resolution `declined`, the owner's reason as its Author Response
+line; *private* → the text is fixed and the owner adds the term to their term list. The
+lens is never told where that term list is, and an agent's tool grants cannot stop a `Read`
+of a user-level file. **Recommended**: add a `Read(...)` deny for your term list's path to
+your own *untracked* Claude settings (`~/.claude/settings.json`), so no tracked file names
+it; a permission deny applies to subagents too.
 
 **Record the roster in the same breath as launching it.** Run this once, with the same
 comma-separated value you will pass to `--expect` in step 2:
@@ -630,14 +644,17 @@ destination heading:
 | `improvements`    | `## Improvements Review`   |
 | `robustness`      | `## Robustness Review`     |
 | `misalignment`    | `## Misalignment Review`   |
+| `privacy`         | `## Privacy Review`        |
 
 A prefix outside the map is recorded `error` and is **never** used to name, write, read or
 delete anything. This is the same guard the two exec SKILLs apply to the same stdout, in
 the same shape.
 
-"Fixed" here means the **vocabulary** — these five names and no others, on both the path
-and the heading. It does not mean every phase launches five: the plan phases and
-`implementation-exec` do, `testing-exec` runs a deliberate two-reviewer MAP. What each
+"Fixed" here means the **vocabulary** — these six names and no others, on both the path
+and the heading. It does not mean every phase launches six: the plan phases and
+`implementation-exec` do, `testing-exec` runs a deliberate three-reviewer MAP (Security,
+Best-Practice, Privacy). The privacy lens is required from Task 318 on
+(`PRIVACY_LENS_CUTOVER`); a round there that did not launch it does not close. What each
 phase declares lives in `.cwf/lib/CWF/TaskState.pm` — `%PHASE_LENS_OVERRIDE`.
 
 Why the guard is needed at all: `security-review-classify` derives its discovery-mode

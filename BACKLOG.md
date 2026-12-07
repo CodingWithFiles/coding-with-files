@@ -7133,6 +7133,17 @@ discarded. Capturing the real error inside `load_config` would make the diagnost
 would shorten residual 1, because a wrong-source read would then be a *different* answer
 from a failed read rather than indistinguishable from one.
 
+### Update (Task 317)
+Task 317 added a third reader beside the two above, deliberately private to `CWF::Privacy`: the
+`privacy` keys only, from two layers — the user's `~/.cwf/settings.json` (found through the
+user database, owned and not group- or other-writable, invalid JSON an error) and the
+`privacy` block of `implementation-guide/cwf-project.json`, read at HEAD through
+`CWF::CommittedStore`. A refused layer there fails closed (the scanner reads as broken), which
+is why its ownership rule is safe where tool-check's was not. It does not close this entry:
+`load_config` and `read_config` are unchanged, and the layered layout that would let one
+reader serve both worlds is "Move CwF settings to a layered ~/.cwf, .cwf and .cwf local layout
+(v3.0)". When that lands, the privacy reader is the third consumer to fold in.
+
 ## Task: plan-review.md contradicts its own bare-token State rule in its worked example
 
 ### UID: ws9n7ok3CMZ0zAnbr5NjtA
@@ -11733,58 +11744,6 @@ Scope: one deterministic controller that runs the chain and stops on the first f
 
 Evidence: Task 315 f- § "Candidates for a composability layer" and § "Glue, adherence and currency".
 
-## Task: Normalise absolute paths in phase files deterministically
-
-### UID: Ryx7eAvPBij0_vncpRh_FA
-### Task-Type: chore
-### Priority: Medium
-### Identified in: 316
-
-Phase files (a- to j-) carry about 440 lines naming the owner's scratch directory, repo root or home directory: the scratch leaf, scratch file paths, commands quoted as evidence, "Working directory:" lines, and paths to sources outside the repo. Task 316 measured this; the paths came mostly from the agent writing them. They are committed and published with the repo.
-
-Nothing needs them. The only path lines CwF parses back out of a phase file are `Report:` lines. `masked_report_ok` in `CWF::Common` already accepts only a repo-relative path and refuses one starting with `/`. The 49 absolute `Report:` lines left in the repo predate preserved reports and name scratch files that are gone.
-
-### Approach
-Rewrite the paths by code, not by asking the model to write relative paths. An instruction to the model is skipped sometimes; a rewrite in the commit path is not. Reuse Task 316's `private_locations` and `normalise_paths` in `CWF::ReportPreserve`, which already map the scratch parent, repo root, home and dashed home to `<scratch>`, `./`, `~` and `-~` with tested boundaries.
-
-Candidate places to run it:
-- `cwf-checkpoint-commit`, over the staged phase files before it commits. It already writes the Review Anchor into phase files, so it is a writer of them.
-- A `cwf-manage validate` check that reports a phase file holding a location, as a warning first.
-
-### Open questions
-- Ordering with review rounds. A rewrite after a round changes reviewed content, and closure refuses a post-round change. The rewrite must run before the round's window is taken, or the review-record mask must treat a pure path rewrite as no change. Decide which.
-- Existing phase files and history: rewrite the working tree once, or leave them as accepted history like Task 316's preserved reports.
-- Out of scope, but measured in the same pass: `CHANGELOG.md` and `BACKLOG.md` carry about 12 such lines, and two shipped convention docs carry 11 (they may be deliberate examples, so check before changing).
-
-## Task: Add a redaction reviewer that defers to a user's own redaction rules
-
-### UID: f_6_coFhg0MnRLfSjvlftg
-### Task-Type: feature
-### Priority: Medium
-### Identified in: 316
-
-Add a CwF reviewer lens for local knowledge leaking into committed task files: the developer's paths, private projects, people, hosts or accounts. Task 316 rewrites known path locations in preserved reports by code. A reviewer covers what a fixed list cannot: names, hosts and content that only judgement can tell apart from a public name or a test fixture.
-
-### Shape
-- A CwF-specific reviewer, so every CwF install gets a baseline check with no setup.
-- It defers to a user-level redaction skill and its scripts when the user has one installed. The user then configures and tunes what counts as private once, for every project, and CwF does not have to know their rules.
-- Deterministic first: where the user's skill ships a scanning script, CwF runs it in a helper before the review and gives the reviewer its output, as best-practice-resolve does for best-practice docs. The model judges only what the script flags or cannot decide.
-
-### Open questions
-- Discovery: how CwF finds the user's skill and script. Options are a configured path in `.cwf/config.local.json`, or a fixed lookup of the user's skills directory. It must not be a name hard-coded in shipped files.
-- Reviewer agents' tool lists do not include the Skill tool, so the deferral likely belongs in the helper (run the script), not inside the agent.
-- Where it runs: as a sixth lens in plan and exec rounds, at checkpoint commit, or both. Its cost is per round, so weigh it against running once per phase.
-- What it does with a finding: block or warn. Start with a warning, per "guide, don't hamstring", except where the script is certain.
-- How it relates to the phase-file path rewrite entry ("Normalise absolute paths in phase files deterministically"). That entry is the deterministic half of the same problem, so build or order them together.
-
-### Scanner interface (owner note)
-The user-level skill this entry expects is being built around a rule-based scanner, structured like semgrep: rule files, a scan over the given paths, and warnings that a user or an agent responds to. That makes the deferral a command, not a skill call:
-- CwF's helper runs the configured scanner command over the round's changeset or the staged task files, and captures its warnings;
-- the reviewer sees the warnings and judges each one: a leak, or generic content such as a public name or a fixture;
-- the responses use the scanner's own mechanism, if it has one (an inline ignore, or a rule exception), so a judgement made once is not asked again.
-
-This settles the earlier discovery question in favour of a configured command in `.cwf/config.local.json`. With no scanner configured, the CwF reviewer runs on judgement alone. Pin the scanner's output format in the design phase: that format is the contract CwF parses.
-
 ## Task: Inspect what a preserved review report quotes before it is committed
 
 ### UID: kIW4JJUyvk6Qq3uYOd_7Wg
@@ -11796,4 +11755,121 @@ Split from "Normalise absolute paths when preserving a review report", whose pat
 
 A preserved report moves from scratch into tracked history and is copied without being read. A reviewer has broad read access and consumes an untrusted plan or changeset, so anything it quotes (a config file, a credential, content a prompt-injected input induced it to quote) is committed as written and, on a public repository, published. The path rewrite does not touch that, and nothing later can un-publish it.
 
-The open question is whether anything should inspect or bound what a report carries before it is sealed, and what the answer is for a public repository. Options include a deterministic secret scan over the body before `preserve_lens` seals it, refusing on a hit, or running the redaction scanner from "Add a redaction reviewer that defers to a user's own redaction rules" at that point. Any check must run before the body bound is taken: a sealed body cannot be changed afterwards without reading as tampering.
+The open question is whether anything should inspect or bound what a report carries before it is sealed, and what the answer is for a public repository. Options include a deterministic secret scan over the body before `preserve_lens` seals it, refusing on a hit, or running the privacy scanner from "Add a privacy reviewer that defers to a user's own privacy rules" at that point. Any check must run before the body bound is taken: a sealed body cannot be changed afterwards without reading as tampering.
+
+## Task: Move CwF settings to a layered ~/.cwf, .cwf and .cwf local layout (v3.0)
+
+### UID: Ki4a6IuMCvjNsILuTqwxKw
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 317 d- review
+
+The owner wants CwF settings in one layered structure, mirroring Claude Code's own:
+user `~/.cwf/settings.json` → project `.cwf/settings.json` (tracked) →
+local `.cwf/settings.local.json` (git-ignored, the ignore line shipped by CwF).
+
+Today project settings live in `implementation-guide/cwf-project.json`, user settings
+are one file per feature under `~/.cwf/` (`best-practices.json`,
+`tool-check/<plugin>/settings.json`), and tool-check has its own per-plugin layers. The
+move changes where every installed project's configuration lives, so it is a breaking
+change: a major version (3.0) with an automatic migration on update.
+
+### Known design problems
+- `.cwf/` is the laid-down product directory: the installer clears it on update except
+  `CWF::KeptPaths`, so `.cwf/settings.json` must become a kept path in installs.
+- In this repository `.cwf/` is what ships, and `release_hits` refuses a release that
+  carries a kept path, so CwF's own tracked `.cwf/settings.json` needs a release rule
+  (excluded from the laydown, never shipped).
+- `cwf-project.json` records its own location (`directory-structure.base-path`); a
+  fixed `.cwf/settings.json` removes that circularity.
+- Decide which per-feature user files fold into `~/.cwf/settings.json`, and whether
+  tool-check's per-plugin layers converge (see "Two config readers and two config
+  worlds"). Tool-check's ownership check stays out: its layer refusal fails open
+  (`pretooluse-bash-tool-check:137-157`).
+
+### Clean-up to fold in
+- `versioning.last_released` / `major_minor` are release state, not settings: move
+  them out of the settings file.
+- Keys no code reads: `integration.claude-code.*` (`.cwf/utils` does not exist),
+  `security.canonical-source.*` (still `OWNER/REPO`), `security.file-integrity.*`,
+  `security.version-tracking`, `task-tracking.id-format`, `task-tracking.fallback.*`,
+  `workflow.required-sections`, `project-name`, `description`.
+
+### Interim (Task 317)
+Task 317's privacy settings have two layers: the user layer at its target path
+(`~/.cwf/settings.json`) and a temporary `privacy` block in `cwf-project.json` as the
+project layer. This task moves that block with the rest.
+
+### Deliverable: per-project user override (owner, Task 317)
+The local layer `.cwf/settings.local.json` (git-ignored, ignore line shipped by CwF) is
+a deliverable of this task; Task 317 ships without it. When it lands, a third-party
+`external` scanner may be selected from it only where model sessions cannot write it
+(Task 317 c-, D-O6): `Edit`/`Write` denies with a `**/` prefix and a sandbox write-deny
+shipped by `cwf-claude-settings-merge`, the path ignored and untracked, the sandbox on,
+and not in a linked worktree (on Linux the sandbox deny list is built at launch and
+misses worktrees created later). A file at the path that is tracked at HEAD or in the
+index is refused, and a commit adding it is refused. A missing path, or a zero-length
+character device (how the sandbox shows a denied path that does not exist), is an
+absent layer.
+
+## Task: Decide whether the sandbox temp root joins the private-location rule set
+
+### UID: sk0p3eA88gUfYG6PUHO_yA
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 317 c- Constraints, recorded in f- part 2
+
+The sandbox's per-user temp root (the parent of a sandboxed session's `$TMPDIR`) is not one of
+the four locations `CWF::ReportPreserve::private_locations` replaces, so a review report or a
+phase file quoting a path under it is not normalised at preservation or checkpoint. Task 317's
+round-2 robustness report on its design plan showed one.
+
+Today two things catch it, neither by design: `cwf-privgrep`'s `core/agent-scratch` rule
+refuses it at commit time when a privacy scanner is configured (an install without one does
+not see it), and `cwf-history-scrub` takes it as `--extra-location` for history.
+
+Decide whether to add it as a fifth location kind. Against: the root is derived from the
+sandbox, which the hook and the sandboxed helper see differently (the hook runs unsandboxed,
+with `TMPDIR` unset), so the two writers could derive different sets, which Task 316 made the
+one thing `private_locations` must not do. For: every install, scanner or not, would normalise
+it.
+
+## Task: Profile the slow test files and speed them up
+
+### UID: JiGpliPNAIcYZdMIPoxLFg
+### Task-Type: chore
+### Priority: Medium
+
+The full suite takes about 700 s serially (Task 317: 189 files, 3903 tests, 699 s
+wall, 681 s CPU of which 206 s is kernel time). Time is concentrated: the five
+slowest files are 40% of it, the ten slowest 53%, the twenty slowest 68%; 126
+files take under 2 s each.
+
+Slowest five (`prove -r --timer t/`, Task 317):
+
+- `t/security-review-changeset.t` 109 s
+- `t/cwf-manage-update-end-to-end.t` 48 s
+- `t/exec-changeset-reviewers.t` 47 s
+- `t/cwf-manage-phase-baseline.t` 39 s
+- `t/limit-decision-agreement.t` 38 s
+
+The CPU-bound profile with high kernel time suggests process start-up (git and
+perl children, fixture repositories built per test) rather than waiting. Profile
+the slowest files (per-subtest timing, count of child processes, fixture set-up
+cost) and cut their run time without dropping coverage: shared fixtures, fewer
+spawned processes, or in-process calls where a test does not need a subprocess.
+
+Also confirm the suite is safe under `prove -j` (no shared state between test
+files: fixed temp paths, the real task stack, the real scratch directory), and
+make parallel the documented default if it is.
+
+## Task: review-report-preserve writes a stale summary for a capture-absent lens
+
+### UID: fBwsLBwnc9MJu2paGWzq0Q
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 317 retrospective (j-retrospective.md)
+
+In Task 317 g- round 2 the security reviewer ran about 3 hours, its marker expired and no report was captured (capture-absent). The phase file's review block for that lens still showed round 1's summary, taken by review-report-preserve from the previous round.
+
+A capture-absent lens should carry no summary, or one saying no report was captured, so a reader cannot take an earlier round's verdict for this one. Add a test with a round whose expected lens has no .out file.

@@ -60,7 +60,8 @@ use CWF::Common qw(capture_git find_git_root is_changeset_reviewer
 use CWF::IO qw(decode_text display init_script pod_usage read_bytes read_text);
 use CWF::SecurityReview qw(classify_dir verdict_summary verdict_detail);
 use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round body_bound
-                           private_locations normalise_paths);
+                           private_locations);
+use CWF::Privacy ();
 use CWF::Validate::Security qw(integrity_set ignored_digest);
 use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
                       review_block_set shared_rounds records_windows round_limit);
@@ -245,10 +246,16 @@ my $block_due = shared_rounds($format_version) && defined $round_letter;
 # when there is something to rewrite: a clean v2.1 round is not stopped by a host
 # fault it cannot leak through. A refusal writes nothing.
 my @to_preserve = grep { ($state{$_} // '') =~ /\A(?:findings|error)\z/ } @expect;
-my $locs;
+my ($locs, $pstate);
 if (@to_preserve || $block_due) {
     my ($why, $ldetail);
     ($locs, $why, $ldetail) = private_locations($run->{root});
+    # The privacy scanner, resolved once with the locations (Task 317, C7): a
+    # broken one refuses the whole run before any write, as a location does.
+    $pstate = CWF::Privacy::scanner_state($run->{root}) if $locs;
+    if ($pstate && $pstate->{state} eq 'broken') {
+        ($locs, $why, $ldetail) = (undef, 'scanner-broken', "the privacy scanner is broken: $pstate->{why}");
+    }
     unless ($locs) {
         fail($why, "$ldetail — nothing was written; fix the cause and re-run");
         print "$_: refused ($why)\n" for @to_preserve;
@@ -258,11 +265,33 @@ if (@to_preserve || $block_due) {
     }
 }
 
+# Every body this run compares or writes is fixed one way: the locations, then
+# the scanner's redact (CWF::Privacy::fix_clear), so this helper and the capture
+# path agree byte for byte. A fault in it is the scanner's: ($octets, undef) or
+# (undef, $why), refused per lens in the loop below, as preserve_lens does.
+my $try_fix = sub {
+    my ($octets) = @_;
+    return (undef, undef) unless defined $octets;
+    return CWF::Privacy::fix_clear($run->{root}, $octets, locs => $locs, state => $pstate);
+};
+# Before the loop, with nothing written yet, a fault refuses the whole run.
+my $fixed = sub {
+    my ($out, $why) = $try_fix->($_[0]);
+    return $out unless defined $why;
+    fail('scanner-broken', "the privacy scanner is broken: $why — fix the cause and re-run");
+    exit 3;
+};
+my $refuse_broken = sub {
+    my ($lens, $why) = @_;
+    print "$lens: refused (scanner-broken)\n";
+    fail('scanner-broken', "the privacy scanner is broken: $why — fix the cause and re-run");
+};
+
 my %summary;
 if ($block_due) {
     for my $lens (@expect) {
         my ($body) = read_bytes(review_report_path($scratch, $lens, $phase) // '');
-        $body = normalise_paths($body, $locs);
+        $body = $fixed->($body);
         my $text = defined $body ? eval { decode_text($body, $lens) } : undef;
         $summary{$lens} = verdict_summary($text) if defined $text;
     }
@@ -330,9 +359,14 @@ for my $lens (@expect) {
         my ($dest, $copy) = @{ $res->{copy}{$lens} };
         my $bound = body_bound($copy);
         my $region = $bound ? substr($copy, length($copy) - $bound->[0]) : undef;
+        my ($fixed_region, $fwhy) = $try_fix->($region);
+        if (defined $fwhy) {
+            $refuse_broken->($lens, $fwhy);
+            $refused++;
+            next;
+        }
         my $raw = !defined $region           ? 'its Author Response stub is not intact'
-                : normalise_paths($region, $locs) ne $region
-                                             ? 'it holds a path that is not normalised'
+                : $fixed_region ne $region   ? 'it holds a private location or term'
                 :                              undef;
         if (defined $raw) {
             print "$lens: refused (copy-not-normalised)\n";
@@ -343,7 +377,13 @@ for my $lens (@expect) {
             next;
         }
         my ($body, $bwhy, $bst, $bdetail) = read_bytes($src);
-        $body = normalise_paths($body, $locs);
+        my ($fbody, $bfwhy) = $try_fix->($body);
+        if (defined $bfwhy) {
+            $refuse_broken->($lens, $bfwhy);
+            $refused++;
+            next;
+        }
+        $body = $fbody;
         my $current = defined $body ? $bst->[9] > $run->{epoch} : $bwhy ne 'absent';
         my $copy_holds_body = defined $body && length $body
                            && length($copy) > length($body)
@@ -380,7 +420,7 @@ for my $lens (@expect) {
         next;
     }
 
-    my ($result, $path_or_cause, $detail) = preserve_lens($run, $lens, $st, $body, $locs);
+    my ($result, $path_or_cause, $detail) = preserve_lens($run, $lens, $st, $body, $locs, $pstate);
     unless ($result) {
         print "$lens: refused ($path_or_cause)\n";
         fail($path_or_cause, $detail);
@@ -895,6 +935,10 @@ Cause vocabulary (CLOSED — a caller matches a cause, never wording):
                         The author's to fix, not a provenance question: restore
                         the stub or remove the path, then re-run; a copy written
                         before Task 316 needs a new round
+    scanner-broken      the privacy scanner is configured but broken (it faults,
+                        times out, or a layer is unusable), so a listed term
+                        could reach a committed report. Refuses the whole run
+                        before any write, as location-undetermined does (Task 317)
     location-undetermined
                         a private location (the scratch parent, the repository
                         root, the home from the user database) could not be

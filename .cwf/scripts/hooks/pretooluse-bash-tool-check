@@ -76,6 +76,7 @@ use CWF::ToolCheck qw(load_layer
                       KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED PLUGIN_MAX);
 use CWF::ToolCheck::Plugin::BashRules ();
 use CWF::ToolCheck::Plugin::AgentScope ();
+use CWF::ToolCheck::Plugin::TrustFiles ();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
@@ -88,6 +89,7 @@ use CWF::ToolCheck::Plugin::AgentScope ();
 use constant PLUGINS => [
     'CWF::ToolCheck::Plugin::BashRules',
     'CWF::ToolCheck::Plugin::AgentScope',
+    'CWF::ToolCheck::Plugin::TrustFiles',
 ];
 
 # Best-effort in-process wall-clock bound, now shared across plugins. The
@@ -191,6 +193,16 @@ sub activation_default {
     return $pkg->ACTIVATION_DEFAULT if $pkg->can('ACTIVATION_DEFAULT');
     return ($pkg->FAILURE_DISPOSITION eq 'closed'
             || $pkg->MATCH_DISPOSITION eq 'allow-on-match') ? 'off' : 'enforce';
+}
+
+# A plugin whose rules are fixed in code and that no layer may switch off
+# (TrustFiles): its activation is `enforce` whatever any layer says.
+sub always_on { my ($pkg) = @_; return $pkg->can('ALWAYS_ON') && $pkg->ALWAYS_ON ? 1 : 0 }
+
+sub activation_of {
+    my ($pkg, $layers) = @_;
+    return 'enforce' if always_on($pkg);
+    return resolve_activation($layers, { default => activation_default($pkg) });
 }
 
 sub scope_covers {
@@ -438,7 +450,7 @@ sub run_hook {
         # guarded region. If it were resolved inside, a plugin whose load died
         # would lose its activation state too, and a fail-closed plugin's
         # `incomplete` would be silently dropped instead of acted on.
-        my $activation = resolve_activation($layers, { default => activation_default($pkg) });
+        my $activation = activation_of($pkg, $layers);
         next if $activation eq 'off';                 # no compile, no match, no I/O
 
         my ($verdict, $state) = evaluate_plugin($pkg, $layers, $data, $ctx, $share);
@@ -449,7 +461,11 @@ sub run_hook {
     # Nothing engaged: every live plugin reported it has nothing to judge. Return
     # BEFORE any state I/O, so the no-rules case stays indistinguishable from the
     # hook being absent.
-    return unless grep { !($_->{state} && $_->{state}{inert}) } @results;
+    # An always-on plugin that abstained has nothing to judge either: it never
+    # bypasses, so it needs no repeat state.
+    return unless grep { !($_->{state} && $_->{state}{inert})
+                         && !(always_on($_->{pkg}) && ($_->{verdict}{outcome} // '') eq 'abstain') }
+                  @results;
 
     # The repeat bypass needs exactly one owner, because it has exactly one
     # filename. Two bypass-allowing plugins sharing <sid>.last would let one
@@ -561,8 +577,13 @@ sub run_check {
             $pkg->MATCH_DISPOSITION, $pkg->FAILURE_DISPOSITION,
             ($pkg->ALLOWS_REPEAT_BYPASS ? 'yes' : 'no'), join(',', @{ $pkg->SCOPE });
 
+        if (always_on($pkg)) {
+            print "  activation: enforce (always on: its rules are fixed in code, and no "
+                . "layer reads, replaces or switches them off)\n";
+            next;
+        }
         my $layers = read_layers($root, $id);
-        my $activation = resolve_activation($layers, { default => activation_default($pkg) });
+        my $activation = activation_of($pkg, $layers);
         my ($by) = grep {
             ref $_->{decoded} eq 'HASH'
             && defined $_->{decoded}{activation}

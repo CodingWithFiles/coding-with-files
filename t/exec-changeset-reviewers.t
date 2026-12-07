@@ -152,9 +152,9 @@ subtest 'TC-14: conventions are enumerated, not discovered by grep' => sub {
 };
 
 # ---------------------------------------------------------------------------
-# TC-3: implementation-exec Step 8 lists five reviewers, no stale 2-reviewer text.
+# TC-3: implementation-exec Step 8 lists six reviewers, no stale 2-reviewer text.
 # ---------------------------------------------------------------------------
-subtest 'TC-3: impl-exec Step 8 names five reviewers' => sub {
+subtest 'TC-3: impl-exec Step 8 names six reviewers' => sub {
     my $txt = slurp($IMPL_EXEC);
     # Scope the stale-string checks to the Step 8 region (per the TC-DOCS precedent).
     my ($step8) = $txt =~ /(\*\*Step 8.*?)\*\*Step 9\*\*/s;
@@ -165,6 +165,7 @@ subtest 'TC-3: impl-exec Step 8 names five reviewers' => sub {
         cwf-improvements-reviewer-changeset
         cwf-robustness-reviewer-changeset
         cwf-misalignment-reviewer-changeset
+        cwf-privacy-reviewer-changeset
     )) {
         like($step8, qr/\Q$name\E/, "Step 8 names $name");
     }
@@ -172,20 +173,29 @@ subtest 'TC-3: impl-exec Step 8 names five reviewers' => sub {
            'no stale "Two independent reviewers" text');
     unlike($step8, qr/\(0, 1, or 2 calls\)/,
            'no stale "(0, 1, or 2 calls)" count');
-    like($step8, qr/\(0 to 5 calls\)/, 'MAP count updated to 0 to 5 calls');
+    like($step8, qr/\(0 to 6 calls\)/, 'MAP count updated to 0 to 6 calls');
 };
 
 # ---------------------------------------------------------------------------
-# TC-4: testing-exec Step 8 lists EXACTLY the two existing reviewers (FR4).
+# TC-4: testing-exec Step 8 lists EXACTLY its three reviewers (FR4; privacy from
+# Task 317), and records the privacy section on every direct-record path.
 # ---------------------------------------------------------------------------
-subtest 'TC-4: testing-exec stays two reviewers, no lens names' => sub {
+subtest 'TC-4: testing-exec runs three reviewers, no other lens names' => sub {
     my $txt = slurp($TEST_EXEC);
     like($txt, qr/cwf-security-reviewer-changeset/, 'testing-exec keeps security reviewer');
     like($txt, qr/cwf-best-practice-reviewer-changeset/, 'testing-exec keeps best-practice reviewer');
+    like($txt, qr/cwf-privacy-reviewer-changeset/, 'testing-exec runs the privacy reviewer (Task 317)');
     for my $lens (@LENSES) {
         my $name = "cwf-$lens-reviewer-changeset";
         unlike($txt, qr/\Q$name\E/, "testing-exec does NOT name $name anywhere");
     }
+    unlike($txt, qr/two-reviewer MAP|Two independent reviewers|\(0, 1, or 2 calls\)/,
+           'no stale two-reviewer text');
+    my ($onmain) = $txt =~ /(If `main`.*?proceed to Step 9)/s;
+    like($onmain // '', qr/## Privacy Review/, 'on main: the privacy section is recorded');
+    like($txt, qr/`## Security Review` and `## Privacy Review` `no findings` \(`no findings: empty changeset`\)/,
+         'an empty changeset: the privacy section is recorded');
+    like($txt, qr/`privacy` → `## Privacy Review`/, 'the classifier map names the privacy section');
 };
 
 # ---------------------------------------------------------------------------
@@ -198,13 +208,13 @@ subtest 'TC-4: testing-exec stays two reviewers, no lens names' => sub {
 # FAMILY — capture serves both families, the re-emit serves only the changeset
 # one (the plan REDUCE reads every report's prose either way, so an
 # acknowledgement there would cost a turn and save nothing).
-subtest 'TC-5: matcher covers all ten; block stays changeset-family' => sub {
+subtest 'TC-5: matcher covers all twelve; block stays changeset-family' => sub {
     my $txt = slurp($GUARD);
     my ($matcher) = $txt =~ /^#\s*cwf-hook-matcher:\s*(.+?)\s*$/m;
     ok(defined $matcher, 'matcher directive present');
     my @named = split /\|/, ($matcher // '');
-    is(scalar @named, 10, 'matcher names all ten reviewers');
-    for my $lens (@LENSES, 'security', 'best-practice') {
+    is(scalar @named, 12, 'matcher names all twelve reviewers');
+    for my $lens (@LENSES, 'security', 'best-practice', 'privacy') {
         ok(scalar(grep { $_ eq "cwf-$lens-reviewer-changeset" } @named),
            "matcher covers cwf-$lens-reviewer-changeset (changeset family)");
         ok(scalar(grep { $_ eq "cwf-plan-reviewer-$lens" } @named),
@@ -228,9 +238,9 @@ subtest 'TC-5: matcher covers all ten; block stays changeset-family' => sub {
 # ---------------------------------------------------------------------------
 my @HEADINGS = (
     '## Security Review', '## Best-Practice Review', '## Improvements Review',
-    '## Robustness Review', '## Misalignment Review',
+    '## Robustness Review', '## Misalignment Review', '## Privacy Review',
 );
-subtest 'TC-6: on-main branch names all five sections' => sub {
+subtest 'TC-6: on-main branch names all six sections' => sub {
     my $txt = slurp($IMPL_EXEC);
     my ($onmain) = $txt =~ /(If `main`.*?proceed to Step 9)/s;
     ok($onmain, 'on-main clause located');
@@ -239,14 +249,16 @@ subtest 'TC-6: on-main branch names all five sections' => sub {
         like($onmain, qr/\Q$h\E/, "on-main names $h");
     }
 };
-subtest 'TC-7: empty-changeset branch records security + three lens sections' => sub {
+subtest 'TC-7: empty-changeset branch records security + four lens sections' => sub {
     my $txt = slurp($IMPL_EXEC);
-    # Helper #1 count-0 clause drives the security + three lens "empty changeset" records.
-    like($txt, qr/no findings: empty changeset/, 'empty-changeset reason present');
+    # Helper #1 count-0 clause drives the security + four lens "empty changeset" records.
+    my ($empty) = $txt =~ /(\*\*exit 0, count 0\*\*:[^\n]*)/;
+    like($empty // '', qr/no findings: empty changeset/, 'empty-changeset reason present');
     for my $h ('## Security Review', '## Improvements Review',
-               '## Robustness Review', '## Misalignment Review') {
-        like($txt, qr/\Q$h\E/, "Step 8 wires $h");
+               '## Robustness Review', '## Misalignment Review', '## Privacy Review') {
+        like($empty // '', qr/\Q$h\E/, "the empty-changeset branch records $h");
     }
+    like($txt, qr/every one of the six sections is always emitted/, 'the invariant counts six');
     # Best-practice's own empty-input path stays distinct (its own message).
     like($txt, qr/no changeset to review/, 'best-practice empty path is "no changeset to review"');
 };

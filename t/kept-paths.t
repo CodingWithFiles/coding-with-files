@@ -41,6 +41,7 @@ subtest 'drift: layer paths are the hook\'s checked-in layers for each plugin' =
         require $file;
         my $id = $pkg->can('PLUGIN_ID') ? $pkg->PLUGIN_ID : undef;
         ok(defined $id, "$pkg has an id") or next;
+        next if $pkg->can('ALWAYS_ON') && $pkg->ALWAYS_ON;   # reads no layer (Task 317)
         push @dirs, $id eq 'bash-rules' ? 'bash' : $id;   # plugin_dir's one mapping
     }
     like($hook, qr/return \$id eq 'bash-rules' \? 'bash' : \$id;/, 'plugin_dir maps as assumed');

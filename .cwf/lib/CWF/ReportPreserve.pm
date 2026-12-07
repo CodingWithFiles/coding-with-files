@@ -51,7 +51,7 @@ our @CARP_NOT = ('CWF::TaskState');
 our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_state
                     preserve_round report_matches_staged classify_report unknown_predecessor
                     previous_round_disposition body_bound author_response_line
-                    private_locations normalise_paths);
+                    author_response_region private_locations normalise_paths);
 
 # ---- Path normalisation (Task 316) -------------------------------------------
 #
@@ -59,20 +59,29 @@ our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_sta
 # committed. So before a body is written, every spelling of four private
 # locations is replaced by a placeholder: the scratch parent (<scratch>), the
 # repository root (`./…`, or <repo>), the user's home (~) and the home in its
-# dashed spellings (-~). The copy is byte-exact after this rewrite, not before.
+# dashed spellings (-~). The agent's per-uid temp base, /tmp/claude-<n> for any
+# uid, becomes /tmp/claude-{uid} (Task 317). The copy is byte-exact after this
+# rewrite, not before.
+
+our $AGENT_BASE_RE   = qr{/tmp/claude-[0-9]+};
+our $AGENT_BASE_FORM = '/tmp/claude-{uid}';
 
 # The effective user's home from the user database. A code ref so a test can
-# `local`-ise it; nothing else assigns it. HOME is never read: the hook and the
-# sandboxed helper must derive the same set.
-our $HOME_OF = sub { (getpwuid($>))[7] };
+# `local`-ise it, or, in a test's child process, set it before this module
+# loads (t/lib/CWFTest/PrivacyHome.pm); nothing else assigns it. HOME is never
+# read: the hook and the sandboxed helper must derive the same set.
+our $HOME_OF;
+$HOME_OF //= sub { (getpwuid($>))[7] };
 
 my %KIND_RANK = (repo => 0, scratch => 1, home => 2, 'dashed-home' => 3);
 
-# Boundary classes (c- D4). A location must not touch a name character on
-# either side, or it is part of a longer name (`/var/home/u`, `/home/u-old`).
+# Boundary classes (c- D4). A location must not touch a name character before
+# it (`/var/home/u`), nor, except the home, after it (`<repo>-old`). The home
+# takes no trailing boundary since Task 317: `/home/u-old` becomes
+# `{homedir}-old`.
 my $NAME = 'A-Za-z0-9._~+-';
 # After a path: `.` is left out, so a sentence-ending `.` is a boundary; the
-# separate `(?!\.[$NAME])` keeps `/home/u.old` a near miss.
+# separate `(?!\.[$NAME])` keeps `<repo>.old` a near miss.
 my $PATH_TAIL = 'A-Za-z0-9_~+-';
 # After a dashed home: `-` is left out, because a dashed name continues with
 # `-` (`-home-u-repo`); `-home-ux` and `-home-u_x` stay near misses.
@@ -137,9 +146,11 @@ sub private_locations {
 # first with ties by kind, so a caller's order cannot change the result.
 #
 # A missing or empty list croaks: returning the input unchanged would make
-# every `normalise_paths($x) ne $x` leak check pass.
+# every `normalise_paths($x) ne $x` leak check pass. `literals_only => 1` leaves
+# the agent temp base out, so a caller can ask whether the listed locations
+# alone would change the text (the scanner's own-location test).
 sub normalise_paths {
-    my ($octets, $locs) = @_;
+    my ($octets, $locs, %o) = @_;
     croak 'normalise_paths: the location list must be a non-empty array ref'
         unless ref $locs eq 'ARRAY' && @$locs;
     return undef unless defined $octets;
@@ -158,8 +169,18 @@ sub normalise_paths {
             # Only where a dashed path occurs: at the start, after a non-name
             # character or `/`, or in CwF's own `cwf-home-…` scratch name.
             ? "(?:\\G|(?<![$NAME])|(?<=cwf))$q(?![$DASHED_TAIL])"
+            # The home has no trailing boundary: `/home/u_old` names the user
+            # too. At a boundary it becomes `~`, glued to more name it becomes
+            # `{homedir}` (`{homedir}_old`, never `~_old`, which reads as user
+            # _old's home). Task 317 g-, owner decision; it reverses Task 316's
+            # L3 near misses.
+            : $kind_of{$lit} eq 'home' ? "(?:\\G|(?<![$NAME]))$q"
             : "(?:\\G|(?<![$NAME]))$q(?![$PATH_TAIL])(?!\\.[$NAME])";
     }
+    # The agent's per-uid temp base, any uid, after the literals so a scratch
+    # parent under it stays <scratch> (Task 317 g-, owner decision).
+    push @alt, "(?:\\G|(?<![$NAME]))$AGENT_BASE_RE(?![$PATH_TAIL])(?!\\.[$NAME])"
+        unless $o{literals_only};
     my $re = join '|', @alt;
     for (1 .. $MAX_PASSES) {
         my $next = _normalise_once($octets, $re, \%kind_of);
@@ -175,9 +196,11 @@ sub _normalise_once {
     my ($out, $last) = ('', 0);
     while ($octets =~ /$re/g) {
         my ($from, $to) = ($-[0], $+[0]);
-        my $kind = $kind_of->{ substr($octets, $from, $to - $from) };
-        my $form = $kind eq 'scratch' ? '<scratch>'
-                 : $kind eq 'home'    ? '~'
+        my $kind = $kind_of->{ substr($octets, $from, $to - $from) } // 'agent-base';
+        my $form = $kind eq 'agent-base' ? $AGENT_BASE_FORM
+                 : $kind eq 'scratch' ? '<scratch>'
+                 : $kind eq 'home'    ? (substr($octets, $to, 1) =~ /\A[$PATH_TAIL]/
+                                         || substr($octets, $to, 2) =~ /\A\.[$NAME]/ ? '{homedir}' : '~')
                  : $kind eq 'dashed-home' ? '-~'
                  : substr($octets, $to, 1) eq '/' ? '.' : '<repo>';
         $out .= substr($octets, $last, $from - $last) . $form;
@@ -472,8 +495,14 @@ sub _in_run_dir {
 # of the repository. So the run directory is entered by a walk from the git root
 # (_in_run_dir, created if missing), and every lookup, the write and the rename
 # use a name relative to it.
+#
+# THE PRIVACY SCANNER (Task 317, C7). After the locations, a configured scanner's
+# redact replaces each listed term as a whole token; not configured, locations
+# only; broken (a timeout included), the lens is refused `scanner-broken`, so the
+# capture path leaves it to the REDUCE, which refuses it too. $pstate, optional:
+# a CWF::Privacy::scanner_state the caller resolved once for every lens.
 sub preserve_lens {
-    my ($run, $lens, $state, $body, $locs) = @_;
+    my ($run, $lens, $state, $body, $locs, $pstate) = @_;
     my $dest = preserved_report_path($run->{task_dir}, $run->{family}, $run->{phase},
                                      $run->{key}, $lens);
     return (undef, 'source-missing', "cannot form a destination path for '$lens'")
@@ -486,8 +515,13 @@ sub preserve_lens {
         ($locs, $why, $detail) = private_locations($run->{root});
         return (undef, $why, $detail) unless $locs;
     }
+    # Loaded here, not at compile time: CWF::Privacy loads this module.
+    require CWF::Privacy;
+    $pstate //= CWF::Privacy::scanner_state($run->{root});
     # A rewrite that does not settle dies (a defect), before anything is written.
-    $body = normalise_paths($body, $locs);
+    my ($fixed, $fwhy) = CWF::Privacy::fix_clear($run->{root}, $body, locs => $locs, state => $pstate);
+    return (undef, 'scanner-broken', $fwhy) unless defined $fixed;
+    $body = $fixed;
     my $header = compose_header($run, $lens, $state);
     return _write_in_run($run, $dest, $header . "\n" . $body,
                          ' (header ' . length($header) . ' + 1 + body ' . length($body) . ')');
@@ -688,6 +722,29 @@ sub body_bound {
     return [length $rest, substr(Digest::SHA::sha256_hex($rest), 0, 12)];
 }
 
+# author_response_region($octets, $bound) -> ($from, $to) or (undef, undef,
+# $cause): the octet range the author inserted, between the header's stub and
+# the last $bound->[0] octets, which must hash to $bound->[1]. The one locator of
+# that region, for author_response_line and CWF::Privacy::fix_region (Task 317).
+sub author_response_region {
+    my ($octets, $bound) = @_;
+    my $no = sub { (undef, undef, $_[0]) };
+    return $no->('the round record carries no body bound for this report')
+        unless ref $bound eq 'ARRAY';
+    return $no->('the kept report is not readable as a preserved report')
+        unless defined $octets && $octets =~ $KEPT_HEADER_RE;
+    my $from = _after_stub($octets)
+        // return $no->('the kept report has no Author Response block');
+    my ($len, $sha) = @$bound;
+    return $no->('the kept report is shorter than its recorded body')
+        if length($octets) - $from < $len;
+    my $to = length($octets) - $len;
+    require Digest::SHA;
+    return $no->("the kept report's body does not match the round record")
+        unless substr(Digest::SHA::sha256_hex(substr($octets, $to)), 0, 12) eq $sha;
+    return ($from, $to);
+}
+
 # author_response_line($octets, $label, $bound) -> ({verb, reason}, undef) or
 # (undef, $cause). The ONE parser of the Author Response block, and it parses
 # one line form only: `- <label>: <verb> — <reason>`.
@@ -697,20 +754,9 @@ sub body_bound {
 # reviewer's own body therefore cannot supply a reason, whatever it says.
 sub author_response_line {
     my ($octets, $label, $bound) = @_;
-    return (undef, 'the round record carries no body bound for this report')
-        unless ref $bound eq 'ARRAY';
-    return (undef, 'the kept report is not readable as a preserved report')
-        unless defined $octets && $octets =~ $KEPT_HEADER_RE;
-    my $from = _after_stub($octets)
-        // return (undef, 'the kept report has no Author Response block');
-    my ($len, $sha) = @$bound;
-    return (undef, 'the kept report is shorter than its recorded body')
-        if length($octets) - $from < $len;
-    my $tail = substr($octets, length($octets) - $len);
-    require Digest::SHA;
-    return (undef, "the kept report's body does not match the round record")
-        unless substr(Digest::SHA::sha256_hex($tail), 0, 12) eq $sha;
-    my $region = substr($octets, $from, length($octets) - $len - $from);
+    my ($from, $to, $why) = author_response_region($octets, $bound);
+    return (undef, $why) unless defined $from;
+    my $region = substr($octets, $from, $to - $from);
     my $text = eval { CWF::IO::decode_text($region, 'the Author Response block') };
     return (undef, 'the Author Response block is not valid UTF-8') unless defined $text;
     my @hit = grep { /\A-\s+\Q$label\E:\s/ } map { s/\n\z//r } split /^/, $text;

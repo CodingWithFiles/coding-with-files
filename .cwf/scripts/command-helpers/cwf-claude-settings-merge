@@ -46,6 +46,7 @@ use CWF::Validate::Hooks ();
 use CWF::TaskLayout ();
 use File::Basename ();
 use CWF::IO qw(display init_script read_bytes write_bytes);
+use CWF::Privacy ();
 init_script();
 
 my $PROG = 'cwf-claude-settings-merge';
@@ -122,8 +123,18 @@ my $HELPER_DIR = '.cwf/scripts/command-helpers';
 # by git through a .githooks stub, or by a hook manager's own hook; a grant would
 # let an agent run any hook's parts, project-authored ones included, with any
 # arguments and no prompt.
+#
+# The privacy owner routes (Task 317) are here for the same reason: each writes
+# what only the owner may decide (an acceptance, the ledger, a discarded round,
+# a rewritten history), so each always prompts. cwf-privgrep is run by
+# CWF::Privacy, never by an agent directly: its `baseline` writes the
+# acceptance record.
 my %NO_AGENT_GRANT = map { $_ => 1 } (
     '.cwf/scripts/command-helpers/cwf-git-hook-dispatch',
+    '.cwf/scripts/command-helpers/cwf-privgrep',
+    '.cwf/scripts/command-helpers/cwf-privacy-accept',
+    '.cwf/scripts/command-helpers/cwf-review-round-discard',
+    '.cwf/scripts/command-helpers/cwf-history-scrub',
 );
 
 # Task 179 — CWF-managed Claude Code sandboxing.
@@ -748,14 +759,8 @@ sub atomic_write {
 }
 
 # --- Sandbox config (Task 179) ---------------------------------------------
-# Mirrors CWF::Validate::Config::_is_bool: a JSON boolean, or 0/1 from a
-# round-trip. The helper re-checks types itself — it does not assume
-# cwf-manage validate ran.
-sub _cfg_is_bool {
-    my ($v) = @_;
-    return ref($v) =~ /^JSON::PP::Boolean$/
-        || (defined $v && !ref($v) && $v =~ /^[01]$/);
-}
+# The helper re-checks types itself — it does not assume cwf-manage validate ran.
+sub _cfg_is_bool { return CWF::IO::is_json_bool($_[0]) }
 
 # Re-validate the sandbox block; die [CWF] ERROR: on any malformed field. A
 # corrupt credential boundary must surface, never silently degrade to OFF
@@ -843,15 +848,29 @@ sub read_tool_check_config {
     return $t;
 }
 
-# A permissions.deny entry is CWF-owned iff it is a Read(...) rule — the only
-# deny shape CWF emits (R2). In the generated settings.json the whole Read(...)
-# deny region is therefore CWF-owned (ownership-by-shape, c-design D2): user
-# Read overrides belong in settings.local.json (higher precedence, untouched).
-# Non-Read denies (e.g. Bash(curl *)) are user-owned and preserved. No sidecar,
-# no persisted provenance — removal touches only what CWF can itself re-derive.
-sub is_cwf_read_deny {
+# A permissions.deny entry is CWF-owned iff it is a Read(...) rule (R2), or one
+# of the privacy trust-file denies (Task 317, CWF::Privacy::TRUST_FILE_DENIES).
+# In the generated settings.json those regions are therefore CWF-owned
+# (ownership-by-shape, c-design D2): user Read overrides belong in
+# settings.local.json (higher precedence, untouched). Other denies (e.g.
+# Bash(curl *)) are user-owned and preserved. No sidecar, no persisted
+# provenance — removal touches only what CWF can itself re-derive.
+my %TRUST_FILE_DENY = map { $_ => 1 } @CWF::Privacy::TRUST_FILE_DENIES;
+sub is_cwf_owned_deny {
     my ($e) = @_;
-    return defined $e && !ref $e && $e =~ /^Read\(.+\)$/;
+    return defined $e && !ref $e && ($e =~ /^Read\(.+\)$/ || $TRUST_FILE_DENY{$e});
+}
+
+# The privacy trust-file denies, written whether or not the sandbox is on: the
+# file tools are not sandboxed. reconcile_sandbox has already removed every
+# CwF-owned deny, so this adds the set back.
+sub reconcile_trust_denies {
+    my ($settings) = @_;
+    $settings->{permissions}       ||= {};
+    $settings->{permissions}{deny} ||= [];
+    my %seen = map { $_ => 1 } grep { defined && !ref } @{ $settings->{permissions}{deny} };
+    push @{ $settings->{permissions}{deny} }, grep { !$seen{$_} } @CWF::Privacy::TRUST_FILE_DENIES;
+    return;
 }
 
 # Authoritatively reconcile the CWF-owned sandbox region. Every run first
@@ -868,7 +887,7 @@ sub reconcile_sandbox {
     if (ref $settings->{permissions} eq 'HASH'
         && ref $settings->{permissions}{deny} eq 'ARRAY') {
         @{ $settings->{permissions}{deny} }
-            = grep { !is_cwf_read_deny($_) } @{ $settings->{permissions}{deny} };
+            = grep { !is_cwf_owned_deny($_) } @{ $settings->{permissions}{deny} };
         delete $settings->{permissions}{deny}
             unless @{ $settings->{permissions}{deny} };
     }
@@ -1042,6 +1061,7 @@ my $allow_added = merge_allow($settings, $allow_entries);
 my $hook_added  = merge_hooks($settings, $hook_entries);
 check_env($settings);
 my $deny_paths  = reconcile_sandbox($settings, $sandbox_on, $fail_if_unavailable, @deny);
+reconcile_trust_denies($settings);
 
 sandbox_dep_guard() if $sandbox_on;
 warn_on_worktree_allowlist();

@@ -67,6 +67,7 @@ our @EXPORT_OK = qw(
     round_record_read
     compose_round
     phase_round_records
+    round_record_parse
     round_shape
     round_record_of_wf
     latest_end
@@ -82,6 +83,11 @@ our @EXPORT_OK = qw(
     closure_refusal
     closure_refusal_explain
     off_record_evidence_get
+    off_record_evidence_verify
+    off_record_evidence_reseal
+    disposition_seal_verifies
+    disposition_reseal
+    resolutions_parse
     off_record_evidence_set
     code_review_disposition_set
     code_review_disposition_clear
@@ -111,10 +117,10 @@ our @EXPORT_OK = qw(
     REFUSAL_ROUND_LIMIT_INVALID
     round_limit
     max_review_rounds_invalid
-    migrated_run_keys
-    compose_migrated_record
+    run_record_keys
+    compose_run_record
     compose_blank_record
-    parse_migrated_record
+    parse_run_record
     migrate_round_record
     migrate_owner_record
     migrate_review_blocks
@@ -836,7 +842,8 @@ my $MARKER_LOOSE_RE = qr/^- \*\*Off-record evidence\*\*:/i;
 # @CWF::TaskState::REVIEW_LENSES to assert this list agrees with
 # CWF::Common::changeset_reviewers(). That assertion is what keeps the two
 # vocabularies from drifting, and a file lexical cannot be read at all.
-our @REVIEW_LENSES = ('Security', 'Best-Practice', 'Improvements', 'Robustness', 'Misalignment');
+our @REVIEW_LENSES = ('Security', 'Best-Practice', 'Improvements', 'Robustness', 'Misalignment',
+                      'Privacy');
 my %REVIEW_TERMINAL = ('no findings' => 1, 'findings' => 1);
 
 # A DERIVATION over @REVIEW_LENSES, not a second copy of the names. Three jobs:
@@ -864,7 +871,24 @@ sub _roster_key {
 # `our` for the same reason as @REVIEW_LENSES: unexported and outside the
 # documented interface, but t/checkpoint-anchor.t must be able to `local` an
 # empty entry to prove the empty-set guard actually fires.
-our %PHASE_LENS_OVERRIDE = ( g => ['Security', 'Best-Practice'] );
+our %PHASE_LENS_OVERRIDE = ( g => ['Security', 'Best-Practice', 'Privacy'] );
+
+# The privacy lens (Task 317) is expected from the first task created after it
+# shipped. A phase of an earlier task was reviewed before the lens existed, so
+# requiring it there would make every earlier record read as incomplete; Task
+# 317 itself runs the lens where it is available, which the union with the
+# roster counts. An undeterminable vintage reads as earlier, as the preserve
+# cutover's does.
+use constant PRIVACY_LENS_CUTOVER => 318;
+
+# The lenses a phase must record: the phase's set, less Privacy before the
+# cutover. The one source _judge_round reads.
+sub expected_lenses {
+    my ($letter, $vintage) = @_;
+    my $set = $PHASE_LENS_OVERRIDE{$letter} // \@REVIEW_LENSES;
+    return $set if defined $vintage && $vintage >= PRIVACY_LENS_CUTOVER;
+    return [grep { $_ ne 'Privacy' } @$set];
+}
 
 my $ANCHOR_LOOSE_RE = qr/^- \*\*Review Anchor\*\*:/;
 
@@ -1550,6 +1574,20 @@ sub _round_parse {
     return (\%rec, undef);
 }
 
+=head2 round_record_parse($octets, family => …, num => …, letter => …, key => …, version => …)
+
+The record grammar, digest and identity checks of C<round_record_read>, over
+octets the caller already holds (a blob read from a commit, Task 317):
+C<(\%rec, undef)> or C<(undef, $why)> with C<round_record_read>'s tokens.
+
+=cut
+
+sub round_record_parse {
+    my ($octets, %a) = @_;
+    check_named_args('round_record_parse', \%a, [qw(family num letter key version)], []);
+    return _round_parse($octets, %a);
+}
+
 =head2 phase_round_records($task_dir, family => $f, letter => $x)
 
 C<(\@runs, undef)> — every preserved run directory of the phase, in run-key epoch
@@ -1708,8 +1746,25 @@ sub resolutions_read {
     return (undef, 'run-key-unreadable') unless defined $rel;
     my ($octets, $why) = _round_file_octets($task_dir, $rel, 'resolutions', $RESOLUTIONS_MAX_BYTES);
     return (undef, $why eq 'record-absent' ? 'resolutions-absent' : $why) unless defined $octets;
+    my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'resolutions'));
+    return resolutions_parse($octets, num => $num, letter => $letter, key => $key);
+}
 
+=head2 resolutions_parse($octets, num => $n, letter => $x, key => $k)
+
+C<resolutions_read>'s judgement over bytes a caller already holds (Task 317: a
+record read from a commit has no path): C<(\%rec, undef)> or C<(undef, $reason)>,
+the same record and the same reasons, C<resolutions-absent> and
+C<record-unreadable> aside.
+
+=cut
+
+sub resolutions_parse {
+    my ($octets, %args) = @_;
+    check_named_args('resolutions_parse', \%args, [qw(num letter key)], []);
+    my ($num, $letter, $key) = @args{qw(num letter key)};
     my $bad = sub { (undef, 'record-field-invalid') };
+    return $bad->() unless defined $octets;
     return $bad->() unless length $octets && $octets =~ /\n\z/ && $octets !~ /\r/;
     my @lines = map { s/\n\z//r } split /^/, $octets;
     my $digest_line = pop @lines;
@@ -1734,7 +1789,6 @@ sub resolutions_read {
         push @{ $rec{flags} }, $flag;
         $rec{by}{"$lens $finding"} = $flag;
     }
-    my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'resolutions'));
     my $identity = record_identity($num, $letter);
     return (undef, 'identity-unavailable') unless defined $identity;
     return (undef, 'digest-unverified') unless record_digest($identity, \@lines) eq $digest;
@@ -2107,7 +2161,7 @@ sub previous_round {
     my ($runs, $why) = phase_round_records($task_dir, family => $args{family}, letter => $letter);
     return {kind => 'unusable', reason => decline_reason_of($why)} unless $runs;
     return {kind => 'none'} unless @$runs;
-    my ($migrated, $mwhy) = migrated_run_keys($task_dir, $letter);
+    my ($migrated, $mwhy) = run_record_keys($task_dir, $letter);
     return {kind => 'unusable', reason => 'record-unreadable'} unless $migrated;
     my $latest = latest_run($runs, $migrated) or return {kind => 'migrated'};
     my $rec = $latest->{record}
@@ -3146,7 +3200,7 @@ sub closure_refusal {
         # between marking and closing invalidates it. Friction in the safe
         # direction, and it makes a marker effectively single-use.
         return _refusal(REFUSAL_MARKER_UNUSABLE, {class => '<stale>'})
-            unless substr($value, 0, 12) eq _marker_digest($lines);
+            unless off_record_evidence_verify($lines);
         return _refusal(undef);
     }
 
@@ -3857,14 +3911,22 @@ sub _round_count {
     my ($task_dir, $family, $letter, $file_path, $version) = @_;
     my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
     return (undef, $why) unless $runs;
-    my ($migrated, $mwhy) = shared_rounds($version) ? migrated_run_keys($task_dir, $letter) : ({});
+    my ($migrated, $mwhy) = shared_rounds($version) ? run_record_keys($task_dir, $letter) : ({});
     return (undef, "the migrated-rounds record cannot be read ($mwhy)") unless $migrated;
+    # Read whatever the version: v2.1 phases keep rounds too, and only the
+    # discard tool writes this record, so a discard there must still count.
+    my ($discarded, $dwhy) = run_record_keys($task_dir, $letter, kind => 'discarded');
+    return (undef, "the discarded-rounds record cannot be read ($dwhy)") unless $discarded;
     # An empty lens set still counts, so a damaged record pushes towards asking.
     my @counted = grep {
         !$migrated->{ $_->{key} }
         && (!$_->{record} || !%{ $_->{record}{lenses} } || round_shape($_->{record}) eq ROUND_TERMINAL)
     } @$runs;
-    return ({ runs => $runs, counted_runs => \@counted, counted => scalar(@counted) }, undef);
+    # A discarded round whose directory is gone still counts one; one whose
+    # removal has not finished is a run above and counts there.
+    my %present = map { $_->{key} => 1 } @$runs;
+    my $gone = grep { !$present{$_} } keys %$discarded;
+    return ({ runs => $runs, counted_runs => \@counted, counted => @counted + $gone }, undef);
 }
 
 # The binding owner answer for the latest round, or dies one line: read only at
@@ -4185,12 +4247,27 @@ sub _committed_since {
     return $n ? "$n integrity-relevant file(s) committed since the round" : undef;
 }
 
-=head2 migrated_run_keys($task_dir, $letter)
+=head2 run_record_keys($task_dir, $letter, kind => 'migrated'|'discarded')
 
-C<(\%keys, undef)>: the run keys the v2.1 → v2.2 migration recorded as migrated
-for the phase (Task 302.6, D10), which the round limit does not count; an empty
-set when the phase has no such record. C<(undef, $why)> when one is present but
-cannot be trusted.
+C<(\%keys, undef)>: the run keys the phase's run record of that kind lists; an
+empty set when the phase has no such record. C<(undef, $why)> when one is present
+but cannot be trusted. Two kinds, one record shape, in the phase's review
+directory:
+
+=over
+
+=item C<migrated> (the default)
+
+The runs present when the v2.1 → v2.2 migration ran (Task 302.6, D10). They
+count zero towards the round limit.
+
+=item C<discarded>
+
+The rounds the owner discarded because a preserved report held private text
+(Task 317, D-O8). Each still counts one towards the round limit, so a discard
+never buys an extra round.
+
+=back
 
 =cut
 
@@ -4198,41 +4275,62 @@ my $MIGRATED_MAX_BYTES = 65536;
 my $MIGRATION_REASON = 'reason v2.2 migration backfill';
 my $MIGRATED_LINE    = 'rounds before this were migrated from v2.1';
 my $BLANK_LINE       = 'this record intentionally blank';
+# The same record shape names the rounds the owner discarded (Task 317, D-O8):
+# a round whose preserved reports held a private term, removed and redone. A
+# migrated round counts zero towards the limit; a discarded one still counts
+# one, so a discard can never buy an extra round. Kind => [file, line, reason].
+my %RUN_RECORD_KIND = (
+    migrated  => ['migrated',  $MIGRATED_LINE, $MIGRATION_REASON],
+    discarded => ['discarded', 'rounds listed here were discarded by the owner',
+                  'reason a preserved report held a private term'],
+);
 
-sub migrated_run_keys {
-    my ($task_dir, $letter) = @_;
+sub _run_record_kind {
+    my ($who, $kind) = @_;
+    $kind //= 'migrated';
+    croak "$who: unknown kind '$kind'" unless $RUN_RECORD_KIND{$kind};
+    return @{ $RUN_RECORD_KIND{$kind} };
+}
+
+sub run_record_keys {
+    my ($task_dir, $letter, %o) = @_;
+    my ($name) = _run_record_kind('run_record_keys', $o{kind});
     my $family = letter_family($letter) // return ({}, undef);
     my $rel = CWF::Common::preserved_rel(family => $family, phase => round_phase($family, $letter));
     return (undef, 'record-unreadable') unless defined $rel;
     # A phase that never ran a round has no review directory, and no record.
     return ({}, undef) if !lstat("$task_dir/$rel") && $!{ENOENT};
-    my ($octets, $why) = _round_file_octets($task_dir, $rel, 'migrated', $MIGRATED_MAX_BYTES);
+    my ($octets, $why) = _round_file_octets($task_dir, $rel, $name, $MIGRATED_MAX_BYTES);
     return ({}, undef) if !defined $octets && $why eq 'record-absent';
     return (undef, $why) unless defined $octets;
-    my ($keys, $pwhy) = parse_migrated_record($octets, num => _task_num_of_path("$task_dir/x"),
-                                              letter => $letter);
+    my ($keys, $pwhy) = parse_run_record($octets, num => _task_num_of_path("$task_dir/x"),
+                                              letter => $letter, kind => $o{kind});
     return ($keys, $pwhy);
 }
 
-=head2 compose_migrated_record(task => $n, letter => $x, keys => [...]) / compose_blank_record(task => $n, letter => $x)
+=head2 compose_run_record(task => $n, letter => $x, keys => [...], kind => 'migrated'|'discarded') / compose_blank_record(task => $n, letter => $x)
 
-The migration's two per-phase records (Task 302.6, D10), C<($octets, undef)> or
-C<(undef, $why)>, each sealed by C<record_digest> over C<task E<lt>nE<gt> phase
-E<lt>xE<gt>>: C<migrated> names every run present at migration (they count
-zero towards the round limit, and C<previous_round> answers C<migrated> while
-every listed run is named), and C<blank> marks a finished reviewed phase that
-ran rounds with no record. Both grant nothing. Run keys must match
-C<$RUN_KEY_RE>, so no key can carry a path.
+C<($octets, undef)> or C<(undef, $why)>, each sealed by C<record_digest> over
+C<task E<lt>nE<gt> phase E<lt>xE<gt>>. C<compose_run_record> writes a run record
+of C<kind> (default C<migrated>; see C<run_record_keys> for what each kind means
+for the round count): C<migrated> names every run present at migration
+(Task 302.6, D10; C<previous_round> answers C<migrated> while every listed run is
+named), C<discarded> the rounds the owner discarded (Task 317). C<blank> marks a
+finished reviewed phase that ran rounds with no record. None grants anything.
+Run keys must match C<$RUN_KEY_RE>, so no key can carry a path.
+C<parse_run_record($octets, num => $n, letter => $x, kind => …)> reads a run
+record back as C<(\%keys, undef)> or C<(undef, $why)>, under the same C<kind>.
 
 =cut
 
-sub compose_migrated_record {
+sub compose_run_record {
     my (%a) = @_;
-    check_named_args('compose_migrated_record', \%a, [qw(task letter keys)], []);
+    check_named_args('compose_run_record', \%a, [qw(task letter keys)], ['kind']);
+    my (undef, $line, $reason) = _run_record_kind('compose_run_record', $a{kind});
     my $id = record_identity($a{task}, $a{letter}) // return (undef, 'no task identity');
     my @keys = sort @{ $a{keys} };
     return (undef, 'bad run key') if grep { !/$CWF::Common::RUN_KEY_RE/ } @keys;
-    my @l = ($id, $MIGRATED_LINE, (map { "run $_" } @keys), $MIGRATION_REASON);
+    my @l = ($id, $line, (map { "run $_" } @keys), $reason);
     return (join('', map { "$_\n" } @l, 'digest ' . record_digest($id, \@l)), undef);
 }
 
@@ -4244,18 +4342,20 @@ sub compose_blank_record {
     return (join('', map { "$_\n" } @l, 'digest ' . record_digest($id, \@l)), undef);
 }
 
-# A migrated record's run keys as a set, verified against the identity the path
-# gives: (\%keys, undef) or (undef, $why). Pure, so the migration checks what it
-# composes before any header says 2.2.
-sub parse_migrated_record {
+# A run record's keys (kind migrated, the default, or discarded) as a set,
+# verified against the identity the path gives: (\%keys, undef) or (undef, $why).
+# Pure, so the migration checks what it composes before any header says 2.2, and
+# the history scrub checks a record read from a commit.
+sub parse_run_record {
     my ($octets, %a) = @_;
+    my (undef, $line, $reason) = _run_record_kind('parse_run_record', $a{kind});
     my $id = record_identity($a{num}, $a{letter}) // return (undef, 'identity-unavailable');
     return (undef, 'record-field-invalid')
         unless defined $octets && $octets =~ /\n\z/ && $octets !~ /\r/;
     my @l = map { s/\n\z//r } split /^/, $octets;
     my ($digest) = (pop @l) =~ $DIGEST_LINE_RE;
     return (undef, 'record-field-invalid')
-        unless defined $digest && @l >= 3 && $l[1] eq $MIGRATED_LINE && $l[-1] eq $MIGRATION_REASON;
+        unless defined $digest && @l >= 3 && $l[1] eq $line && $l[-1] eq $reason;
     my %keys;
     for my $line (@l[2 .. $#l - 1]) {
         my ($k) = $line =~ /\Arun (\S+)\z/;
@@ -4565,6 +4665,53 @@ sub off_record_evidence_get {
     return _marker(undef, '<malformed>') unless $raw =~ /\A[0-9a-f]{12} \S/;
 
     return _marker($raw, undef);
+}
+
+=head2 off_record_evidence_verify(\@lines) / off_record_evidence_reseal(\@new, \@old)
+
+The marker's binding over lines a caller already holds (Task 317: a phase file
+read from a commit, which has no path to read). C<off_record_evidence_verify>
+returns C<undef> when the lines carry no well-formed marker in C<## Task
+Reference> (nothing the closure gate would rely on), else 1 when its digest
+matches the lines and 0 when it does not; the closure gate uses it.
+
+C<off_record_evidence_reseal> writes C<@new>'s digest into its marker, in place:
+C<undef>, or why it could not. B<It refuses (C<< <original-unverified> >>) unless
+C<@old>, the lines before the change, carried a marker that verified>: a reseal
+carries a valid binding across a change, and must never turn a stale or
+hand-edited marker into one that verifies.
+
+=cut
+
+sub off_record_evidence_verify {
+    my ($lines) = @_;
+    my ($value) = off_record_evidence_get($lines);
+    return undef unless defined $value;
+    return substr($value, 0, 12) eq _marker_digest($lines) ? 1 : 0;
+}
+
+sub off_record_evidence_reseal {
+    my ($lines, $old) = @_;
+    return '<original-unverified>' unless ref $old eq 'ARRAY' && off_record_evidence_verify($old);
+    return _off_record_evidence_reseal_acknowledged($lines);
+}
+
+# The owner-acknowledged reseal of a marker that did NOT verify; see
+# _disposition_reseal_acknowledged for who may call it.
+sub _off_record_evidence_reseal_acknowledged {
+    my ($lines, $note) = @_;
+    if (defined $note) {
+        # The marker's digest covers every other line, so the note at the end is sealed too.
+        $lines->[-1] .= "\n" if @$lines && $lines->[-1] !~ /\n\z/;
+        push @$lines, "\n", "$note\n";
+    }
+    my ($value, $why) = off_record_evidence_get($lines);
+    return $why // '<absent>' unless defined $value;
+    my $i = task_reference_locate($lines, $MARKER_LOOSE_RE)->{in_idx};
+    my $digest = _marker_digest($lines);
+    $lines->[$i] =~ s/\A(- \*\*Off-record evidence\*\*:\s*)[0-9a-f]{12}/$1$digest/i
+        or return '<malformed>';
+    return undef;
 }
 
 # The scalar-or-pair shape for off_record_evidence_get, in one place. Scalar
@@ -5841,24 +5988,96 @@ sub _disposition_splice {
 sub _disposition_seal {
     my ($lines, $file_path) = @_;
 
-    my ($start, $end, undef, undef, $fence, $unclosed) =
-        _disposition_locate($lines, $file_path);
+    # Not soft: a duplicated section refuses here, naming the file.
+    my ($start) = _disposition_locate($lines, $file_path);
     die "_disposition_seal: no disposition record to seal in $file_path\n"
         unless defined $start;
-    my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
-    die "_disposition_seal: the placed record is not sealable ($block->{why})\n"
-        if $block->{why};
     my $identity = _disposition_identity($file_path);
     die "_disposition_seal: no record identity for $file_path\n"
         unless defined $identity;
+    # A writer's fresh record has no prior seal to check: the unchecked seal.
+    my $why = _disposition_seal_lines($lines, $identity);
+    die "_disposition_seal: the placed record is not sealable ($why)\n" if defined $why;
+    return;
+}
 
+=head2 disposition_seal_verifies(\@lines, $identity) / disposition_reseal(\@new, \@old, $identity)
+
+The disposition record's seal over lines a caller already holds, under an
+identity it supplies (Task 317: a phase file read from a commit has no path to
+take its identity from). C<_disposition_seal> and C<_disposition_state> use the
+same locate, block and digest rules.
+
+C<disposition_seal_verifies> checks B<the seal only>: that the digest matches the
+record's lines and identity. It does not apply the owner-choice grammar that
+C<_disposition_state> also applies before it calls a record verified (a round
+line only on a waiver or re-review, and so on), so a sealed but malformed record
+passes here and is still refused at closure. It returns C<undef> when the lines
+hold no disposition section, else C<< { verified => 1 } >> or
+C<< { verified => 0, why => $class } >> (a duplicated section is
+C<< <duplicated> >>).
+
+C<disposition_reseal> recomputes C<@new>'s digest line in place and returns
+C<undef>, or why it could not: no section, a duplicated one, a block with no
+single digest line, or no identity. B<It refuses (C<< <original-unverified> >>)
+unless C<@old>, the lines before the change, carried a seal that verified under
+C<$identity>>: a reseal carries a valid binding across a change, and must never
+turn a hand-edited record into one that verifies. The one exception is
+C<_disposition_reseal_acknowledged> (and its marker twin), for records the owner
+names to C<cwf-history-scrub --reseal-broken>, its one sanctioned caller. The
+leading underscore marks it as not for general use and makes a call from outside
+this module read as a reach-in; it restricts no caller.
+
+=cut
+
+sub disposition_seal_verifies {
+    my ($lines, $identity) = @_;
+    my ($start, $end, $kind, $why, $fence, $unclosed) = _disposition_locate($lines, undef, 1);
+    return { verified => 0, why => $why } if $why;
+    return undef unless defined $kind;
+    my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
+    my $fail = _disposition_fail($lines, $start, $block, $identity);
+    return defined $fail ? { verified => 0, why => $fail } : { verified => 1 };
+}
+
+sub disposition_reseal {
+    my ($lines, $old, $identity) = @_;
+    my $was = ref $old eq 'ARRAY' ? disposition_seal_verifies($old, $identity) : undef;
+    return '<original-unverified>' unless $was && $was->{verified};
+    return _disposition_seal_lines($lines, $identity);
+}
+
+# The owner-acknowledged reseal: seals a record whose old seal did NOT verify.
+# Only the owner may decide that (cwf-history-scrub's --reseal-broken, which the
+# owner runs and which names each file); every other caller uses the guarded
+# disposition_reseal above. The underscore is a convention, not a guard.
+sub _disposition_reseal_acknowledged {
+    my ($lines, $identity, $note) = @_;
+    my ($start, undef, $kind, $why) = _disposition_locate($lines, undef, 1);
+    return $why if $why;
+    return '<absent>' unless defined $kind;
+    # The note sits under the heading, inside the span the new seal covers.
+    splice @$lines, $start + 1, 0, "\n", "$note\n";
+    return _disposition_seal_lines($lines, $identity);
+}
+
+# The seal itself, with no check of what it replaces: for a writer's fresh
+# record (_disposition_seal), and for disposition_reseal once it has checked.
+sub _disposition_seal_lines {
+    my ($lines, $identity) = @_;
+    my ($start, $end, $kind, $why, $fence, $unclosed) = _disposition_locate($lines, undef, 1);
+    return $why if $why;
+    return '<absent>' unless defined $kind;
+    my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
+    return $block->{why} if $block->{why};
+    return '<no identity>' unless defined $identity;
     # The digest line is never the last of the section (the closing fence is),
     # so its terminator is not the one an end-of-file append may have moved.
     $lines->[ $block->{digest} ] = 'digest '
         . _disposition_digest($lines, start => $start, end => $block->{close},
                               skip => $block->{digest}, identity => $identity)
         . "\n";
-    return;
+    return undef;
 }
 
 # The reason guard, shared verbatim by both writers that accept an
@@ -5972,14 +6191,25 @@ sub _judge_round {
 
     # `//`, not `||`: behaviourally identical today, but it is what makes a
     # future empty entry take the guard below instead of silently falling back
-    # to the five-lens default.
-    my $expected = $PHASE_LENS_OVERRIDE{$phase_letter} // \@REVIEW_LENSES;
+    # to the default set.
+    my $vintage = _wf_file_task_num($file_path);
+    my $expected = expected_lenses($phase_letter, $vintage);
     return (ROUND_UNDECIDABLE, \@lines, $states, $disposition) unless @$expected;
 
     my ($recorded, $why) = reviewers_launched_get(\@lines);
     if ($why) {    # $why is a CLASS, never the offending text
         carp "review round: unusable **Reviewers launched** line in $file_path: $why";
         return (ROUND_UNDECIDABLE, \@lines, $states, $disposition);
+    }
+    # The privacy lens is not optional where it is expected (Task 317, D-O1): a
+    # round launched without it, and not recording it skipped, cannot be read as
+    # this phase's round, so the phase does not close until one runs it.
+    if (@$recorded && grep { $_ eq 'Privacy' } @$expected) {
+        my ($skipped) = reviewers_skipped_get(\@lines);
+        unless (grep { $_ eq 'Privacy' } @$recorded, map { $_->[0] } @{ $skipped || [] }) {
+            carp "review round: the round in $file_path did not launch the privacy lens";
+            return (ROUND_UNDECIDABLE, \@lines, $states, $disposition);
+        }
     }
 
     # A phase bears a round when the FILE carries evidence one was launched: a
@@ -6014,7 +6244,6 @@ sub _judge_round {
     # Tracked-ness is resolved ONCE, for every recorded pointer at the same time,
     # so the exec rule below costs one git call per phase rather than one per
     # lens. See _tracked_set.
-    my $vintage = _wf_file_task_num($file_path);
     # The root the REPORT POINTERS resolve against, which is not always the one
     # the caller passed: closure_refusal passes undef. Resolved once here so the
     # `-f` test and the tracked-ness test agree with each other and with the

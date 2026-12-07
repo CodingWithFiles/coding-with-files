@@ -140,6 +140,14 @@
 #     written and no reviewer runs; the owner chooses waive or re-review.
 #   4 the third-round count failed: the rounds could not be counted. Nothing is
 #     written; never read as "proceed". Put it to the owner.
+#   5 privacy-ask (not --probe; Task 317, c- C2): the privacy step fixed what it
+#     could and lists, on stderr, findings that need the owner's judgement (and
+#     acceptance lines the owner's ledger does not vouch for). No round is
+#     opened. Put each to the owner, record the answer, run this again.
+#   6 privacy-stop: the scanner is broken, or a clear finding code cannot fix
+#     (a hash-tracked or binary file, a file name, a preserved report's sealed
+#     body) is listed on stderr. No round is opened; the owner fixes the file,
+#     or discards the round that holds the report (cwf-review-round-discard).
 
 use strict;
 use warnings;
@@ -153,13 +161,13 @@ use File::Spec ();
 use CWF::Common qw(find_git_root scratch_dir scratch_fail_hint scratch_parent
                    window_prefix_text record_free_text_ok $REV_RE $STATE_LINE_RE $SUMMARY_LINE_RE
                    $REPORT_LINE_RE $WINDOW_PREFIX_RE);
-use CWF::IO qw(decode_text encode_text init_script print_bytes read_bytes read_text run_quiet write_bytes);
+use CWF::IO qw(decode_text display encode_text init_script print_bytes read_bytes read_text run_quiet write_bytes);
 use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::TaskState qw(anchor_get latest_end phase_round_records round_shape round_phase round_letter
                       round_record_of_wf code_review_disposition_get resolutions_read
                       third_round_refusal closure_refusal_explain review_record_masked_hash
                       stem_round resolves_findings round_family previous_round
-                      shared_rounds records_windows latest_run migrated_run_keys);
+                      shared_rounds records_windows latest_run run_record_keys);
 use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
 use CWF::TaskLayout ();
 use CWF::PhaseBaseline ();
@@ -620,9 +628,40 @@ elsif (!$!{ENOENT}) {
 $ENV{GIT_INDEX_FILE} = $private_index;
 
 # ---------------------------------------------------------------------------
-# List changed files between anchor and HEAD
+# The privacy step (Task 317, c- C2), before anything of the round is written:
+# clear privacy findings in the window are fixed by code, so the end tree and
+# the reviewers see fixed bytes; what code cannot fix stops the round (exit 6)
+# and what needs a judgement is put to the owner (exit 5). The probe writes
+# nothing, so it skips the step. Read through the private index, so the live
+# one is never touched. The window is listed once, here, before any add (see
+# below); a fix edits only files already in it, so the lists still hold after.
 # ---------------------------------------------------------------------------
-my @changed = list_changed_files($anchor);
+my @changed   = list_changed_files($anchor);
+my @untracked = list_untracked_files();
+unless ($opt{probe}) {
+    my %seen;
+    my @window = grep { !$seen{$_}++ } @changed, @untracked;
+    require CWF::Privacy;
+    # A die in the step (a library croak, a pass cap) is a stop, never an
+    # uncaught die whose exit status ($!) could read as another exit.
+    my $step = eval { CWF::Privacy::privacy_step($wt_top, paths => \@window) };
+    unless ($step) {
+        print {*STDERR} 'privacy: the privacy step failed (' . display($@ =~ s/\s+\z//r) . ")\n"
+                      . "$PROG: privacy-stop: the privacy step did not finish; fix the cause above "
+                      . "and run this again; no review round is opened\n";
+        exit 6;
+    }
+    print {*STDERR} "privacy: fixed $_\n" for @{ $step->{fixed} };
+    print {*STDERR} "privacy: $_\n" for @{ $step->{notes} || [] };
+    if ($step->{exit}) {
+        print {*STDERR} map { "privacy: $_\n" } @{ $step->{lines} };
+        print {*STDERR} $step->{exit} == 5
+            ? "$PROG: privacy-ask: put each finding above to the owner, record the answer, "
+            . "then run this again; no review round is opened\n"
+            : "$PROG: privacy-stop: the files above need the owner; no review round is opened\n";
+        exit $step->{exit};
+    }
+}
 
 # ---------------------------------------------------------------------------
 # Review the full changeset: every changed file, no path/language filter.
@@ -634,10 +673,10 @@ my @changed = list_changed_files($anchor);
 # files a second time.
 # ---------------------------------------------------------------------------
 my $short = substr($anchor, 0, 7);
-# Dirty probe BEFORE any add (an add of an untracked file would flip this 0->1).
+# Dirty probe BEFORE any add (an add of an untracked file would flip this 0->1),
+# and after the privacy step (a fix can make a clean tracked file dirty).
 my $dirty_rc = run_quiet('git', @NO_HOOKS, 'diff', '--quiet', 'HEAD');
 
-my @untracked = list_untracked_files();
 # @included = tracked changes + untracked. Disjoint by construction (a path is
 # either tracked-changed or untracked, never both), so no dedup. Over-count is
 # the safe direction anyway (cap fires earlier, never later).
@@ -1528,7 +1567,7 @@ sub round_records {
     my $whole = sub { ([{letter => $letter, kind => 'reviewed', phase => 1, decline => $_[0]}], undef) };
     my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
     return $whole->($why) unless $runs;
-    my ($migrated) = migrated_run_keys($task_dir, $letter);
+    my ($migrated) = run_record_keys($task_dir, $letter);
     return $whole->('record-unreadable') unless $migrated;
     # phase_round_records sorts an epoch-less key as epoch 0, so such a run
     # would silently lose "latest" to any keyed one. Every one is named, so the
@@ -2347,8 +2386,7 @@ sub read_verdicts {
         if ($line =~ /^#{2,3} (.+?) Review\s*$/) {
             my $lens = lc $1;
             $lens =~ s/[^a-z-]//g;
-            $cur = ($lens =~ /\A(?:security|best-practice|improvements|robustness|misalignment)\z/)
-                 ? { lens => $lens } : undef;
+            $cur = CWF::Common::is_changeset_reviewer($lens) ? { lens => $lens } : undef;
             push @out, $cur if $cur;
             next;
         }

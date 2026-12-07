@@ -134,4 +134,22 @@ subtest 'C1/C2 through cwf-checkpoint-commit' => sub {
     is(status_get($LAST), 'Finished', '...status written');
 };
 
+# Task 317 TC-2.8: a hook refusing the commit after the write that popped the
+# task puts the status and the task back.
+subtest 'C8: a refused checkpoint commit pushes the ended task back' => sub {
+    (my $letter = (split m{/}, $LAST)[-1]) =~ s/-.*//s;
+    reset_child();
+    stack(@CHAIN);
+    my $hooks = tempdir(CLEANUP => 1);
+    write_file("$hooks/commit-msg", "#!/bin/sh\necho refused by policy >&2\nexit 1\n");
+    chmod 0700, "$hooks/commit-msg";
+    system('git', '-C', $REPO, 'config', 'core.hooksPath', $hooks) == 0 or die;
+    my ($rc, undef, $err) = run_cmd({ chdir => $REPO }, "$BIN/cwf-checkpoint-commit",
+                                    '5.1', $letter, 'why', '--co-developed-by=Test Model test-model');
+    system('git', '-C', $REPO, 'config', '--unset', 'core.hooksPath') == 0 or die;
+    is($rc, 1, 'refused: exit 1') or diag $err;
+    is(status_get($LAST), 'In Progress', '...status restored');
+    is(stack_now(), lines(@CHAIN), '...and the task is back on the stack');
+};
+
 done_testing();

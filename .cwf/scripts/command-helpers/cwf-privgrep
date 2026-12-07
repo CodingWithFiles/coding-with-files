@@ -1,0 +1,869 @@
+#!/usr/bin/env perl
+#
+# cwf-privgrep - a rule-driven scan that keeps local knowledge out of git
+# (Task 317, c- C9).
+#
+# CwF's copy of privgrep, with the same rule-set model, keyed ids,
+# configuration directory and exit codes, so a user's terms, key and acceptance
+# entries carry over. CwF owns it from here on; the
+# scanner contract test (t/privacy-scanner-contract.t) is what keeps it, and any
+# `external` scanner, honest. Changes from privgrep:
+#
+#   redact     standard input to standard output, each whole-token term match
+#              replaced by its label; never prints a term.
+#   files      scans the working-tree files named NUL-separated on standard input.
+#   kind       every JSON finding carries `clear` (this user's own location, or
+#              a whole-token term match) or `ambiguous` (anything else, another
+#              location-shaped path included). A term
+#              inside a longer token is reported as core/private-term-in-token,
+#              keyed over the containing token, so it can be accepted without
+#              the entry holding the term.
+#   Core term rules and the location rules cannot be disabled, and a clear
+#   finding cannot be accepted: an acceptance entry whose id matches one is
+#   ignored and reported.
+#   Acceptances apply in every mode, commit messages included (path glob
+#   `:message`), read from the index; `history --allow-rev REV` reads them at REV.
+#   `.privgrep-ignore` is not read, and a repository rule may not set `show`.
+#   A repository rule's own `message` and `fix` are never printed (tracked text
+#   must not reach whoever acts on a finding as an instruction); its patterns
+#   run with no time limit in staged, message and files, so a slow pattern
+#   there slows the commit check.
+#   A file name holding a term is printed with the term replaced by its label,
+#   and is never baselined.
+#   Committed and staged rule, config and acceptance files are read with
+#   replace refs and grafts ignored; a git failure is a fault, never "none".
+#   No `diff` or `text` command: CwF does not call them.
+#
+# Rules come in sets. A set is a directory of *.rules files; its optional
+# set.conf lists `include <set>` lines, loaded first. Loading order (no rule may
+# be redefined):
+#   core                               always: .cwf/privgrep/rules/core
+#   <config>/config                    `use <set>` lines, and `disable
+#                                      <set>/<rule> <reason>` (user only)
+#   <config>/rules/*.rules             the user's own rules, set `user`
+#   .privgrep/config at HEAD           a repository's `use <set>` lines
+#   .privgrep/*.rules at HEAD          a repository's own rules, set `repo`
+# `use NAME` finds <config>/sets/NAME, then .cwf/privgrep/rules/NAME.
+#
+# Rule file format: `#` comments; `rule <id>` starts a rule; indented
+# `<key> <value>` lines follow:
+#   pattern  a Perl regex, compiled /xmsi as privgrep does: a literal space is
+#            ignored and an unescaped `#` starts a comment, so write `\ ` and `\#`
+#   allow    a regex (same flags); a match it also matches is not reported
+#   terms    a terms file (`@config/<path>` for the configuration directory)
+#   paths    a path glob the rule applies to; `!glob` excludes
+#   message, fix, show (`yes`: print the matched text)
+#
+# Usage: cwf-privgrep [--config DIR] [--rule ID]... [--json] [--] <command>
+#   version | init | rules | staged | message FILE | files | tree [REV]
+#   | history [--allow-rev REV] | redact | baseline
+# Exit: 0 clean, 1 findings, 2 a fault.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Digest::SHA qw(hmac_sha256_hex);
+use Getopt::Long ();
+use JSON::PP ();
+use CWF::Common qw(capture_git pinned_git);
+use CWF::IO qw(init_script read_bytes write_bytes read_stdin_bytes print_bytes display);
+use CWF::Privacy ();
+use CWF::ReportPreserve ();
+init_script();
+
+my $RULES_DIR = "$FindBin::Bin/../../privgrep/rules";
+my $ALLOW     = '.privgrep-allow';
+
+# The contract version (c- "Scanner contract"): CWF::Privacy refuses a major it
+# does not know. 2: privgrep's 1.x plus files, redact, kind and the in-token rule.
+my $VERSION = '2.0.0';
+my $JSON    = 0;
+my $USAGE   = "usage: cwf-privgrep [--config DIR] [--rule ID]... [--json] [--] version|init|rules|"
+            . "staged|message FILE|files|tree [REV]|history [--allow-rev REV]|redact|baseline\n";
+my $SCISSORS = qr{^.[ ]-{24}[ ]>8[ ]-{24}\n
+                  .[ ]Do[ ]not[ ]modify[ ]or[ ]remove[ ]the[ ]line[ ]above\.}xms;
+
+# The rules no config can disable: a private term, and the location shapes. A
+# match no acceptance entry can silence is a `clear` one: a private term as a
+# whole token, or a location shape that every fix replaces: this user's own
+# locations, and the agent's temp base for any uid. Any other match of a
+# location shape (`/home/alice` in a test) is ambiguous, for the owner to judge.
+my %LOCATION = map { $_ => 1 } @CWF::Privacy::LOCATION_RULES;
+my %UNEXEMPTABLE = (%LOCATION, 'core/private-term' => 1);
+my $IN_TOKEN = {
+    id      => 'core/private-term-in-token',
+    message => 'private term inside a longer token',
+    fix     => 'remove local knowledge; if the token is generic, accept it (cwf-privacy-accept)',
+};
+# A term match is whole when neither neighbour continues a word.
+my $WORD = 'A-Za-z0-9';
+
+exit main(@ARGV);
+
+sub main {
+    my @args = @_;
+    my ($dir, @only);
+    my $p = Getopt::Long::Parser->new(config => [qw(require_order no_ignore_case no_auto_abbrev)]);
+    my $parsed = do {
+        local $SIG{__WARN__} = sub { print {*STDERR} 'cwf-privgrep: ' . display($_[0] =~ s/\n\z//r) . "\n" };
+        $p->getoptionsfromarray(\@args, 'config=s' => \$dir, 'rule=s' => \@only, 'json' => \$JSON);
+    };
+    if (!$parsed) { print {*STDERR} $USAGE; return 2 }
+    $dir //= (getpwuid $<)[7] . '/.config/privgrep';
+    my ($cmd, @rest) = @args;
+    if (defined $cmd && $cmd eq 'version') {
+        print "cwf-privgrep $VERSION\n";
+        return 0;
+    }
+    my %run = (
+        staged   => \&scan_staged,
+        message  => \&scan_message,
+        files    => \&scan_files,
+        tree     => \&scan_tree,
+        history  => \&scan_history,
+        redact   => \&redact,
+        baseline => \&baseline,
+        rules    => \&list_rules,
+    );
+    my $found;
+    my $ok = eval {
+        if (defined $cmd && $cmd eq 'init') { $found = init($dir); return 1 }
+        die $USAGE if !defined $cmd || !$run{$cmd};
+        my $allow_rev;
+        if ($cmd eq 'history') {
+            my $hp = Getopt::Long::Parser->new(config => [qw(no_ignore_case no_auto_abbrev)]);
+            local $SIG{__WARN__} = sub { die $USAGE };
+            $hp->getoptionsfromarray(\@rest, 'allow-rev=s' => \$allow_rev) or die $USAGE;
+            die $USAGE if @rest || (defined $allow_rev && $allow_rev =~ /\A-/xms);
+        }
+        # redact replaces terms only: no key (it computes no id) and no
+        # acceptance record (it accepts nothing), so a fault there cannot stop it.
+        my $needs_ids = $cmd ne 'redact';
+        my $ctx = {
+            key    => ($needs_ids ? read_key($dir) : undef),
+            rules  => load_rules($dir, \@only),
+            allow  => (!$needs_ids ? []
+                       : $cmd eq 'history' ? (defined $allow_rev ? read_allow($allow_rev) : [])
+                       : read_allow(undef)),
+            warned => {},
+            locs   => ($needs_ids ? user_locations() : undef),
+        };
+        $found = $run{$cmd}->($ctx, @rest);
+        1;
+    };
+    if (!$ok) {
+        print {*STDERR} 'cwf-privgrep: ' . display($@ =~ s/\n\z//r) . "\n";
+        return 2;
+    }
+    return $found ? 1 : 0;
+}
+
+# ---- configuration
+
+sub init {
+    my ($dir) = @_;
+    for my $d ($dir, "$dir/rules", "$dir/sets") {
+        next if -d $d;
+        mkdir $d, oct 700 or die "mkdir $d: $!\n";
+    }
+    if (!-e "$dir/key") {
+        # /dev/urandom is a device, which CWF::IO's reads refuse by design.
+        my ($bytes, $code) = CWF::IO::capture_cmd({ stderr => 'discard' },
+                                                  'head', '-c', '32', '/dev/urandom');
+        die "cannot read 32 octets from /dev/urandom\n" if $code || length $bytes != 32;
+        write_bytes("$dir/key", unpack('H*', $bytes) . "\n", mode => 0600);
+    }
+    write_bytes("$dir/terms", "# One private term per line: term, or term<TAB>label.\n",
+                mode => 0600) if !-e "$dir/terms";
+    print "cwf-privgrep: $dir is ready\n";
+    return 0;
+}
+
+# A file's bytes, refusing one others can read when $private (the key, terms).
+sub slurp {
+    my ($path, $private) = @_;
+    my ($data, $why, $st) = read_bytes($path);
+    die "cannot read $path ($why); run `cwf-privgrep init` to create the configuration\n"
+      if !defined $data;
+    die "$path is readable by others; chmod 600 it\n" if $private && $st->[2] & oct 77;
+    return $data;
+}
+
+sub lines_of { return map { s/\r?\n\z//xmsr } split /^/xms, $_[0] }
+
+sub read_key {
+    my ($dir) = @_;
+    (my $key = slurp("$dir/key", 1)) =~ s/\s+//xmsg;
+    die "$dir/key is not a key; remove it and run `cwf-privgrep init`\n"
+      if $key !~ /\A[0-9a-f]{64}\z/xms;
+    return $key;
+}
+
+# An absent directory has no rules; one that cannot be read is a fault, never
+# an empty set.
+sub rule_files {
+    my ($dir) = @_;
+    my $dh;
+    if (!opendir $dh, $dir) {
+        return () if $!{ENOENT};
+        die "cannot list $dir ($!)\n";
+    }
+    my @f = sort map { "$dir/$_" } grep { /[.]rules\z/xms } readdir $dh;
+    closedir $dh;
+    return @f;
+}
+
+sub load_rules {
+    my ($dir, $only) = @_;
+    my $st = { dir => $dir, rules => [], seen => {}, loaded => {} };
+    load_set($st, 'core', []);
+    die "the core rule set loaded no rules\n" if !@{ $st->{rules} };
+    my $user = -e "$dir/config" ? slurp("$dir/config", 1) : q{};
+    my %off = apply_config($st, "$dir/config", $user, 1);
+    add_rules($st, 'user', $_, slurp($_, 1), 1) for rule_files("$dir/rules");
+    my %repo = committed_files('HEAD', '.privgrep/');
+    apply_config($st, 'HEAD:.privgrep/config', blob($repo{'.privgrep/config'}), 0)
+      if defined $repo{'.privgrep/config'};
+    add_rules($st, 'repo', "HEAD:$_", blob($repo{$_}), 0)
+      for grep { m{\A[.]privgrep/[^/]+[.]rules\z}xms } sort keys %repo;
+    die "config: no rule $_ to disable\n" for grep { !$st->{seen}{$_} } sort keys %off;
+    die "config: rule $_ cannot be disabled\n" for grep { $UNEXEMPTABLE{$_} } sort keys %off;
+    my @rules = grep { !$off{ $_->{id} } } @{ $st->{rules} };
+    return \@rules if !@$only;
+    my @pick;
+    for my $want (@$only) {
+        my @m = grep { $_->{id} eq $want || $_->{id} =~ m{/\Q$want\E\z}xms } @rules;
+        die "no rule $want\n" if !@m;
+        die "rule $want is ambiguous; name its set\n" if @m > 1;
+        push @pick, @m;
+    }
+    return \@pick;
+}
+
+sub load_set {
+    my ($st, $name, $stack) = @_;
+    return if $st->{loaded}{$name};
+    die "set $name includes itself: @$stack $name\n" if grep { $_ eq $name } @$stack;
+    die "bad set name `$name`\n" if $name !~ /\A[\w.\-]+\z/xms || $name =~ /\A[.]/xms;
+    # core is always CwF's own, hash-checked copy: never a user's set of that name.
+    my @where = $name eq 'core' ? ("$RULES_DIR/core")
+              : ("$st->{dir}/sets/$name", "$RULES_DIR/$name");
+    my ($path) = grep { -d } @where;
+    die "no set $name; install it in $st->{dir}/sets/$name\n" if !defined $path;
+    if (-e "$path/set.conf") {
+        for my $l (lines_of(slurp("$path/set.conf"))) {
+            next if $l =~ /\A\s*(?:\#|\z)/xms;
+            my ($inc) = $l =~ /\Ainclude[ ]+(\S+)\s*\z/xms
+              or die "$path/set.conf: expected `include <set>`\n";
+            load_set($st, $inc, [@$stack, $name]);
+        }
+    }
+    add_rules($st, $name, $_, slurp($_), 0, $path) for rule_files($path);
+    $st->{loaded}{$name} = 1;
+    return;
+}
+
+sub apply_config {
+    my ($st, $where, $text, $user) = @_;
+    my %off;
+    for my $l (lines_of($text)) {
+        next if $l =~ /\A\s*(?:\#|\z)/xms;
+        if ($l =~ /\Ause[ ]+(\S+)\s*\z/xms) {
+            load_set($st, $1, []);
+        }
+        elsif ($user && $l =~ /\Adisable[ ]+(\S+)[ ]+\S/xms) {
+            $off{$1} = 1;
+        }
+        else {
+            die "$where: expected `use <set>`"
+              . ($user ? ' or `disable <set>/<rule> <reason>`' : q{}) . "\n";
+        }
+    }
+    return %off;
+}
+
+sub add_rules {
+    my ($st, $set, $file, $text, $private, $base) = @_;
+    for my $r (parse_rules($file, $text)) {
+        $r->{id} = "$set/$r->{id}";
+        die "$file: rule $r->{id} is already defined\n" if $st->{seen}{ $r->{id} }++;
+        die "$file: rule $r->{id} is reserved\n" if $r->{id} eq $IN_TOKEN->{id};
+        # A repository's rule output could carry a term: `show` is refused there.
+        die "$file: a repository rule cannot set show\n" if $set eq 'repo' && $r->{show};
+        # Tracked text never reaches whoever acts on a finding as an instruction.
+        if ($set eq 'repo') {
+            $r->{message} = "repository rule $r->{id}";
+            $r->{fix}     = 'judge it: remove it if it is local knowledge, or ask the owner to '
+                          . 'accept it (cwf-privacy-accept)';
+        }
+        if (defined $r->{terms}) {
+            die "$file: a repository rule cannot hold terms\n" if $set eq 'repo';
+            my $t = $r->{terms};
+            my $path = $t =~ s{\A\@config/}{}xms ? "$st->{dir}/$t"
+                     : defined $base             ? "$base/$t"
+                     :                             "$st->{dir}/$t";
+            die "$file: terms path `$r->{terms}` leaves its directory\n"
+              if $t =~ m{(?:\A|/)[.][.](?:/|\z)}xms;
+            $r->{terms} = read_terms($path, $r->{id}, $path =~ m{\A\Q$st->{dir}\E/}xms);
+        }
+        push @{ $st->{rules} }, $r;
+    }
+    return;
+}
+
+sub parse_rules {
+    my ($file, $text) = @_;
+    my (@rules, $r, $n);
+    for my $l (lines_of($text)) {
+        $n++;
+        next if $l =~ /\A\s*(?:\#|\z)/xms;
+        if ($l =~ /\Arule[ ]+([\w.\-]+)\s*\z/xms) {
+            push @rules, $r = { id => $1, allow => [], paths => [] };
+            next;
+        }
+        my ($k, $v) = $l =~ /\A\s+(\w+)[ \t]+(.*?)\s*\z/xms
+          or die "$file:$n: expected `rule <id>` or an indented `<key> <value>`\n";
+        die "$file:$n: `$k` outside a rule\n" if !$r;
+        if    ($k eq 'allow')   { push @{ $r->{allow} }, qr/$v/xmsi }
+        elsif ($k eq 'paths')   { push @{ $r->{paths} }, $v }
+        elsif ($k eq 'pattern') { $r->{re} = qr/$v/xmsi }
+        elsif ($k eq 'show')    { $r->{show} = $v eq 'yes' ? 1 : 0 }
+        elsif ($k =~ /\A(?:terms|message|fix)\z/xms) { $r->{$k} = $v }
+        else { die "$file:$n: unknown key `$k`\n" }
+    }
+    for my $x (@rules) {
+        die "$file: rule $x->{id} needs a pattern or terms\n"
+          if !defined $x->{re} && !defined $x->{terms};
+        $x->{message} //= $x->{id};
+        $x->{fix}     //= 'remove it if it is local knowledge, or ask the owner to accept it '
+                        . '(cwf-privacy-accept)';
+    }
+    return @rules;
+}
+
+# One term per line: `term` or `term<TAB>label`.
+sub read_terms {
+    my ($path, $rule, $private) = @_;
+    my $own = norm(own_name() // q{});
+    my (@terms, $n);
+    for my $l (lines_of(slurp($path, $private))) {
+        $n++;
+        next if $l =~ /\A\s*(?:\#|\z)/xms;
+        my ($term, $label) = split /\t/xms, $l, 2;
+        my @parts = grep { length } split /[-_.\s]+/xms, $term;
+        next if !@parts || norm($term) eq $own;
+        my $re = join '[-_.\s/]?', map { quotemeta } @parts;
+        push @terms, { re => qr/$re/xmsi, label => $label // "line $n", named => defined $label };
+    }
+    die "$path holds no terms for rule $rule\n" if !@terms;
+    return \@terms;
+}
+
+sub norm { return lc join q{}, split /[-_.\s]+/xms, $_[0] }
+
+# A checkout may name itself: a private project's own name is not a leak there.
+sub own_name {
+    my ($top, $st) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    return if $st;
+    chomp $top;
+    return $top =~ m{([^/]+)\z}xms ? $1 : undef;
+}
+
+# The acceptance record at a revision, or in the index (undef) by default, so a
+# staged owner answer takes effect before it is committed.
+sub read_allow {
+    my ($rev) = @_;
+    my %f = committed_files($rev, $ALLOW);
+    return [] if !defined $f{$ALLOW};
+    my @allow;
+    for my $l (@{ record_lines(blob($f{$ALLOW})) }) {
+        my ($id, $glob) = split /\t/xms, $l;
+        push @allow, [$id, $glob eq ':message' ? qr/\A:message\z/xms : glob_re($glob)];
+    }
+    return \@allow;
+}
+
+# The acceptance lines of a record's bytes, in the one grammar CwF reads them
+# with (CWF::Privacy::acceptance_lines); a malformed line is a fault.
+sub record_lines {
+    my ($lines, $why) = CWF::Privacy::acceptance_lines($_[0]);
+    die "$ALLOW: $why\n" if !$lines;
+    return $lines;
+}
+
+sub glob_re {
+    my ($glob) = @_;
+    my $re = join q{}, map {
+          $_ eq '**' ? '.*'
+        : $_ eq '*'  ? '[^/]*'
+        : $_ eq '?'  ? '[^/]'
+        :              quotemeta
+    } split /(\*\*|\*|\?)/xms, $glob;
+    return qr/\A$re\z/xms;
+}
+
+# ---- git
+
+# Object and history reads are pinned (CWF::Common::pinned_git): no replace
+# refs, no grafts, literal pathspecs.
+sub git_ok {
+    my (@args) = @_;
+    my ($out, $st) = pinned_git('.', @args);
+    die "git $args[0] failed\n" if $st;
+    return $out;
+}
+
+# [path, blob id] for the regular files and links at $rev, or in the index when
+# $rev is undef, under $spec when given. An unborn HEAD has none; any other
+# failure is a fault.
+sub tree_entries {
+    my ($rev, $spec) = @_;
+    my @lim = defined $spec ? ('--', $spec) : ();
+    my @e;
+    if (!defined $rev) {
+        for my $rec (split /\0/xms, git_ok('ls-files', '-s', '-z', @lim)) {
+            my ($mode, $sha, $p) = $rec =~ /\A(\d+)[ ]([0-9a-f]+)[ ]\d\t(.*)\z/xms or next;
+            push @e, [$p, $sha] if $mode ne '160000';
+        }
+        return @e;
+    }
+    my ($out, $st) = pinned_git('.', 'ls-tree', '-r', '-z', $rev, @lim);
+    if ($st) {
+        my (undef, $hc) = pinned_git('.', 'rev-parse', '--verify', '-q', "$rev^{commit}");
+        return () if $rev eq 'HEAD' && $hc == 1;
+        die "git ls-tree $rev failed\n";
+    }
+    for my $rec (split /\0/xms, $out) {
+        my ($type, $sha, $p) = $rec =~ /\A\d+[ ](\w+)[ ]([0-9a-f]+)\t(.*)\z/xms or next;
+        push @e, [$p, $sha] if $type eq 'blob';
+    }
+    return @e;
+}
+
+sub committed_files { return map { @$_ } tree_entries(@_) }
+
+sub blob { return git_ok('cat-file', 'blob', $_[0]) }
+
+# ---- matching
+
+sub in_scope {
+    my ($r, $path) = @_;
+    return 1 if !defined $path || !@{ $r->{paths} };
+    my ($inc, $any_inc) = (0, 0);
+    for my $scope (@{ $r->{paths} }) {
+        my ($neg, $g) = $scope =~ /\A(!?)(.*)\z/xms;
+        return 0 if $neg && $path =~ glob_re($g);
+        next if $neg;
+        $any_inc = 1;
+        $inc ||= $path =~ glob_re($g);
+    }
+    return !$any_inc || $inc;
+}
+
+# The longest run of token characters round a match: what an in-token id keys.
+sub containing_token {
+    my ($line, $from, $to) = @_;
+    my $s = $from;
+    $s-- while $s > 0 && substr($line, $s - 1, 1) =~ /[$WORD]/xms;
+    my $e = $to;
+    $e++ while $e < length $line && substr($line, $e, 1) =~ /[$WORD]/xms;
+    return substr $line, $s, $e - $s;
+}
+
+sub whole_token {
+    my ($line, $from, $to) = @_;
+    return ($from == 0 || substr($line, $from - 1, 1) !~ /[$WORD]/xms)
+        && ($to == length $line || substr($line, $to, 1) !~ /[$WORD]/xms);
+}
+
+sub in_slug {
+    my ($s, $from, $to) = @_;
+    my $before = $from >= 2 ? substr($s, $from - 2, 2) : $from == 1 ? substr($s, 0, 1) : q{};
+    my $after  = substr($s, $to, 2);
+    return $before =~ /[-_\/]\z/xms || $before =~ /[[:alnum:]][.]\z/xms
+        || $after  =~ /\A[-_\/]/xms  || $after  =~ /\A[.][[:alnum:]]/xms;
+}
+
+# [rule, label, keyed text, kind] for each match in one line.
+sub matches {
+    my ($ctx, $r, $line) = @_;
+    my @m;
+    if ($r->{terms}) {
+        for my $t (@{ $r->{terms} }) {
+            while ($line =~ /($t->{re})/xmsg) {
+                # Copied before whole_token's own match resets $1.
+                my ($text, $from, $to) = ($1, $-[1], $+[1]);
+                if (whole_token($line, $from, $to)) {
+                    push @m, [$r, $t->{label}, lc $text, 'clear'];
+                } else {
+                    push @m, [$IN_TOKEN, $t->{label}, containing_token($line, $from, $to),
+                              'ambiguous'];
+                }
+            }
+        }
+        return @m;
+    }
+    while ($line =~ /($r->{re})/xmsg) {
+        my ($text, $from, $to) = ($1, $-[1], $+[1]);
+        next if grep { $text =~ $_ } @{ $r->{allow} };
+        push @m, [$r, $r->{show} ? display($text) : undef, $text,
+                  $LOCATION{ $r->{id} } && own_location($ctx, $r->{id}, $line, $from, $to) ? 'clear'
+                                                                              : 'ambiguous'];
+    }
+    return @m;
+}
+
+# Whether a location-shape match is this user's own location: an occurrence of
+# one of the user's locations overlaps it and the fix would replace that
+# occurrence where it stands (three characters either side give normalise_paths
+# the context its boundaries read). With no location set every match is treated
+# as the user's own, so nothing is accepted that might be.
+sub own_location {
+    my ($ctx, $rule, $line, $from, $to) = @_;
+    my $locs = $ctx->{locs} or return 1;
+    # The agent's temp base is fixed by shape, for any uid.
+    if ($rule eq 'core/agent-scratch') {
+        my $s    = $from < 3 ? 0 : $from - 3;
+        my $near = substr $line, $s, $to + 3 - $s;
+        return 1 if CWF::ReportPreserve::normalise_paths($near, $locs) ne $near;
+    }
+    for my $lit (map { $_->{literal} } @$locs) {
+        my $p = -1;
+        while (($p = index $line, $lit, $p + 1) >= 0) {
+            next if $p >= $to || $p + length $lit <= $from;
+            my $s   = $p < 3 ? 0 : $p - 3;
+            my $bit = substr $line, $s, $p + length($lit) + 3 - $s;
+            return 1 if CWF::ReportPreserve::normalise_paths($bit, $locs, literals_only => 1) ne $bit;
+        }
+    }
+    return 0;
+}
+
+# This user's locations, for the repository the scan runs in, or undef.
+sub user_locations {
+    my ($top, $st) = pinned_git('.', 'rev-parse', '--show-toplevel');
+    return undef if $st || !defined $top;
+    chomp $top;
+    my ($locs) = CWF::Privacy::locations($top);
+    return $locs;
+}
+
+# $path: the file scopes apply to (undef for a message); $allow_path: the name
+# acceptance globs are matched against (`:message` for a message).
+sub scan_unit {
+    my ($ctx, $where, $path, $data, $allow_path) = @_;
+    $allow_path //= $path;
+    my ($n, $line) = (0, 0);
+    for my $l (split /^/xms, $data) {
+        $l =~ s/\n\z//xms;
+        $n += scan_line($ctx, $where, $path, $allow_path, ++$line, $l);
+    }
+    return $n;
+}
+
+sub accepted {
+    my ($ctx, $rule, $kind, $id, $allow_path) = @_;
+    return 0 if !defined $allow_path;
+    my @hit = grep { $_->[0] eq $id && $allow_path =~ $_->[1] } @{ $ctx->{allow} };
+    return 0 if !@hit;
+    if ($kind eq 'clear') {
+        print {*STDERR} "cwf-privgrep: $ALLOW entry $id names $rule->{id}, which cannot be "
+          . "accepted; ignored\n" if !$ctx->{warned}{$id}++;
+        return 0;
+    }
+    return 1;
+}
+
+sub scan_line {
+    my ($ctx, $where, $path, $allow_path, $line, $l) = @_;
+    my $n = 0;
+    for my $r (@{ $ctx->{rules} }) {
+        next if !in_scope($r, $path);
+        for my $m (matches($ctx, $r, $l)) {
+            my ($rule, $label, $text, $kind) = @$m;
+            my $id = substr hmac_sha256_hex("$rule->{id}\0" . norm($text), $ctx->{key}), 0, 16;
+            next if accepted($ctx, $rule, $kind, $id, $allow_path);
+            $n++;
+            if ($ctx->{collect}) {
+                push @{ $ctx->{collect} },
+                  { path => $path, id => $id, rule => $rule, kind => $kind,
+                    where => "$where:$line", name_masked => $ctx->{name_masked} };
+                next;
+            }
+            my $shown = $ctx->{shown_path} // $path;
+            if ($JSON) {
+                print JSON::PP->new->ascii->canonical->encode({
+                    where => display($where), path => defined $shown ? display($shown) : undef,
+                    line => $line, rule => $rule->{id}, message => $rule->{message},
+                    label => $label, id => $id, fix => $rule->{fix}, kind => $kind,
+                }) . "\n";
+                next;
+            }
+            my $what = defined $label ? " ($label)" : q{};
+            print display($where) . ":$line: $rule->{id}: $rule->{message}$what [id $id]; "
+              . "fix: $rule->{fix}\n";
+        }
+    }
+    return $n;
+}
+
+# A file is reported under its name with every term match, whole or inside a
+# token, replaced by its label, so a term in a file name is never printed.
+sub scan_file {
+    my ($ctx, $path, $where, $data) = @_;
+    my $shown = mask_terms($ctx, $path);
+    local $ctx->{shown_path} = $shown;
+    local $ctx->{name_masked} = $shown ne $path;
+    $where = mask_terms($ctx, $where);
+    return scan_unit($ctx, "$where (file name)", $path, $path)
+         + scan_unit($ctx, $where, $path, $data);
+}
+
+sub mask_terms {
+    my ($ctx, $s) = @_;
+    for my $r (grep { $_->{terms} } @{ $ctx->{rules} }) {
+        for my $t (@{ $r->{terms} }) {
+            my $label = $t->{named} ? $t->{label} : '<private>';
+            $s =~ s{$t->{re}}{$label}xmsg;
+        }
+    }
+    return $s;
+}
+
+# ---- commands
+
+sub scan_staged {
+    my ($ctx) = @_;
+    my $n = 0;
+    my $list = git_ok('diff', '--cached', '--name-only', '-z', '--no-renames',
+                      '--diff-filter=ACMRT');
+    for my $p (grep { length } split /\0/xms, $list) {
+        $n += scan_file($ctx, $p, $p, git_ok('cat-file', 'blob', ":$p"));
+    }
+    return $n;
+}
+
+sub scan_message {
+    my ($ctx, $file) = @_;
+    die $USAGE if !defined $file;
+    my $text = slurp($file);
+    $text =~ s/$SCISSORS.*\z//xms;
+    return scan_unit($ctx, 'commit message', undef, $text, ':message');
+}
+
+# Working-tree files named NUL-separated on standard input. A symlink is never
+# followed: its target text is scanned as a name. An absent file holds nothing.
+sub scan_files {
+    my ($ctx) = @_;
+    my $n = 0;
+    for my $p (grep { length } split /\0/xms, read_stdin_bytes()) {
+        if (-l $p) {
+            my $target = readlink $p;
+            die "cannot read the link $p: $!\n" if !defined $target;
+            $n += scan_file($ctx, $p, "$p (link target)", $target);
+            next;
+        }
+        my ($data, $why) = read_bytes($p);
+        next if !defined $data && $why eq 'absent';
+        die 'cannot read ' . display($p) . " ($why)\n" if !defined $data;
+        $n += scan_file($ctx, $p, $p, $data);
+    }
+    return $n;
+}
+
+sub scan_tree {
+    my ($ctx, $rev) = @_;
+    return scan_blobs($ctx, [map { [$_->[1], $_->[0], $_->[0]] } tree_entries($rev)]);
+}
+
+# Every commit and annotated-tag message and every blob reachable from any ref
+# (through a commit, or a tree a ref names directly); acceptances only
+# from the revision `--allow-rev` names (the origin's HEAD, for the rewrite).
+#
+# A fixed number of git processes, whatever the history's size: one log for the
+# messages, one log --raw -z for every blob a commit introduced (against each
+# parent, and the root's whole tree; that is every reachable blob, each with a
+# NUL-separated path), and one cat-file --batch for the contents; then one or
+# two more for each ref that names a tag, a tree or a blob.
+sub scan_history {
+    my ($ctx) = @_;
+    my $n = 0;
+    # The user's log.showSignature and log.diffMerges would change the output's
+    # shape, so both are fixed here; output that still does not parse is a
+    # fault, never the end of the scan.
+    my @fixed = ('--no-show-signature', '--no-color');
+    my @msg = split /\0/xms, git_ok('log', @fixed, '--all', '--format=%H%x00%B%x00');
+    while (@msg >= 2) {
+        my ($c, $body) = splice @msg, 0, 2;
+        $c =~ s/\A\s+//xms;
+        die "git log: unexpected output where a commit id belongs\n" if $c !~ /\A[0-9a-f]{40,64}\z/xms;
+        $n += scan_unit($ctx, "commit $c message", undef, $body, ':message');
+    }
+    die "git log: unexpected output after the last commit message\n" if grep { /\S/xms } @msg;
+    my (%seen, @blobs);
+    my @raw = split /\0/xms, git_ok('log', @fixed, '--all', '--raw', '-z', '--diff-merges=separate',
+                                    '--root', '--no-renames', '--no-abbrev', '--format=%x01');
+    while (@raw) {
+        my $tok = shift @raw;
+        next if $tok =~ /\A[\x01\n]*\z/xms;    # a commit's separator
+        my ($mode, $sha) = $tok =~ /(?:\A|\n):[0-7]+[ ]([0-7]+)[ ][0-9a-f]+[ ]([0-9a-f]+)[ ][A-Z]+\z/xms
+          or die "git log --raw: unexpected output\n";
+        my $p = shift @raw;
+        next if !defined $p || $mode eq '000000' || $mode eq '160000' || $sha =~ /\A0+\z/xms;
+        push @blobs, [$sha, $p, "$p ($sha)"] if !$seen{$sha}++;
+    }
+    $n += scan_ref_objects($ctx, \%seen, \@blobs);
+    return $n + scan_blobs($ctx, \@blobs);
+}
+
+# What `log --all` does not walk: an annotated tag's message, and a tree or
+# blob a ref (or a tag) names directly, such as a review round's kept end tree
+# under refs/cwf. Messages are scanned here; blobs are added to @$blobs.
+sub scan_ref_objects {
+    my ($ctx, $seen, $blobs) = @_;
+    my $n = 0;
+    my $refs = git_ok('for-each-ref', '--format=%(objectname) %(objecttype) %(refname)');
+    for my $ref (split /\n/xms, $refs) {
+        my ($obj, $type, $name) = split /[ ]/xms, $ref, 3;
+        my %tag_seen;
+        while ($type eq 'tag' && !$tag_seen{$obj}++) {
+            my ($head, $body) = split /\n\n/xms, git_ok('cat-file', 'tag', $obj), 2;
+            $n += scan_unit($ctx, "tag $obj message", undef, $body // q{}, ':message');
+            ($obj, $type) = $head =~ /\Aobject[ ]([0-9a-f]+)\ntype[ ](\w+)\n/xms
+              or die "git cat-file tag: unexpected output for $obj\n";
+        }
+        if ($type eq 'tree') {
+            for my $rec (split /\0/xms, git_ok('ls-tree', '-r', '-z', $obj)) {
+                my ($t, $sha, $p) = $rec =~ /\A\d+[ ](\w+)[ ]([0-9a-f]+)\t(.*)\z/xms or next;
+                push @$blobs, [$sha, $p, "$name:$p ($sha)"] if $t eq 'blob' && !$seen->{$sha}++;
+            }
+        } elsif ($type eq 'blob' && !$seen->{$obj}++) {
+            push @$blobs, [$obj, $name, "$name ($obj)"];
+        }
+    }
+    return $n;
+}
+
+# Scan [blob id, path, where] triples, reading the blobs through cat-file
+# --batch. capture_cmd writes all of stdin before reading, so each batch's ids
+# must fit a pipe buffer (16 KiB at the smallest) or the two sides would block:
+# the batch size is that bound over the longest id line (64 hex and a newline).
+# Constants, not file-scope `my`: main runs before any later assignment would.
+use constant PIPE_BOUND  => 16 * 1024;
+use constant BATCH_BLOBS => int(PIPE_BOUND / (64 + 1));
+
+sub scan_blobs {
+    my ($ctx, $blobs) = @_;
+    my $n = 0;
+    my @left = @$blobs;
+    while (my @chunk = splice @left, 0, BATCH_BLOBS) {
+        $n += scan_batch($ctx, \@chunk);
+    }
+    return $n;
+}
+
+sub scan_batch {
+    my ($ctx, $chunk) = @_;
+    my $n = 0;
+    my ($out, $st) = CWF::IO::capture_cmd(
+        { stderr => 'discard', stdin => join(q{}, map { "$_->[0]\n" } @$chunk) },
+        'git', '--no-replace-objects', 'cat-file', '--batch');
+    die "git cat-file --batch failed\n" if $st;
+    my $pos = 0;
+    for my $b (@$chunk) {
+        my ($sha, $path, $where) = @$b;
+        my $nl = index $out, "\n", $pos;
+        die "git cat-file --batch: short output\n" if $nl < 0;
+        my ($got, $type, $size) = substr($out, $pos, $nl - $pos) =~ /\A(\S+)[ ](\w+)[ ](\d+)\z/xms
+          or die "git cat-file --batch: unexpected output for $sha\n";
+        die "git cat-file --batch: out of order\n" if $got ne $sha;
+        my $data = substr $out, $nl + 1, $size;
+        $pos = $nl + 1 + $size + 1;
+        die "git cat-file --batch: $sha is not a blob\n" if $type ne 'blob';
+        $n += scan_file($ctx, $path, $where, $data);
+    }
+    return $n;
+}
+
+# Standard input to standard output with each whole-token term match replaced by
+# its label (or <private> when the term has none). Pattern rules are left to
+# the caller, which knows the locations; an in-token match is left, to be
+# reported. In a slug or path (a neighbour of '-', '_', '/', or a '.' inside a
+# name) the label's spaces become '-', so a task directory, its Branch line and
+# its branch name stay one name. Never prints a term; exit 0 whatever it replaced.
+sub redact {
+    my ($ctx) = @_;
+    my $text = read_stdin_bytes();
+    for my $r (grep { $_->{terms} } @{ $ctx->{rules} }) {
+        for my $t (@{ $r->{terms} }) {
+            my $label = $t->{named} ? $t->{label} : '<private>';
+            # The match is copied before whole_token's own match resets $1.
+            my $orig = $text;
+            $text =~ s{($t->{re})}{
+                my ($m, $from, $to) = ($1, $-[1], $+[1]);
+                !whole_token($orig, $from, $to) ? $m
+                    : in_slug($orig, $from, $to) ? $label =~ s/\s+/-/gr
+                    :                              $label
+            }xmsge;
+        }
+    }
+    print_bytes($text) or die "cannot write standard output\n";
+    return 0;
+}
+
+# Accept today's tree findings so only new ones refuse: append an entry for each
+# to the working tree's .privgrep-allow, reason `baseline`, and print each added
+# line's id and path (no terms) for the caller to record. A whole-token term or
+# a location is never baselined: it is listed, and the command fails, because a
+# leak is removed, not accepted. An in-token term is accepted (its id holds none).
+sub baseline {
+    my ($ctx, $mode, @args) = @_;
+    $mode //= 'tree';
+    die "usage: cwf-privgrep baseline [tree [REV]]\n" if $mode ne 'tree';
+    local $ctx->{collect} = [];
+    scan_tree($ctx, @args);
+    my $top = git_ok('rev-parse', '--show-toplevel');
+    chomp $top;
+    my $file = "$top/$ALLOW";
+    my ($have_text, $why) = read_bytes($file);
+    die "cannot read $ALLOW ($why)\n" if !defined $have_text && $why ne 'absent';
+    my %have = map { join("\t", (split /\t/xms)[0, 1]) => 1 } @{ record_lines($have_text) };
+    my (@add, $refused);
+    for my $f (@{ $ctx->{collect} }) {
+        my $r = $f->{rule};
+        # A file name holding a term would put the term in the tracked record.
+        if ($f->{kind} eq 'clear' || !defined $f->{path}
+            || $f->{name_masked} || $f->{path} =~ /[*?\t\n]/xms) {
+            print display($f->{where}) . ": $r->{id}: not baselined: "
+              . ($f->{kind} eq 'clear' ? 'it must be removed'
+                 : $f->{name_masked} ? 'its file name holds a private term; rename the file'
+                 : 'no single path')
+              . " [id $f->{id}]\n";
+            $refused++;
+            next;
+        }
+        my $key = "$f->{id}\t$f->{path}";
+        next if $have{$key}++;
+        push @add, $key;
+        print 'baseline ' . $f->{id} . ' ' . display($f->{path}) . "\n";   # name holds no term
+    }
+    if (@add) {
+        my $old = $have_text // q{};
+        $old .= "\n" if length $old && $old !~ /\n\z/xms;
+        write_bytes($file, $old . join(q{}, map { "$_\tbaseline\n" } @add), mode => 'preserve');
+    }
+    print 'cwf-privgrep: baselined ' . scalar(@add) . " findings in $ALLOW\n";
+    return $refused;
+}
+
+sub list_rules {
+    my ($ctx) = @_;
+    for my $r (@{ $ctx->{rules} }) {
+        my $kind = $r->{terms} ? scalar(@{ $r->{terms} }) . ' terms' : 'pattern';
+        print "$r->{id}: $r->{message} ($kind)\n";
+    }
+    print "$IN_TOKEN->{id}: $IN_TOKEN->{message} (derived)\n";
+    return 0;
+}

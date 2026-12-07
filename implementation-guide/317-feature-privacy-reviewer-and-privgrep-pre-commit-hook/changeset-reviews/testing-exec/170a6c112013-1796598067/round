@@ -1,0 +1,10 @@
+task 317 phase g
+start 170a6c1120135ff9c2aa2aad5d94789d7d7370fb
+end 9fc56dbcd5d2ad89c0f630471d97d65145a26a13
+lens security findings 2 security 1,2 body 4407 fddbbf752175
+lens best-practice findings 1 body 3133 376e78d7525a
+lens privacy no findings
+limit 3
+ignored cc3d768c64ef
+head da100e43d457cb64791afadef04f42de3800dae2
+digest 2faec13861d4
