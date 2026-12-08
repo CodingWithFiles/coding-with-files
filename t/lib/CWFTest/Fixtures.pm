@@ -52,7 +52,29 @@ our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_
                     isolate_git write_file read_file file_mode run_cmd repo_root reseal
                     scratch_leaf changeset_artefact $FREE_TEXT_PROBE
                     tap_utf8 must_read_bytes must_read_text must_read_json
-                    write_file_bytes run_cmd_bytes collect_sink text_sink record_sink);
+                    write_file_bytes run_cmd_bytes collect_sink text_sink record_sink
+                    held_by_child);
+
+# held_by_child(sub { my ($held) = @_; … }) -> $pid, returning once the child
+# has called $held. The child runs the code (typically: take a lock, call
+# $held, then sleep or act) and exits; the caller kills and reaps it. A pipe is
+# the handshake, so a test never races the child to the lock.
+sub held_by_child {
+    my ($code) = @_;
+    pipe(my $r, my $w) or die "pipe: $!";
+    binmode $_, ':raw' for $r, $w;
+    my $pid = fork // die "fork: $!";
+    if ($pid == 0) {
+        close $r;
+        $code->(sub { syswrite $w, '1'; close $w });
+        POSIX::_exit(0);
+    }
+    close $w;
+    my $got = sysread $r, my $signal, 1;
+    close $r;
+    die "held_by_child: the child exited before holding\n" unless $got;
+    return $pid;
+}
 
 # tap_utf8() - UTF-8 layers on Test::More's output handles. A TAP test calls it
 # in place of CWF::IO::init_script: Test::Builder duplicates STDOUT and STDERR

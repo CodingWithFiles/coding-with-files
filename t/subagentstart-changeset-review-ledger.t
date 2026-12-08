@@ -19,6 +19,7 @@ use File::Spec;
 use FindBin;
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
 use CWF::IO ();
+use POSIX ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(read_file);
 use CWF::Common ();
@@ -254,6 +255,34 @@ subtest 'the start and stop hooks match the same agent types' => sub {
     my @roster = CWF::Common::changeset_reviewers();
     my @missing = grep { index($start, "cwf-$_-reviewer-changeset") < 0 } @roster;
     is_deeply(\@missing, [], 'every roster reviewer appears in the matcher');
+};
+
+# ---------------------------------------------------------------------------
+# Task 318 (FR5): the append takes the ledger lock shared; without it, it
+# appends unlocked and says so.
+# ---------------------------------------------------------------------------
+subtest '318: the append runs under the lock; an unlocked one is logged' => sub {
+    my ($guard, $root) = fake_repo();
+    my $parent = parent_for($root);
+    plant_marker($parent, 'changeset', '273', 'implementation-exec', $now_run);
+    my $lock = "$parent/review-ledger.lock";
+    run_hook($root, qq({"agent_type":"cwf-security-reviewer-changeset","agent_id":"ag-a"}));
+    ok(-f $lock && !-l $lock, 'the lock file was taken');
+    is(scalar CWF::Common::read_ledger_entry(ledger_path_for($root), 'ag-a'), $now_run,
+       'and the entry appended');
+
+    my $LOG = File::Spec->rel2abs("$FindBin::Bin/../.cwf/changeset-review-capture.log");
+    my $before = length(CWFTest::Fixtures::read_file($LOG) // '');
+    my $pid = CWFTest::Fixtures::held_by_child(sub {
+        my ($held) = @_;
+        CWF::IO::with_flock($lock, 'ex', undef, sub { $held->(); sleep 10 });
+    });
+    run_hook($root, qq({"agent_type":"cwf-security-reviewer-changeset","agent_id":"ag-b"}));
+    kill 'TERM', $pid; waitpid $pid, 0;
+    is(scalar CWF::Common::read_ledger_entry(ledger_path_for($root), 'ag-b'), $now_run,
+       'under a held exclusive lock it still appends, unlocked');
+    my $added = substr(CWFTest::Fixtures::read_file($LOG) // '', $before);
+    like($added, qr/ledger lock busy for security — appending unlocked/, 'and logs it');
 };
 
 done_testing();

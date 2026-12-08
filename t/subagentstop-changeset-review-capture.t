@@ -942,10 +942,11 @@ sub record_captured {
         # never said the extra line was clean, only that there was one of it.
         # AMENDED AGAIN (Task 281): a `findings` capture now attempts the
         # capture-time preserve, and this fixture's marker has no `rev`, so a
-        # third legitimate line names `no-rev`.
+        # third legitimate line names `no-rev`. AND AGAIN (Task 318): the
+        # round-file test names why it could not run (the same `no-rev`).
         my @added = $added_lines->($before);
-        cmp_ok(scalar @added, '<=', 3,
-               'TC-30a: a newline-laden agent_id adds no more than the three legitimate lines');
+        cmp_ok(scalar @added, '<=', 4,
+               'TC-30a: a newline-laden agent_id adds no more than the four legitimate lines');
         ok(!(grep { /FORGED/ } @added),
            'TC-30a: and no added line carries the injected content');
     }

@@ -18,6 +18,11 @@ use Digest::SHA qw(sha256_hex);
 use File::Basename qw(dirname basename);
 use CWF::IO qw(encode_text read_bytes read_text write_bytes);
 
+# Lock bounds for the run boundary's compactions, in seconds (Task 318, D5);
+# a test sets them sub-second.
+our $LEDGER_COMPACT_BOUND  = 5;
+our $CAPTURE_COMPACT_BOUND = 5;
+
 # read_json_file, atomic_write_json, atomic_write_text and read_file_raw moved
 # into CWF::IO (read_json, write_json, write_bytes, read_bytes; Task 303.1.2).
 our @EXPORT_OK = qw(
@@ -193,17 +198,33 @@ sub claude_targets_message {
 #   masked      => 64-hex masked plan identity (optional; plan family, Task 302.2)
 #   head        => 40-hex HEAD commit read before E was built (optional; Task 305)
 #   extra_sweep => arrayref of extra leaf basenames to remove
-#   now         => override for the run epoch (tests)
+#   now         => override for the compaction clock (tests)
+#   log         => \&code for the boundary's log lines (tests); default the
+#                  capture diagnostics log
 #
 # Returns ($run_id, undef, \%marker) on success — %marker as parse_run_marker
 # returns it — or (undef, $reason). Does NOT exit or
 # warn: the two callers differ in their diagnostics wording and both already own
 # an exit-1 posture, so the decision stays with them.
 #
-# THREE JOBS, in this order:
-#   1. Compact — never truncate — the launch ledger in the scratch PARENT.
-#   2. Reset this family's capture record to empty (Task 281).
-#   3. Write this family's marker with a freshly minted run id.
+# FOUR JOBS, in this order (Task 318):
+#   1. Compact — never truncate — the launch ledger in the scratch PARENT, by
+#      REVIEW_RETENTION, under the ledger lock held exclusive.
+#   2. Under this family's capture lock held exclusive: compact its capture
+#      record by the same retention (never reset it), and sweep run
+#      directories older than retention (CWF::ReportPreserve::sweep_runs).
+#   3. Archive the new marker in its run directory; a failed archive fails the
+#      boundary, as a bad marker text does.
+#   4. Write this family's marker with a freshly minted run id.
+#
+# A lock that times out skips that compaction, logged; it never rewrites
+# unlocked. An unusable lock file is replaced once (CWF::Common::review_lock).
+# Compaction never drops a line younger than retention to meet
+# $RECORD_MAX_BYTES; it logs the size instead.
+#
+# THE ONE REAPER. Task 277 left no reaper; held reports (Task 318) need one, so
+# run directories are removed at retention, each held report logged. Reports in
+# the task scratch leaf are still never removed here.
 #
 # IT NO LONGER REMOVES REPORTS (Task 277). It used to sweep this phase's reports
 # from the leaf first. That sweep was a backstop for a property Task 273 already
@@ -232,9 +253,9 @@ sub claude_targets_message {
 # Step 1 is the one that is easy to get wrong, and getting it wrong is silent.
 # Truncating the ledger here would erase the start-time record of every reviewer
 # still running from the PREVIOUS run — which is the only evidence that a
-# straggler's report belongs to that run and not this one. The `foreign-run`
-# refusal would then be reachable only from planted test fixtures, and the bug
-# this task exists to fix would remain, with a passing suite over it.
+# straggler's report belongs to that run and not this one. Holding a late report
+# (Task 318) would then be reachable only from planted test fixtures, and the
+# straggler would be captured into the wrong round, with a passing suite over it.
 sub begin_review_run {
     my (%args) = @_;
     for my $k (qw(family task phase scratch)) {
@@ -264,9 +285,19 @@ sub begin_review_run {
         return (undef, $err) if defined $err;
     }
 
+    my $now = defined $args{now} ? $args{now} : time;
+    my $log = $args{log}
+        // sub { require CWF::ReviewCapture; CWF::ReviewCapture::diag("run boundary: $_[0]") };
+
     # --- 1. Compact the ledger ---------------------------------------------
-    my $compact_err = _compact_ledger($args{now});
-    return (undef, $compact_err) if defined $compact_err;
+    my ($llock) = CWF::Common::run_ledger_lock_path();
+    if (defined $llock) {
+        my $compact_err;
+        my ($got) = CWF::Common::review_lock($llock, 'ex', $LEDGER_COMPACT_BOUND,
+                                             sub { $compact_err = _compact_ledger($now, $log) }, $log);
+        $log->('ledger compaction skipped: its lock is held') if $got eq 'timeout';
+        return (undef, $compact_err) if defined $compact_err;
+    }
 
     # --- 2. Write the marker ------------------------------------------------
     # A phase outside this family's admitted set is NOT an error: the run
@@ -295,34 +326,40 @@ sub begin_review_run {
     );
     return (undef, "cannot form run marker ($terr)") unless defined $text;
 
-    # --- 2a. Reset this family's capture record to EMPTY (Task 281) ---------
-    # Only the current run's lines are ever read, so there is nothing to keep;
-    # an empty file rather than none makes a record that is missing mid-run a
-    # signal in itself. AFTER the marker text is known to be valid — a run start
-    # that fails there must leave the previous run's record, or its genuine
-    # reports read as plants — and BEFORE the marker is written, so no capture of
-    # the new run can append to a file this then empties. write_bytes
-    # replaces a planted symlink rather than writing through it, as below.
+    # --- 2. Compact this family's capture record, sweep run directories -----
+    # COMPACTED, NEVER RESET (Task 318, D3): a held report's line must survive
+    # later boundaries, or the refresh would read it as a plant. A record that
+    # is absent is created empty, as before.
     my ($record, $cerr) = CWF::Common::capture_record_path($args{family});
     return (undef, "scratch parent unavailable ($cerr)") unless defined $record;
-    unless (eval { write_bytes($record, '', mode => 0600); 1 }) {
-        my $e = $@ || 'unknown error';
-        chomp $e;
-        return (undef, "cannot reset capture record $record: $e");
-    }
+    my ($clock, $lerr) = CWF::Common::capture_lock_path($args{family});
+    return (undef, "scratch parent unavailable ($lerr)") unless defined $clock;
+    my $record_err;
+    my ($got) = CWF::Common::review_lock($clock, 'ex', $CAPTURE_COMPACT_BOUND, sub {
+        $record_err = _compact_lines($record, $now, $log, "$args{family} capture record",
+                                     create => 1);
+        require CWF::ReportPreserve;
+        CWF::ReportPreserve::sweep_runs($now, log => $log);
+    }, $log);
+    $log->("$args{family} capture-record compaction skipped: its lock is held")
+        if $got eq 'timeout';
+    return (undef, $record_err) if defined $record_err;
 
+    # --- 3. Archive the marker in its run directory ------------------------
+    require CWF::ReportPreserve;
+    my ($archived, $aerr) = CWF::ReportPreserve::archive_marker($run, $text);
+    return (undef, "cannot archive run marker for run $run: $aerr") unless $archived;
+
+    # --- 4. Write the marker -----------------------------------------------
     # write_bytes, not a hand-rolled sysopen: its same-dir temp + rename
     # REPLACES a pre-planted symlink rather than writing through one, and a
     # partial write here would leave a truncated marker that every reader would
-    # then parse. The marker must appear whole or not at all.
+    # then parse. The marker must appear whole or not at all. A failure leaves
+    # the capture record as it is: nothing here emptied it.
+    $log->("the $args{family} run marker $marker was a symlink — replaced") if -l $marker;
     unless (eval { write_bytes($marker, $text, mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;
-        # The record is now empty but the previous run's marker still stands, so
-        # that run's genuine reports would read as plants. Removing the record
-        # turns that into "provenance unknown", which is never evidence of one.
-        unlink $record or $!{ENOENT}
-            or $e .= "; could not remove the emptied capture record ($!)";
         return (undef, "cannot write run marker $marker: $e");
     }
     # The marker as written, parsed by the one grammar, so a caller that needs
@@ -343,14 +380,17 @@ sub _unlink_guarded {
     return "cannot remove $what$path: $!";
 }
 
-# Drop ledger entries whose own run epoch is outside RUN_MARKER_TTL; keep the
-# rest. Returns undef on success or a message.
+# Drop ledger entries whose own run epoch is older than REVIEW_RETENTION (or
+# future-dated); keep the rest. Runs under the ledger lock held exclusive, so a
+# launch's append (shared) cannot land in the old inode and be lost: it waits,
+# or appends unlocked after its bound and logs that it may be. Returns undef on
+# success or a message.
 #
 # Entries are dated by the run id they carry, not by the file's mtime: the file
 # is appended to by every launch, so its mtime says nothing about any individual
 # entry.
 sub _compact_ledger {
-    my ($now_opt) = @_;
+    my ($now, $log) = @_;
     my ($path, $perr) = CWF::Common::run_ledger_path();
     # No usable scratch parent means there is no ledger to compact. That is not
     # a run-boundary failure — the marker write below will fail on the same
@@ -358,6 +398,10 @@ sub _compact_ledger {
     return undef unless defined $path;
 
     my ($entries, $rerr) = CWF::Common::read_ledger($path);
+    # Over the size bound is not damage: compaction is what brings it back, by
+    # line, never by dropping a young one.
+    return _compact_lines($path, $now, $log, 'ledger')
+        if !$entries && $rerr eq 'oversize';
     unless ($entries) {
         return undef if $rerr eq 'absent';          # first run of the session
         # A ledger that cannot be read cannot be compacted, and leaving an
@@ -367,38 +411,55 @@ sub _compact_ledger {
         # string arithmetic and no filesystem checking. read_ledger has already
         # refused to FOLLOW a symlink; _unlink_guarded refuses to delete
         # through one.
+        $log->("the launch ledger was unreadable ($rerr) — deleted; reviewers "
+             . 'launched before this boundary read as unledgered');
         return _unlink_guarded($path, 'ledger');
     }
+    return _compact_lines($path, $now, $log, 'ledger');
+}
 
-    my $now = defined $now_opt ? $now_opt : time;
+# Keep the lines of $path whose `run=` id's epoch is within REVIEW_RETENTION
+# of $now (and not future-dated); drop the rest. The caller holds the file's
+# lock exclusive. A line with no run id is dropped: neither file has any other
+# kind. Never drops a young line to meet $RECORD_MAX_BYTES: over it, the size is
+# logged. create => 1 makes an absent file empty (the capture record).
+# Returns undef on success or a message.
+sub _compact_lines {
+    my ($path, $now, $log, $what, %opt) = @_;
+    my ($current, $why) = read_text($path);
+    my $repair = !defined $current && $why ne 'absent';
+    unless (defined $current) {
+        return undef unless $opt{create};
+        # A record that cannot be read (a symlink, a FIFO, a byte that is not
+        # UTF-8) would leave every capture's provenance unknown until removed
+        # by hand: replace it, empty, and say so. It has no readable young
+        # lines to lose. A directory there fails the write, and the boundary.
+        $log->("the $what was unusable ($why) — replaced with an empty one; reports "
+             . 'captured before this boundary read as provenance unknown')
+            unless $why eq 'absent';
+        $current = '';
+    }
     my $kept = '';
-    for my $id (sort keys %$entries) {
-        my $age = $now - $entries->{$id}{epoch};
-        next if $age > CWF::Common::RUN_MARKER_TTL() || $age < 0;
-        my ($line, $lerr) = CWF::Common::ledger_entry_text($id, $entries->{$id}{run});
-        # Unreachable via read_ledger, which validates both fields on the way
-        # in; asserted rather than assumed because this rewrites the file.
-        return (defined $lerr ? "ledger entry became invalid ($lerr)" : 'ledger entry became invalid')
-            unless defined $line;
+    for my $line (split /^/m, $current) {
+        my ($run) = $line =~ /(?:\A|\s)run=(\S+)/;
+        next unless CWF::Common::is_run_id($run);
+        my ($epoch) = $run =~ /\A([0-9]+)-/;
+        my $age = $now - $epoch;
+        next if $age > CWF::Common::REVIEW_RETENTION() || $age < 0;
+        $line .= "\n" unless $line =~ /\n\z/;
         $kept .= $line;
     }
-    # Nothing to drop: leave the file, and its inode, alone. An unreadable
-    # current value (undef from read_text) compares unequal and falls through
-    # to the rewrite, which is the safe direction.
-    my ($current) = read_text($path);
-    return undef if defined $current && $kept eq $current;
-
-    if ($kept eq '') {
-        return _unlink_guarded($path, 'ledger');
-    }
-    # Same-dir temp + rename, so a concurrent SubagentStart append either lands
-    # in the old inode (and is lost) or after the rename (and survives). The
-    # window is the run boundary itself, before any reviewer of THIS run has
-    # been launched, which is the one moment no append is expected.
+    $log->("the $what holds " . length($kept) . ' bytes of lines younger than retention, over '
+         . "its $CWF::Common::RECORD_MAX_BYTES-byte read bound; none was dropped")
+        if length($kept) > $CWF::Common::RECORD_MAX_BYTES;
+    # Nothing to drop: leave the file, and its inode, alone.
+    return undef if $kept eq $current && -e $path && !$repair;
+    # An emptied ledger goes, as before; the record stays, empty.
+    return _unlink_guarded($path, $what) if $kept eq '' && !$opt{create};
     unless (eval { write_bytes($path, $kept, mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;
-        return "cannot compact ledger $path: $e";
+        return "cannot compact $what $path: $e";
     }
     return undef;
 }

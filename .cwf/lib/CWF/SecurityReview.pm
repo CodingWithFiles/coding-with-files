@@ -328,7 +328,9 @@ sub run_attribution {
         unless $leaf =~ /\Atask-([0-9]+(?:\.[0-9]+)*)\z/aa;
     my $task = $1;
 
-    my ($info, $merr) = read_run_marker($family);
+    # TTL-EXEMPT (Task 318): the classify runs after its reviewers, and a slow
+    # round may put it past the join limit; membership is the ledger's.
+    my ($info, $merr) = read_run_marker($family, ttl => 'exempt');
     return (undef, "marker-$merr") unless $info;
     return (undef, 'task-mismatch')  unless $info->{task}  eq $task;
     return (undef, 'phase-mismatch') unless $info->{phase} eq $phase;
@@ -412,7 +414,9 @@ sub ledger_state {
 #                    | 'unavailable (<reason>)' | undef,
 #     unreadable_dir => 1 | 0,
 #     source    => { $who => 'preserved' },  # the verdict came from the copy
-#     copy      => { $who => [$path, $octets] },  # ... read from here, as read
+#     copy      => { $who => [$path, $octets] },  # ... read from here, as read;
+#                                                 # also a trusted scratch report's
+#                                                 # octets as judged (Task 318)
 #     untrusted => { $who => 1 } }           # scratch report not in the record
 #
 # `unreadable_dir` is a state, not an exception: it is the one input where
@@ -595,6 +599,9 @@ sub classify_dir {
             # verdict to read, so it is `error`, never a substituted guess.
             my $text = eval { decode_text($raw, "$dir/$file") };
             push @{ $out{states} }, [$who, defined $text ? classify_text($text, 1) : 'error'];
+            # The octets judged, so a caller's summary comes from what was
+            # classified THIS round and never from a re-read (Task 318, FR6).
+            $out{copy}{$who} = ["$dir/$file", $raw];
         } else {
             # Found, not missing (Task 243 D9): something IS sitting at the
             # report path. A planted symlink must never surface as "this

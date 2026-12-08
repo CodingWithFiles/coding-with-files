@@ -15,6 +15,11 @@ our %EXEMPT = (
         # decoder is the subject.
         { sub => '', call => qr/\Autf8->decode\(\$raw\)->\{k\}, "caf\\x\{e9\} \\x\{2014\}", 'round-trips through ->utf8'\z/ },
     ],
+    't/security-review-classify.t' => [
+        # Task 318 FR10: the subject is a stdout that cannot be written, so the
+        # child's STDOUT is /dev/full and its STDERR a file; run_cmd captures both.
+        { sub => '', call => qr/\Aopen STDOUT, '>', '\/dev\/full'\z/ },
+        { sub => '', call => qr/\Aopen STDERR, '>', "\$leaf\/err\.txt"\z/ },    ],
     't/closure-gate.t' => [
         # LC-40: the stub probe's stderr reaches the gate's caller; the parent's
         # own STDERR is redirected to a log, then restored, as t/common.t does.
@@ -56,6 +61,12 @@ our %EXEMPT = (
         { sub => '', call => qr/\Apipe\(my \$r, my \$w\)\z/ },
     ],
     't/lib/CWFTest/Fixtures.pm' => [
+        # held_by_child: the forked holder's "held" handshake is a pipe between
+        # processes, not file I/O, which CWF::IO does not provide.
+        { sub => 'held_by_child', call => qr/\Apipe\(my \$r, my \$w\)\z/ },
+        { sub => 'held_by_child', call => qr/\Abinmode \$_, ':raw'\z/ },
+        { sub => 'held_by_child', call => qr/\Asyswrite \$w, '1'\z/ },
+        { sub => 'held_by_child', call => qr/\Asysread \$r, my \$signal, 1\z/ },
         # Test::Builder's own handles, duplicated from STDOUT and STDERR when it
         # loads: init_script's layers never reach them.
         { sub => 'tap_utf8', call => qr/\Abinmode \$_, ':encoding\(UTF-8\)'\z/ },

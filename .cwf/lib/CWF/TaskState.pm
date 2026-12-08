@@ -286,41 +286,58 @@ sub _at_limit_failure {
 # behaviour — a gap, not a regression.
 use constant REVIEW_PRESERVE_CUTOVER => 274;
 
-# The effective cutover: the project's own, else CwF's.
+# The second cutover, by the same mechanism (Task 318, FR7): from this task a
+# post-cutover `Report:` pointer must name a report of the round the record's
+# own `Run key:` names. Before it, a pointer to any preserved report of the
+# task corroborated, and the closure verdicts of those phases stand as they are.
+use constant REVIEW_ROUND_BINDING_CUTOVER => 318;
+
+# Each cutover's config key, under `workflow.closure`, and its shipped default.
+my %CUTOVER_DEFAULT = ('preserve-cutover-task'      => REVIEW_PRESERVE_CUTOVER,
+                       'round-binding-cutover-task' => REVIEW_ROUND_BINDING_CUTOVER);
+
+# The effective cutover for $key: the project's own, else CwF's.
 #
 # Cached per process like the status map beside it. A malformed or non-numeric
 # value falls back to the shipped default rather than disabling the gate: a
 # typo in a config must not be a way to switch a security gate off.
-my $_cutover_cache;
+my %_cutover_cache;
 
 # Drop the cache. Exists for the contract test, which has to exercise both the
 # default and a configured value in one process; a file-scoped `my` cannot be
 # `local`ised from outside.
-sub _reset_cutover_cache { undef $_cutover_cache }
+sub _reset_cutover_cache { %_cutover_cache = () }
 
-sub _preserve_cutover {
-    return $_cutover_cache if defined $_cutover_cache;
-    $_cutover_cache = _configured_cutover() // REVIEW_PRESERVE_CUTOVER;
-    return $_cutover_cache;
+sub _cutover {
+    my ($key) = @_;
+    return $_cutover_cache{$key} //= _configured_cutover($key) // $CUTOVER_DEFAULT{$key};
 }
 
-# The project's configured cutover if it is a valid value, else undef: the one
-# validity rule, shared by the gate and the validate note. Each level is checked
-# for a HASH, so a config such as `"closure": true` reads as unset, not a die.
+sub _preserve_cutover { return _cutover('preserve-cutover-task') }
+
+# The project's configured cutover for $key (default the preserve cutover) if it
+# is a valid value, else undef: the one validity rule, shared by the gate and the
+# validate note. Each level is checked for a HASH, so a config such as
+# `"closure": true` reads as unset, not a die.
 sub _configured_cutover {
+    my ($key) = @_;
+    $key //= 'preserve-cutover-task';
     my $config = load_config();
     my $wf = ref $config eq 'HASH' ? $config->{workflow} : undef;
     my $cl = ref $wf     eq 'HASH' ? $wf->{closure}      : undef;
-    my $v  = ref $cl     eq 'HASH' ? $cl->{'preserve-cutover-task'} : undef;
+    my $v  = ref $cl     eq 'HASH' ? $cl->{$key} : undef;
     return defined $v && !ref $v && $v =~ /\A[0-9]+\z/a ? $v + 0 : undef;
 }
 
-# The shipped default when the project has configured no valid cutover, else
-# undef. cwf-manage validate uses it to say the gate is off for an adopter whose
-# task numbers sit below CwF's own.
-sub preserve_cutover_unconfigured {
-    return defined _configured_cutover() ? undef : REVIEW_PRESERVE_CUTOVER;
+# The shipped default when the project has configured no valid value for $key,
+# else undef. cwf-manage validate uses it to say a gate is off for an adopter
+# whose task numbers sit below CwF's own.
+sub cutover_unconfigured {
+    my ($key) = @_;
+    return defined _configured_cutover($key) ? undef : $CUTOVER_DEFAULT{$key};
 }
+
+sub preserve_cutover_unconfigured { return cutover_unconfigured('preserve-cutover-task') }
 
 # Default status value mappings (if not in cwf-project.json)
 my %DEFAULT_STATUS_MAP = (
@@ -1391,7 +1408,11 @@ must be one C<CWF::Common::skip_admitted> admits.
 =cut
 
 my %ROUND_ARGS = map { $_ => 1 } qw(family task letter lenses skipped start end masked version
-                                    limit ignored head);
+                                    limit ignored head refreshed);
+
+# The lenses a refresh took in (Task 318, D4): v2.2 only, the record's last
+# line before the digest, each a launched lens now holding a verdict.
+my $ROUND_REFRESHED_RE = qr/\Arefreshed ([a-z-]+(?:,[a-z-]+)*)\z/a;
 
 # A lens the round recorded without launching it, and the reason (CWF::Common's
 # closed set): written after the launched lenses, inside the digest.
@@ -1487,6 +1508,16 @@ sub compose_round {
         return (undef, 'bad head') unless "head $f{head}" =~ $ROUND_HEAD_RE;
         push @l, "head $f{head}";
     }
+    if (defined $f{refreshed}) {
+        return (undef, 'refreshed is a v2.2 field') unless shared_rounds($version);
+        my %state = map { $_->[0] => $_->[1] } @{ $f{lenses} };
+        my %once;
+        return (undef, 'bad refreshed')
+            unless ref $f{refreshed} eq 'ARRAY' && @{ $f{refreshed} }
+                && !grep { !defined $state{$_} || $state{$_} eq 'capture-absent' || $once{$_}++ }
+                         @{ $f{refreshed} };
+        push @l, 'refreshed ' . join(',', @{ $f{refreshed} });
+    }
     return (join('', map { "$_\n" } @l, 'digest ' . record_digest($identity, \@l)), undef);
 }
 
@@ -1523,6 +1554,16 @@ sub _round_parse {
     # Launched lenses, then skipped ones, each lens once across both.
     while (@lines > 1) {
         my $l = shift @lines;
+        # Nothing follows `refreshed` but the digest (Task 318).
+        return $bad->() if exists $rec{refreshed};
+        if (shared_rounds($a{version}) && $l =~ $ROUND_REFRESHED_RE) {
+            my %once;
+            my @r = split /,/, $1;
+            return $bad->() if grep { ($rec{lenses}{$_} // 'capture-absent') eq 'capture-absent'
+                                      || $once{$_}++ } @r;
+            $rec{refreshed} = \@r;
+            next;
+        }
         # `limit`, `ignored`, `head`, in that order, after every lens line (Task 305).
         if (shared_rounds($a{version}) && $l =~ /\A(?:limit|ignored|head) /) {
             return $bad->() if exists $rec{head};
@@ -1572,6 +1613,67 @@ sub _round_parse {
     return (undef, 'phase-mismatch') unless $id eq $identity;
     @rec{qw(task phase)} = ($num, $letter);
     return (\%rec, undef);
+}
+
+=head2 round_fields_of(\%rec, version => $v)
+
+The C<compose_round> fields that re-compose a parsed record C<\%rec> (from
+C<round_record_read>) byte for byte: the inverse of the parse. Task 318's
+refresh changes lens states on this and composes it again.
+
+=cut
+
+sub round_fields_of {
+    my ($rec, %a) = @_;
+    my %f = (family => $rec->{family}, task => $rec->{task}, letter => $rec->{phase},
+             version => $a{version});
+    for my $t (@{ _round_trees($a{version}, $rec->{family}) // [] }) {
+        my $k = $t->[0];
+        $f{$k} = $rec->{not_recorded}{$k} ? $NOT_RECORDED : $rec->{$k};
+    }
+    $f{lenses} = [map { [$_, $rec->{lenses}{$_}, $rec->{lens_detail}{$_}] } @{ $rec->{lens_order} }];
+    $f{skipped} = [map { [$_, $rec->{skipped}{$_}] } sort keys %{ $rec->{skipped} }];
+    exists $rec->{$_} and $f{$_} = $rec->{$_} for qw(limit ignored head refreshed);
+    return \%f;
+}
+
+=head2 round_refresh_ok(\%old, \%new)
+
+The one permitted replacement of a round record (Task 318, D4): C<(1)> when
+C<\%new> differs from C<\%old> only by lenses recorded C<capture-absent> now
+holding a verdict, each named in C<refreshed> (with any C<refreshed> lens of
+C<\%old>); else C<(0, $why)>. Every other field must be equal.
+
+=cut
+
+sub round_refresh_ok {
+    my ($old, $new) = @_;
+    for my $k (qw(family task phase start end masked limit ignored head)) {
+        return (0, "$k changed") unless ($old->{$k} // '') eq ($new->{$k} // '');
+    }
+    return (0, 'the lens set changed')
+        unless join(',', @{ $old->{lens_order} }) eq join(',', @{ $new->{lens_order} });
+    return (0, 'the skipped set changed')
+        unless join(',', map { "$_=$old->{skipped}{$_}" } sort keys %{ $old->{skipped} })
+            eq join(',', map { "$_=$new->{skipped}{$_}" } sort keys %{ $new->{skipped} });
+    my %want = map { $_ => 1 } @{ $old->{refreshed} // [] };
+    for my $lens (@{ $old->{lens_order} }) {
+        my ($o, $n) = ($old->{lenses}{$lens}, $new->{lenses}{$lens});
+        next if $o eq $n && _detail_key($old, $lens) eq _detail_key($new, $lens);
+        return (0, "$lens changed from $o") unless $o eq 'capture-absent' && $n ne 'capture-absent';
+        $want{$lens} = 1;
+    }
+    my %got = map { $_ => 1 } @{ $new->{refreshed} // [] };
+    return (0, 'refreshed does not name exactly the lenses taken in')
+        unless join(',', sort keys %want) eq join(',', sort keys %got) && %got;
+    return (1);
+}
+
+sub _detail_key {
+    my ($rec, $lens) = @_;
+    my $d = $rec->{lens_detail}{$lens} or return '';
+    return join '|', $d->{count} // '', join(',', @{ $d->{security} // [] }),
+                     $d->{body} ? "@{ $d->{body} }" : '';
 }
 
 =head2 round_record_parse($octets, family => …, num => …, letter => …, key => …, version => …)
@@ -2142,7 +2244,8 @@ THE selector of a phase's previous round (Task 302.6, D4): the latest listed
 run, never skipped. C<< {kind => 'round', key, record} >>; C<< {kind =>
 'none'} >> when the phase has no run; C<< {kind => 'migrated'} >> when every
 listed run is named in the phase's migrated-rounds record; or C<< {kind =>
-'unusable', reason} >>, C<reason> in C<@DECLINE_REASONS>: no verifying record
+'unusable', reason} >>, C<reason> in C<@DECLINE_REASONS>, with C<key> whenever the
+latest run is known: no verifying record
 (an aborted or interrupted round included), an end the record grammar refuses,
 or an end C<git cat-file -e> cannot find. It reads the records and probes the
 end, never the run marker, so the producer calls it before writing the next
@@ -2165,11 +2268,12 @@ sub previous_round {
     return {kind => 'unusable', reason => 'record-unreadable'} unless $migrated;
     my $latest = latest_run($runs, $migrated) or return {kind => 'migrated'};
     my $rec = $latest->{record}
-        or return {kind => 'unusable', reason => decline_reason_of($latest->{why})};
-    return {kind => 'unusable', reason => 'end-malformed'}
+        or return {kind => 'unusable', reason => decline_reason_of($latest->{why}), key => $latest->{key}};
+    return {kind => 'unusable', reason => 'end-malformed', key => $latest->{key}}
         unless defined $rec->{end} && $rec->{end} =~ $CWF::Common::REV_RE;
     my (undef, $code) = CWF::Common::pinned_git($task_dir, 'cat-file', '-e', $rec->{end});
-    return {kind => 'unusable', reason => $code == 1 ? 'tree-absent' : 'probe-failed'} if $code;
+    return {kind => 'unusable', reason => $code == 1 ? 'tree-absent' : 'probe-failed',
+            key => $latest->{key}} if $code;
     return {kind => 'round', key => $latest->{key}, record => $rec};
 }
 
@@ -6416,6 +6520,13 @@ sub _lens_corroborated {
         $CWF::Common::REPORT_TAIL_RE
     }x;
 
+    # BOUND TO THE ROUND (Task 318, FR7): from the round-binding cutover the
+    # pointer's run-key segment must be the record's own `Run key:`, so a
+    # pointer to another round's report never corroborates this one.
+    if ($vintage >= _cutover('round-binding-cutover-task')) {
+        my ($pkey) = $rec->{report} =~ /$CWF::Common::REPORT_TAIL_RE/ ? $+{key} : ();
+        return 0 unless defined $pkey && defined $rec->{round_key} && $pkey eq $rec->{round_key};
+    }
     return 0 unless -f "$repo_root/$rec->{report}";
     # TRACKED, not merely present. A preserved report that was written but never
     # staged is exactly the failure the helper's staging verification exists to
@@ -6903,7 +7014,8 @@ sub _plan_review_spans {
 
 # Returns ($shape, \%states, $undecidable) where $shape is 'plan', 'exec', or
 # undef (no review record at all) and %states maps a canonical lens name to
-# { state => $token, report => $repo_relative_path_or_undef }. $undecidable is
+# { state => $token, report => $repo_relative_path_or_undef, summary => $text_or_undef }.
+# A fourth value carries run_key, the rejected State lines and the lens order. $undecidable is
 # undef, or the class that stops the record being read as a round, with the line
 # it was found at (Task 275.3, c- D5):
 #   level1-in-block  a `# x` ended the last Plan Review block early;
@@ -6978,15 +7090,25 @@ sub _collect_review_states {
     # (Task 275.3): an inserted same-level `### Notes` or `## Notes` used to strip
     # a lens's State silently, so the round read partial and closed past a
     # configured refusal.
-    my ($current, $strands, $seen_lens);
+    # @order: the lenses as their headings stand, for a caller that rewrites
+    # the block (the refresh).
+    my ($current, $strands, $seen_lens, $run_key, @rejected, @order);
+    my %round_state = map { $_ => 1 } @CWF::Common::ROUND_LENS_STATES;
     for my $i ($from .. $to) {
         next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
+
+        # The record's own round (Task 318, FR7): the first `Run key:` line.
+        if (!defined $run_key && $t =~ /\ARun key: `($CWF::Common::RUN_KEY_ATOM)`\s*\z/) {
+            $run_key = $1;
+            next;
+        }
 
         if ($t =~ $head_re) {
             my $name = $lens_of{ lc $1 };
             $current = $name;                       # undef for an unknown lens
             if (defined $name) {
+                push @order, $name unless $states{$name};
                 $states{$name} ||= {};
                 ($seen_lens, $strands) = (1, 0);
             }
@@ -7010,15 +7132,30 @@ sub _collect_review_states {
         }
 
         if ($t =~ $STATE_LINE_RE) {
-            $states{$current}{state} //= lc $1;
+            # FR11 (Task 318): a token outside the round's vocabulary is not read
+            # as a state the gate can credit; it is reported, by line, from this
+            # same pass, so the report and the gate cannot disagree.
+            my $tok = lc $1;
+            unless ($round_state{$tok} || $REVIEW_TERMINAL{$tok}) {
+                push @rejected, [$i + 1, 'unknown-token'];
+            }
+            $states{$current}{state} //= $tok;
+        }
+        elsif ($t =~ /\A\*\*state\*\*/i) {
+            push @rejected, [$i + 1, 'malformed'];
         }
         elsif ($t =~ $REPORT_LINE_RE) {
             $states{$current}{report} //= $1;
         }
+        elsif ($t =~ $CWF::Common::SUMMARY_LINE_RE) {
+            $states{$current}{summary} //= $1;
+        }
     }
 
-    return (undef, {}, $undecidable) unless %states;
-    return ($shape, \%states, $undecidable);
+    $_->{round_key} = $run_key for values %states;
+    my %about = (run_key => $run_key, rejected => \@rejected, order => \@order);
+    return (undef, {}, $undecidable, \%about) unless %states;
+    return ($shape, \%states, $undecidable, \%about);
 }
 
 # Ensure $_status_map_cache is populated from config or defaults

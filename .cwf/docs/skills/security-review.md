@@ -969,9 +969,10 @@ report degrades to the old behaviour and changes nothing downstream.
 
 The block fires **only behind a write that actually happened**. Blocking
 after a failed capture would instruct a reviewer to acknowledge a file
-that does not exist. The hook is otherwise fail-open — every failure
-appends a diagnostics line and still exits 0, because trapping a subagent
-is worse than losing a report.
+that does not exist. Otherwise every failure appends a diagnostics line and
+still exits 0, because trapping a subagent is worse than losing a report.
+Each path that loses one is listed in
+[When a reviewer's report is discarded](#when-a-reviewers-report-is-discarded).
 
 **Preservation comes first.** This section is ordered as reference, not as the
 procedure: [Preserving the reports](#preserving-the-reports) runs at the *start*
@@ -1036,6 +1037,11 @@ broken invocation. Exit 1 means the *call* was wrong (bad or absent
 `--expect`), and **stops the line** — the SKILL fixes the invocation and
 re-runs rather than treating the failure as "no reports found".
 
+**Exit 3, `output-incomplete`** (Task 318): a verdict line could not be written
+(a full disk, a closed pipe), so the lines printed are not the whole answer and a
+reviewer absent from them may have been classified. Record nothing from that run;
+re-run the classify.
+
 The single-file stdin form is unchanged and still used by
 `CWF::SecurityReview` (the shared classifier module behind both hooks)
 and any single-file caller:
@@ -1065,6 +1071,69 @@ is no classifier drift. Both hooks share one write path,
 or non-token verdict surfaces as `error`, never silently downgraded to
 `no findings`. A tool-level failure (Agent call error, timeout,
 allowlist violation) is likewise recorded as `error`.
+
+### Late reports: held, then refreshed (Task 318)
+
+A reviewer belongs to the run its launch was recorded against in the launch
+ledger, however long it runs. The marker's age limits only an *unledgered*
+reviewer: that is the **join limit**. A report that arrives for a run that is no
+longer current, or after its round was recorded, is a **late report**. It is
+**held** in `review-runs/<run-id>/` beside that run's archived marker, never
+written into the current round's slot. The record step and `cwf-checkpoint-commit`
+name each held report in a `held:` line saying what can be done with it.
+
+```
+.cwf/scripts/command-helpers/review-report-preserve --refresh --family=<family> --task-num=<n> --phase-stem=<stem>
+```
+
+The **refresh** takes a held report into its round when that round is the phase's
+latest and recorded the lens `capture-absent`. It preserves the report, rewrites
+the round record and the `## Review:` block, and removes the held file. It refuses,
+by name and leaving the report held:
+- a superseded round;
+- an unrecorded one (re-run the record step);
+- a Finished phase;
+- a phase file or status it cannot read (`refresh-phase-unreadable`);
+- a latest round record it cannot use (`refresh-round-unusable`; a new round is the
+  recovery);
+- a lens that already has a verdict;
+- a held file its run's capture record does not vouch for (`source-untrusted`).
+
+If it stops part way, run it again.
+
+A held file the capture record does not list is shown as `untrusted`, with no path
+and no route in. One whose record cannot be read is shown as `provenance unknown`.
+`held: unknown (<why>)` means part of the listing failed, so a held report may be
+missing from the lines.
+
+### When a reviewer's report is discarded
+
+Each of these loses a real reviewer's report. The report is logged where the
+code can log it.
+
+- **Unledgered past the join limit**: no launch record and the marker older than
+  `RUN_MARKER_TTL`, so nothing places it in a round (`expired`).
+- **Captured unledgered into the current round after the ledger was lost**: with
+  no launch record, a report inside the join limit is taken as the current
+  round's even if it belonged to an earlier one.
+- **`late-unplaceable`**: its launch record names a run with no usable archived
+  marker (swept, unreadable or future-dated).
+- **Monotonic refusal**: a report that would replace a better one in the same
+  slot (a verdict with no verdict, a later one with an earlier one) is refused.
+- **Provenance move-aside**: a file at the target that this run's capture record
+  does not vouch for is renamed `.untrusted-*`, and the report is written. The
+  file moved aside is no longer read.
+- **Unencodable message**: a report that cannot be encoded as UTF-8 is not written.
+- **Held, never refreshed**: a report held for a superseded round, a Finished phase,
+  an unreadable phase file, an unusable round record or a lens with a verdict, or one
+  that is untrusted or of unknown provenance, cannot be refreshed. It is removed with its run folder
+  at retention (`REVIEW_RETENTION`, 72 hours) without being recorded.
+- **An unusable lock file**: while a capture lock is `unlockable` (a directory at
+  its path, say), every capture is held until the next run boundary replaces it.
+- **No task directory at capture**: a report arriving after the round was recorded
+  cannot be held against that round, so it goes into the slot (logged) and the
+  next round overwrites it.
+- **Scratch cleared**: a reboot or tmp cleaning removes scratch with no log.
 
 ## Preserving the reports
 
@@ -1267,3 +1336,12 @@ that installs CwF should set it to the number of its first task run with this
 version**, because task numbering is per-project and CwF's 274 means nothing in
 another repository. Unset and below the default, the gate keeps the older
 best-effort rule.
+
+A second cutover, `workflow.closure.round-binding-cutover-task` (default 318),
+binds the `Report:` pointer to its round: from it, the pointer's run-key segment
+must equal the record's own `Run key:` line, so a pointer to another round's
+report of the same task corroborates nothing. Set it as the first. `cwf-manage
+validate` reports each key that is unset while your task numbers are below its
+default. A `**State**:` line the gate cannot read is reported by
+`cwf-checkpoint-commit`, with its file, line and class; the gate reads that lens
+as unreviewed.

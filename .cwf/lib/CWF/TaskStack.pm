@@ -10,14 +10,11 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Errno ();
-use Fcntl qw(:flock O_RDWR O_CREAT O_NOFOLLOW O_NONBLOCK);
 use File::Basename qw(basename dirname);
 use File::Spec;
 use Cwd ();
-use Time::HiRes ();
 use CWF::Common qw(capture_git);
-use CWF::IO qw(read_bytes write_bytes);
+use CWF::IO qw(read_bytes write_bytes with_flock);
 use CWF::TaskPath qw(resolve_any resolve_arg find_base_dir
                      parse_branch parse_dirname format_branch get_parent task_type_of);
 use CWF::TaskLayout ();
@@ -216,32 +213,33 @@ sub with_lock {
     my ($code, %opt) = @_;
     return $code->() if $HELD;
 
-    my $fh;
     my $lock = _at(LOCK_FILE);
     # As atomic_write_text does for the stack itself, the directory is made
-    # when absent; an existing link there is not followed by the open below.
+    # when absent; an existing link there is not followed by the open.
     mkdir dirname($lock), 0700 unless -e dirname($lock) || -l dirname($lock);
-    unless (sysopen($fh, $lock, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0600)) {
-        my $why = $!{ELOOP} ? 'it is a symlink; remove it' : "$!";
-        die "task stack: cannot open the lock " . LOCK_FILE . " ($why)\n";
-    }
-    die "task stack: the lock " . LOCK_FILE . " is not a regular file; remove it\n"
-        unless -f $fh;
 
-    if ($opt{nonblocking}) {
-        my $got = 0;
-        for (1 .. HOOK_LOCK_TRIES) {
-            last if $got = flock($fh, LOCK_EX | LOCK_NB);
-            Time::HiRes::sleep(HOOK_LOCK_WAIT);
-        }
+    # The code's result is carried out through the closure, in the caller's
+    # context, because with_flock returns only the lock outcome.
+    my $want = wantarray;
+    my (@r, $r);
+    my ($got, $why) = with_flock($lock, 'ex',
+        $opt{nonblocking} ? HOOK_LOCK_TRIES * HOOK_LOCK_WAIT : undef,
+        sub {
+            local $HELD = 1;
+            if ($want) { @r = $code->() } elsif (defined $want) { $r = $code->() } else { $code->() }
+        });
+    if ($got eq 'timeout') {
         die "task stack: the lock is held by another operation; run `task-stack sync` "
-          . "once it has finished\n" unless $got;
-    } else {
-        flock($fh, LOCK_EX) or die "task stack: cannot lock " . LOCK_FILE . ": $!\n";
+          . "once it has finished\n";
     }
-
-    local $HELD = 1;
-    return $code->();
+    if ($got eq 'unlockable') {
+        die "task stack: cannot open the lock " . LOCK_FILE . " (it is a symlink; remove it)\n"
+            if $why eq 'symlink';
+        die "task stack: the lock " . LOCK_FILE . " is not a regular file; remove it\n"
+            if $why eq 'not-regular';
+        die "task stack: cannot lock " . LOCK_FILE . " ($why)\n";
+    }
+    return $want ? @r : $r;
 }
 
 =head2 describe_line($line, $n)

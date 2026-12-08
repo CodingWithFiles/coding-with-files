@@ -3399,6 +3399,30 @@ subtest 'TC-A: prior-round summaries are decoded strictly and checked' => sub {
          'and names the file in a note');
 };
 
+subtest '318 FR8: an exec phase\'s summaries reach the next phase\'s changeset' => sub {
+    my ($repo, $task_dir) = anchor_repo();
+    CWFTest::Fixtures::write_file_bytes("$task_dir/f-implementation-exec.md",
+        "# f\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+      . "## Security Review\n\n**State**: findings\n\nSummary: one unchecked read\n\n"
+      . "Report: `implementation-guide/x/security.md`\n\n"
+      . "## Robustness Review\n\n**State**: findings\n\nSummary: bidi \xe2\x80\xae x\n\n"
+      . "Report: `implementation-guide/x/robustness.md`\n\n"
+      . "## Status\n**Status**: Finished\n");
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'f phase');
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/work", 5);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'work');
+    my ($out, $err, $rc) = run_helper($repo, '--phase-stem=testing-exec');
+    is($rc, 0, 'exit 0') or diag $err;
+    my $block = block_of($out);
+    like($block, qr{^# verdict implementation-exec security findings \S+ one unchecked read$}m,
+         'a clean summary arrives');
+    like($block, qr{^# verdict implementation-exec robustness findings \S+/robustness\.md$}m,
+         'a refused one arrives as its path only');
+};
+
 subtest 'Task 275.3: any heading ends a lens record, as in _collect_review_states' => sub {
     # The terminator was `^#{2,4} `: a `##### x` or a bare `####` above a State
     # credited that State to the lens. It now fails toward not trusting it.

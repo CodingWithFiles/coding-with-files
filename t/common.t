@@ -774,7 +774,7 @@ subtest 'capture record: line grammar, digests, and what counts as unknown' => s
     ok(!defined $d, 'an absent record is unknown');
     is($e, 'absent', 'and says so');
 
-    $write->('x' x 70_000);
+    $write->('x' x ($CWF::Common::RECORD_MAX_BYTES + 1));
     ($d, $e) = $admits->($octets, path => $rec);
     ok(!defined $d, 'an oversize record is unknown');
     is($e, 'oversize', 'and says so');

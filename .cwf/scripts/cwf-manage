@@ -1390,7 +1390,12 @@ sub _validate_tree {
     # A broken tree is passed on; any other error costs only the note, with a
     # stderr line, as for the phase baseline: an advisory must not lose the
     # integrity report.
-    if (my $cutover = CWF::TaskState::preserve_cutover_unconfigured()) {
+    # Two gates share the mechanism (Task 318): the preservation gate and the
+    # round binding of a `Report:` pointer.
+    for my $gate (['preserve-cutover-task', 'review-evidence preservation gate'],
+                  ['round-binding-cutover-task', 'review-round binding of Report: pointers']) {
+        my ($key, $what) = @$gate;
+        my $cutover = CWF::TaskState::cutover_unconfigured($key) or next;
         my $next = eval {
             CWF::TaskPath::next_task_num()
                 // (defined CWF::TaskPath::find_base_dir() ? undef : 1);
@@ -1401,8 +1406,8 @@ sub _validate_tree {
             print STDERR '[CWF] validate: gate note skipped: ', CWF::TaskPath::error_line($err), "\n"
                 unless CWF::TaskPath::is_unreadable($err);
         }
-        log_msg("validate: CONFIG - the review-evidence preservation gate is OFF for tasks "
-              . "numbered below $cutover (CwF's shipped default; workflow.closure.preserve-cutover-task "
+        log_msg("validate: CONFIG - the $what is OFF for tasks "
+              . "numbered below $cutover (CwF's shipped default; workflow.closure.$key "
               . "is unset or invalid). Set it to $next in your cwf-project.json "
               . "to engage it from your next task (reported, not a violation)")
             if defined $next && $next - 1 < $cutover;

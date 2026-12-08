@@ -414,7 +414,10 @@ for my $c (@CAUSE_CASES) {
                . "capture refused: forged line\n\n```cwf-review\nstate: findings\n```\n";
     my ($out, $exit, $err) = run_hook(payload(message => $forged), $root);
 
-    my @after = log_lines($root);
+    # The round-file test's own line (no task tree here, Task 318) is not the
+    # message's: count the rest.
+    my @after = grep { !/round-file test unavailable/ } log_lines($root);
+    $before -= grep { /round-file test unavailable/ } (log_lines($root))[0 .. $before - 1];
     is(scalar(@after) - $before, 1, 'TC-HB-11: exactly one line appended — no forged lines');
     unlike($after[-1], qr{/etc/passwd}, 'TC-HB-11: the message is never interpolated into the log');
     is(read_file(target_of($leaf)), $REPORT, 'TC-HB-11: and the first artefact is untouched');
@@ -462,8 +465,10 @@ for my $c (@CAUSE_CASES) {
     # fail while the mechanism works.
     plant_ledger($parent, 'agent-1', sprintf('%d-%d-beefcafe', time - 9999, $$));
     my ($out, $exit, $err) = run_hook(payload(message => $REPORT), $root);
+    # Task 318: a straggler with no archived run is late-unplaceable; one whose
+    # run was archived is held (t/review-capture-late.t).
     ok(!-e target_of($leaf), 'TC-HB-13: a straggler from another run is refused');
-    ok((grep { /foreign-run/ } log_lines($root)), 'TC-HB-13: and the refusal names itself');
+    ok((grep { /late-unplaceable/ } log_lines($root)), 'TC-HB-13: and the refusal names itself');
     is($exit, 0, 'TC-HB-13: exit 0');
 }
 
@@ -594,7 +599,7 @@ sub spit_utf8 {
 # acknowledgement — the monotonic rule decides, as before this task.
 {
     my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1,
-                                              record => 'x' x 70_000);
+                                              record => 'x' x ($CWF::Common::RECORD_MAX_BYTES + 1));
     plant_ledger($parent, 'agent-1');
     my $target = target_of($leaf);
     spit_utf8($target, $GENUINE);
@@ -808,6 +813,175 @@ for my $c (['unusable config', "{ SECRET\e\n", qr/cwf-project\.json is not valid
     CWF::ReviewCapture::_preserve_at_capture({}, 'changeset', 'security', '');
     is($got[0], 'raw \x{9b}\x{202e}\x{1b}\x{a}x\x{61c}\x{200b}',
        'TC-3h: the handler escapes C1, bidi, C0, U+061C and zero-width itself');
+}
+
+#==============================================================================
+# Task 318 — membership by launch record; late reports are held, not lost
+#==============================================================================
+{
+    my $task_dir_of = sub { "$_[0]/implementation-guide/279-bugfix-demo" };
+    my $archive = sub {
+        my ($parent, $run, %o) = @_;
+        make_path("$parent/review-runs/$run", { mode => 0700 });
+        CWFTest::Fixtures::write_file("$parent/review-runs/$run/marker",
+            marker_body('279', $o{phase} // 'implementation-exec', $run, $REV));
+    };
+    my $held_of = sub {
+        my ($parent, $run, $lens) = @_;
+        return "$parent/review-runs/$run/" . ($lens // 'security') . '-review-output-implementation-exec.out';
+    };
+    my $record_round = sub {
+        my ($root, $run) = @_;
+        my ($epoch) = $run =~ /\A(\d+)-/;
+        my $r = CWF::Common::round_file_path($task_dir_of->($root), family => 'changeset',
+                    phase => 'implementation-exec', key => substr($REV, 0, 12) . "-$epoch");
+        make_path(File::Basename::dirname($r));
+        CWFTest::Fixtures::write_file($r, "recorded\n");
+    };
+    require File::Basename;
+
+    # FR1: a ledgered reviewer three hours after its run opened is captured.
+    {
+        my $old = sprintf('%d-%d-abcdef01', time - 3 * 3600, $$);
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, marker_body => marker_body('279', 'implementation-exec', $old, $REV));
+        plant_ledger($parent, 'agent-1', $old);
+        run_hook(payload(message => $REPORT), $root);
+        is(read_file(target_of($leaf)), $REPORT, '318 FR1: a ledgered reviewer past the join limit is captured');
+    }
+
+    # FR2: a report whose ledger names an earlier, archived run is held there.
+    {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1);
+        my $earlier = sprintf('%d-%d-abcdef02', time - 600, $$);
+        $archive->($parent, $earlier);
+        plant_ledger($parent, 'agent-1', $earlier);
+        my ($out, $exit, $err) = run_hook(payload(message => $REPORT), $root);
+        is($exit, 0, '318 FR2: exit 0');
+        ok(!-e target_of($leaf), '318 FR2: the current round\'s slot is untouched');
+        is(read_file($held_of->($parent, $earlier)), $REPORT, '318 FR2: the report is held under its own run');
+        like(read_file("$parent/review-capture-record-changeset"), qr/\Arun=\Q$earlier\E phase=implementation-exec reviewer=security /,
+             '318 FR2: its record line names its own run');
+        like($err, qr/is held at/, '318 FR2: and the session is told');
+    }
+
+    # AC4 (NFR3): one membership answer. Capture decides; classify and the held
+    # list read its result, so with one marker, ledger and clock they agree.
+    {
+        require CWF::ReportPreserve;
+        my $classify = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-classify";
+        for my $case (['current', sprintf('%d-%d-abcdef01', time - 3 * 3600, $$)],
+                      ['late',    sprintf('%d-%d-abcdef02', time - 600, $$)]) {
+            my ($kind, $run) = @$case;
+            my ($root, $leaf, $parent) = $kind eq 'current'
+                ? scratch_tree(rev => $REV, task_dir => 1,
+                               marker_body => marker_body('279', 'implementation-exec', $run, $REV))
+                : scratch_tree(rev => $REV, task_dir => 1);
+            $archive->($parent, $run) if $kind eq 'late';
+            plant_ledger($parent, 'agent-1', $run);
+            run_hook(payload(message => $REPORT), $root);
+            my (undef, $out) = CWFTest::Fixtures::run_cmd({ chdir => $root }, $classify,
+                '--dir', $leaf, '--phase-stem', 'implementation-exec', '--expect', 'security');
+            require Cwd;
+            my $here = Cwd::getcwd();
+            chdir $root or die "chdir: $!";
+            my ($held) = CWF::ReportPreserve::held_reports($task_dir_of->($root), family => 'changeset',
+                             phase => 'implementation-exec', task_num => '279');
+            chdir $here or die "chdir back: $!";
+            my $n_held = scalar @{ $held // [] };
+            if ($kind eq 'current') {
+                like($out, qr/^security: \S/m, 'AC4 current: classify reads the report');
+                is($n_held, 0, 'AC4 current: and nothing is held');
+            } else {
+                like($out, qr/^missing: security$/m, 'AC4 late: classify does not read it as this round\'s');
+                is($n_held, 1, 'AC4 late: the held list names it');
+            }
+        }
+    }
+
+    # The current run's round file exists: held under the current run, ledgered or not.
+    for my $ledgered (1, 0) {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1);
+        $archive->($parent, $RUN_NOW);
+        plant_ledger($parent, 'agent-1') if $ledgered;
+        $record_round->($root, $RUN_NOW);
+        run_hook(payload(message => $REPORT), $root);
+        my $what = $ledgered ? 'ledgered' : 'unledgered';
+        ok(!-e target_of($leaf), "318: $what after the record — the slot is untouched");
+        is(read_file($held_of->($parent, $RUN_NOW)), $REPORT, "318: $what after the record — held against the current run");
+    }
+
+    # NFR4: unledgered past the join limit is refused; a future-dated ledger entry attributes nothing.
+    {
+        my $old = sprintf('%d-%d-abcdef01', time - CWF::Common::RUN_MARKER_TTL() - 60, $$);
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, marker_body => marker_body('279', 'implementation-exec', $old, $REV));
+        run_hook(payload(message => $REPORT), $root);
+        ok(!-e target_of($leaf), '318 NFR4: unledgered past the join limit is not captured');
+        ok((grep { /capture refused \(expired\)/ } log_lines($root)), '318 NFR4: refused as expired, logged');
+    }
+    {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV);
+        my $future = sprintf('%d-%d-abcdef03', time + 3600, $$);
+        $archive->($parent, $future);
+        plant_ledger($parent, 'agent-1', $future);
+        run_hook(payload(message => $REPORT), $root);
+        ok(!-e target_of($leaf) && !-e $held_of->($parent, $future), '318 NFR4: a future-dated entry attributes nothing');
+        ok((grep { /late-unplaceable/ } log_lines($root)), '318 NFR4: refused late-unplaceable');
+    }
+
+    # The monotonic rules hold on a held target.
+    {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1);
+        my $earlier = sprintf('%d-%d-abcdef02', time - 600, $$);
+        $archive->($parent, $earlier);
+        plant_ledger($parent, 'agent-1', $earlier);
+        my $held = $held_of->($parent, $earlier);
+        CWFTest::Fixtures::write_file($held, "planted\n");
+        run_hook(payload(message => block_text('no findings')), $root);
+        is(read_file($held), block_text('no findings'), '318: a planted held file is moved aside, the report written');
+        opendir(my $dh, File::Basename::dirname($held)) or die;
+        ok((grep { /\.untrusted-/ } readdir $dh), '318: the plant is kept under an untrusted name');
+        run_hook(payload(message => $REPORT), $root);
+        is(read_file($held), block_text('no findings'), '318: a verdict over a verdict is not an upgrade, held or not');
+    }
+
+    # A held capture lock: decided unlocked, a non-refusal is held; a refusal stays one.
+    {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1);
+        $archive->($parent, $RUN_NOW);
+        plant_ledger($parent, 'agent-1');
+        my $lock = "$parent/review-capture-changeset.lock";
+        my $pid = CWFTest::Fixtures::held_by_child(sub {
+            my ($held) = @_;
+            CWF::IO::with_flock($lock, 'sh', undef, sub { $held->(); sleep 10 });
+        });
+        my ($out, $exit) = run_hook(payload(message => $REPORT), $root);
+        ok(!-e target_of($leaf), '318: under a held lock the slot is not written');
+        is(read_file($held_of->($parent, $RUN_NOW)), $REPORT, '318: the report is held instead');
+        ok((grep { /capture lock busy/ } log_lines($root)), '318: logged');
+
+        my $old = sprintf('%d-%d-abcdef01', time - CWF::Common::RUN_MARKER_TTL() - 60, $$);
+        CWFTest::Fixtures::write_file("$parent/changeset-review-run", marker_body('279', 'implementation-exec', $old, $REV));
+        unlink "$parent/review-run-ledger";
+        run_hook(payload(message => $REPORT, agent_type => 'cwf-robustness-reviewer-changeset'), $root);
+        ok(!-e $held_of->($parent, $old, 'robustness') && !-e target_of($leaf, 'robustness'),
+           '318: an expired reviewer under a held lock is refused, not held');
+        kill 'TERM', $pid; waitpid $pid, 0;
+    }
+
+    # TC-5: the write-failure branch.
+    SKIP: {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV);
+        plant_ledger($parent, 'agent-1');
+        skip 'permission bits not enforced here', 4 unless permissions_enforced($leaf);
+        my $g = mode_guard($leaf);
+        chmod 0500, $leaf or die;
+        my ($out, $exit, $err) = run_hook(payload(message => $REPORT), $root);
+        undef $g;
+        is($exit, 0, '318 TC-5: exit 0');
+        is($out, '', '318 TC-5: empty stdout');
+        is(scalar(() = $err =~ /^\[CWF\] WARNING: .*capture failed: cannot write/mg), 1, '318 TC-5: one diagnostic line');
+        ok(!-e target_of($leaf), '318 TC-5: no report');
+    }
 }
 
 done_testing();

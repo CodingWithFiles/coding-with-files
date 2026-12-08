@@ -691,9 +691,11 @@ sub run_argv {
          { marker => "task=273\nphase=implementation-exec\n" }, 'implementation-exec'],
         ['TC-26c: a malformed marker', 'marker-malformed',
          { marker => "garbage\n" }, 'implementation-exec'],
-        ['TC-26d: an expired marker',  'marker-expired',
+        # Task 318: past the join limit is no longer expired here (the read is
+        # TTL-exempt); a future-dated marker still is.
+        ['TC-26d: a future-dated marker',  'marker-expired',
          { marker => sprintf("task=273\nphase=implementation-exec\nrun=%d-1-abcdef01\n",
-                             $NOW - CWF::Common::RUN_MARKER_TTL() - 60) },
+                             $NOW + 3600) },
          'implementation-exec'],
     );
     for my $c (@shortfalls) {
@@ -894,6 +896,26 @@ sub run_argv {
         ok(!-e "$repo/implementation-guide/273-bugfix-demo/changeset-reviews",
            'TC-21: security-review-classify creates nothing in the task tree');
     }
+}
+
+# Task 318 FR10: a verdict list that could not be written is never a short one.
+SKIP: {
+    skip 'no /dev/full here', 3 unless -c '/dev/full' && -w '/dev/full';
+    my $leaf = mk_leaf();
+    writef("$leaf/security-review-output-implementation-exec.out", block('no findings'));
+    my $pid = fork() // die "fork: $!";
+    if (!$pid) {
+        chdir $CWD_REPO or POSIX::_exit(99);
+        open STDOUT, '>', '/dev/full' or POSIX::_exit(98);
+        open STDERR, '>', "$leaf/err.txt" or POSIX::_exit(97);
+        exec { $HELPER } $HELPER, '--dir', $leaf, '--phase', 'implementation-exec', '--expect', 'security,robustness';
+        POSIX::_exit(96);
+    }
+    waitpid $pid, 0;
+    is($? >> 8, 3, '318 FR10: stdout on a full device exits 3');
+    my $err = do { local (@ARGV, $/) = ("$leaf/err.txt"); <> } // '';
+    like($err, qr/output-incomplete: the verdict lines for \Q$leaf\E were cut short/, 'one line, naming the directory');
+    is(() = $err =~ /output-incomplete/g, 1, 'and only one') or diag $err;
 }
 
 # The scratch mirrors sit outside the CLEANUP-managed tempdirs (each is derived

@@ -22,6 +22,8 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(write_file write_file_bytes read_file must_read_bytes run_cmd commit_all);
 use CWF::TaskState ();
 use CWF::TaskPath ();
+use CWF::IO ();
+use POSIX ();
 use CWF::Common ();
 
 CWFTest::Fixtures::tap_utf8();
@@ -269,7 +271,8 @@ subtest 'previous_round: the one selector' => sub {
 
     put_v22_round($dir, 'g', ('1' x 12) . '-1', 'f' x 40);
     $p = $prev->('changeset', 'testing-exec');
-    is_deeply($p, {kind => 'unusable', reason => 'tree-absent'}, 'an end git cannot find: unusable');
+    is_deeply($p, {kind => 'unusable', reason => 'tree-absent', key => ('1' x 12) . '-1'},
+              'an end git cannot find: unusable, naming its run');
 
     write_file("$dir/plan-reviews/requirements/" . ('1' x 12) . '-1/round', "junk\n");
     $p = $prev->('plan', 'requirements');
@@ -359,7 +362,9 @@ sub one_round {
         : (security => "# Report\n\nThe reviewer's prose.\n\n```cwf-review\nstate: $o{state}\n"
                      . "summary: round summary $o{state}\n```\n");
     my @lenses = sort keys %reports;
-    CWF::TaskState::reviewers_launched_set("$dir/$file", \@lenses);
+    # %o: expect => [lenses] launches more lenses than report (Task 318).
+    my @expect = $o{expect} ? @{ $o{expect} } : @lenses;
+    CWF::TaskState::reviewers_launched_set("$dir/$file", \@expect);
     my $marker = slurp("$parent/$CWF::Common::RUN_MARKER{$family}{basename}");
     my ($run)   = $marker =~ /^run=(\S+)$/m;
     my ($epoch) = $run =~ /\A(\d+)-/;
@@ -373,10 +378,12 @@ sub one_round {
         die "capture_record_line($lens): $why" unless defined $line;
         $record .= $line;
     }
-    write_file("$parent/$CWF::Common::RUN_MARKER{$family}{record}", $record);
+    # Appended, as the capture hook does: an earlier round's lines stay.
+    my $record_path = "$parent/$CWF::Common::RUN_MARKER{$family}{record}";
+    write_file($record_path, (-e $record_path ? slurp($record_path) : '') . $record);
     $o{before_preserve}->() if $o{before_preserve};
     my @r = in_repo($root, @{ $o{runner} // [] }, "$HELPERS/review-report-preserve",
-                    "--family=$family", '--task-num=1', '--expect=' . join(',', @lenses));
+                    "--family=$family", '--task-num=1', '--expect=' . join(',', @expect));
     return (@r, $pout);
 }
 
@@ -851,6 +858,225 @@ subtest 'every reviewed skill resolves findings and follows control' => sub {
              "the $lens exec reviewer takes {prior_round_lens_review} as untrusted data");
     }
     done_testing;
+};
+
+# ---- Task 318: the record step -------------------------------------------------
+
+my $report_of = sub { "# Report\n\n```cwf-review\nstate: $_[0]\nsummary: $_[1]\n```\n" };
+
+subtest '318 FR6: a capture-absent lens gets no summary, not a previous round\'s' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => $report_of->('findings', 'ROUND-ONE-TEXT') });
+    is($rc, 0, 'round 1 recorded') or diag "$out$err";
+    sleep 1;
+    my $left = must_read_bytes("$scratch/security-review-output-implementation-exec.out");
+    ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { robustness => $report_of->('no findings', 'r2') },
+        expect  => [qw(robustness security)],
+        before_preserve => sub {
+            # Round 1's security report is still in scratch, older than this run.
+            write_file_bytes("$scratch/security-review-output-implementation-exec.out", $left);
+            utime(time - 3600, time - 3600, "$scratch/security-review-output-implementation-exec.out");
+        });
+    is($rc, 0, 'round 2 recorded') or diag "$out$err";
+    my $text = slurp("$dir/f-implementation-exec.md");
+    like($text, qr/### Security Review\n\n\*\*State\*\*: capture-absent\n/, 'security is capture-absent');
+    unlike($text, qr/ROUND-ONE-TEXT/, 'and round 1\'s summary is nowhere in the block');
+};
+
+subtest '318 FR9 and the lock file: capture-busy, a replaced FIFO, an unusable directory' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my $lock = "$parent/review-capture-changeset.lock";
+    my $pid;
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F, state => 'findings',
+        before_preserve => sub {
+            $pid = CWFTest::Fixtures::held_by_child(sub {
+                my ($held) = @_;
+                CWF::IO::with_flock($lock, 'ex', undef, sub { $held->(); sleep 30 });
+            });
+        });
+    kill 'TERM', $pid; waitpid $pid, 0;
+    is($rc, 3, 'a capture holding the lock: exit 3');
+    like($out, qr/^round: refused \(capture-busy\)$/m, 'capture-busy, on the record');
+    like($err, qr/being captured for round \S+ — nothing was written; re-run/, 'naming the round and the next step');
+    unlike(slurp("$dir/f-implementation-exec.md"), qr/^## Review: /m, 'the lens never counts as reviewed');
+
+    unlink $lock;
+    POSIX::mkfifo($lock, 0600) or die;
+    ($rc, $out, $err) = in_repo($root, "$HELPERS/review-report-preserve", '--family=changeset',
+                                '--task-num=1', '--expect=security');
+    is($rc, 0, 'a FIFO at the lock path: replaced, and the round recorded') or diag "$out$err";
+    like($err, qr/lock file \Q$lock\E was unusable \(not-regular\) — replaced/, 'logged');
+    ok(-f $lock, 'now a regular file');
+
+    unlink $lock; mkdir $lock or die;
+    ($rc, $out, $err) = in_repo($root, "$HELPERS/review-report-preserve", '--family=changeset',
+                                '--task-num=1', '--expect=security');
+    is($rc, 3, 'a directory at the lock path: exit 3');
+    like($out, qr/^round: refused \(capture-lock-unusable\)$/m, 'capture-lock-unusable');
+    like($err, qr/the lock file \Q$lock\E cannot be used .* remove it by hand/, 'naming the path and the fix');
+};
+
+subtest '318 FR4: the held: notice, both classes' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => $report_of->('no findings', 's') }, expect => [qw(robustness security)]);
+    is($rc, 0, 'round 1 recorded, robustness capture-absent') or diag "$out$err";
+    my ($run1) = slurp("$parent/changeset-review-run") =~ /^run=(\S+)$/m;
+    my $held = "$parent/review-runs/$run1/robustness-review-output-implementation-exec.out";
+    my $late = $report_of->('findings', 'late');
+    write_file_bytes($held, $late);
+    my ($line) = CWF::Common::capture_record_line($run1, 'implementation-exec', 'robustness', $late);
+    my $rec = "$parent/review-capture-record-changeset";
+    write_file($rec, slurp($rec) . $line);
+    ($rc, $out) = in_repo($root, "$HELPERS/review-report-preserve", '--family=changeset',
+                          '--task-num=1', '--expect=robustness,security');
+    like($out, qr/^held: robustness \(round \S+\) — not recorded; take it in with review-report-preserve --refresh --family=changeset --task-num=1 --phase-stem=implementation-exec$/m,
+         'a takeable report names the refresh');
+    sleep 1;
+    ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F, state => 'no findings');
+    like($out, qr/^held: robustness \(round \S+\) — not recorded \(superseded: a later round was recorded\); it is at \Q$held\E; it is removed at retention$/m,
+         'after a later round it is superseded, with its path');
+};
+
+# ---- Task 318: --refresh -------------------------------------------------------
+
+# Round 1 with robustness capture-absent, then a late robustness report held under
+# round 1's run with its capture-record line. Returns the fixture and run id.
+my $late_round = sub {
+    my (%o) = @_;
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => $report_of->('no findings', 's') }, expect => [qw(robustness security)]);
+    die "round 1: $out$err" if $rc;
+    my ($run) = slurp("$parent/changeset-review-run") =~ /^run=(\S+)$/m;
+    my $late = $report_of->($o{state} // 'findings', 'LATE-SUMMARY');
+    write_file_bytes("$parent/review-runs/$run/robustness-review-output-implementation-exec.out", $late);
+    unless ($o{unrecorded}) {
+        my ($line) = CWF::Common::capture_record_line($run, 'implementation-exec', 'robustness', $late);
+        my $rec = "$parent/review-capture-record-changeset";
+        write_file($rec, slurp($rec) . $line);
+    }
+    return ($root, $dir, $scratch, $parent, $run);
+};
+my $refresh = sub { in_repo($_[0], "$HELPERS/review-report-preserve", '--refresh', '--family=changeset',
+                            '--task-num=1', '--phase-stem=implementation-exec') };
+
+subtest '318 FR3: a refresh takes a late report into its round' => sub {
+    my ($root, $dir, $scratch, $parent, $run) = $late_round->();
+    my ($rc, $out, $err) = $refresh->($root);
+    is($rc, 0, 'exit 0') or diag "$out$err";
+    like($out, qr/^round: refreshed \S+\/round$/m, 'the round record is refreshed');
+    like($out, qr/^robustness: taken in \(round \S+\)$/m, 'the lens is taken in');
+    my ($rec, $why) = CWF::TaskState::round_record_of_wf("$dir/f-implementation-exec.md");
+    ok($rec, 'the refreshed record verifies') or diag $why;
+    is($rec->{lenses}{robustness}, 'findings', 'robustness now has its verdict');
+    is_deeply($rec->{refreshed}, ['robustness'], 'and refreshed: names it');
+    is($rec->{lenses}{security}, 'no findings', 'every other lens is unchanged');
+    my $text = slurp("$dir/f-implementation-exec.md");
+    like($text, qr/### Robustness Review\n\n\*\*State\*\*: findings\n\nSummary: LATE-SUMMARY\n\nReport: `/, 'the block is updated');
+    ok(!-e "$parent/review-runs/$run/robustness-review-output-implementation-exec.out", 'the held file is removed');
+    ($rc, $out) = $refresh->($root);
+    is($rc, 0, 'a second refresh: nothing to do');
+    like($out, qr/^nothing held$/m, 'nothing held');
+};
+
+subtest '318 FR6: a no-findings lens taken in gets its summary from the held report' => sub {
+    my ($root, $dir) = $late_round->(state => 'no findings');
+    my ($rc, $out) = $refresh->($root);
+    is($rc, 0, 'exit 0') or diag $out;
+    like(slurp("$dir/f-implementation-exec.md"),
+         qr/### Robustness Review\n\n\*\*State\*\*: no findings\n\nSummary: LATE-SUMMARY\n/,
+         'the summary, and no pointer (nothing was preserved)');
+};
+
+subtest '318 FR3: refusals leave the report held, named' => sub {
+    my ($root, $dir, $scratch, $parent, $run) = $late_round->(unrecorded => 1);
+    my $held = "$parent/review-runs/$run/robustness-review-output-implementation-exec.out";
+    my ($rc, $out, $err) = $refresh->($root);
+    is($rc, 3, 'an unrecorded (planted) held report: exit 3');
+    like($out, qr/^robustness: refused \(source-untrusted\)$/m, 'source-untrusted');
+    ok(-e $held, 'it stays held');
+
+    ($root, $dir, $scratch, $parent, $run) = $late_round->();
+    write_file_bytes("$parent/review-runs/$run/security-review-output-implementation-exec.out", "x\n");
+    ($rc, $out) = $refresh->($root);
+    like($out, qr/^security: refused \(refresh-has-verdict\)$/m, 'a lens with a verdict: refresh-has-verdict');
+    like($out, qr/^robustness: taken in/m, 'beside a takeable one, which is taken in');
+
+    ($root, $dir, $scratch, $parent, $run) = $late_round->();
+    sleep 1;
+    one_round($root, $dir, $scratch, $parent, %F, state => 'no findings');
+    ($rc, $out) = $refresh->($root);
+    like($out, qr/^robustness: refused \(refresh-superseded\)$/m, 'a superseded round: refresh-superseded');
+
+    ($root, $dir, $scratch, $parent, $run) = $late_round->();
+    my $newer = sprintf('%d-%d-abcdef77', time + 2, $$);
+    # Written to the fixture's scratch parent by path: this process's own
+    # scratch parent is the real repository's.
+    write_file("$parent/review-runs/$newer/marker", scalar CWF::Common::run_marker_text(
+        task => '1', phase => 'implementation-exec', run => $newer, rev => 'a' x 40));
+    write_file_bytes("$parent/review-runs/$newer/privacy-review-output-implementation-exec.out", "p\n");
+    sleep 3;
+    ($rc, $out) = $refresh->($root);
+    like($out, qr/^privacy: refused \(refresh-not-recorded\)$/m, 'a run not yet recorded: refresh-not-recorded');
+
+    ($root, $dir, $scratch, $parent, $run) = $late_round->();
+    my $f = slurp("$dir/f-implementation-exec.md");
+    write_file("$dir/f-implementation-exec.md", $f =~ s/\*\*Status\*\*: In Progress/**Status**: Finished/r);
+    ($rc, $out) = $refresh->($root);
+    like($out, qr/^robustness: refused \(refresh-finished\)$/m, 'a Finished phase: refresh-finished');
+};
+
+subtest '318 FR3: one outcome under contention; an interrupted refresh completes' => sub {
+    my ($root, $dir, $scratch, $parent, $run) = $late_round->();
+    my $lock = "$parent/review-capture-changeset.lock";
+    my $pid = CWFTest::Fixtures::held_by_child(sub {
+        my ($held) = @_;
+        CWF::IO::with_flock($lock, 'ex', undef, sub { $held->(); sleep 30 });
+    });
+    my ($rc, $out) = $refresh->($root);
+    kill 'TERM', $pid; waitpid $pid, 0;
+    is($rc, 3, 'a held lock: exit 3');
+    like($out, qr/^refresh: refused \(capture-busy\)$/m, 'capture-busy');
+
+    # Interrupted after the round-file rewrite: the round says refreshed, the
+    # held file is still there and the block is the old one.
+    my $held = "$parent/review-runs/$run/robustness-review-output-implementation-exec.out";
+    my $keep = must_read_bytes($held);
+    my $wf = slurp("$dir/f-implementation-exec.md");
+    ($rc, $out) = $refresh->($root);
+    is($rc, 0, 'the refresh runs') or diag $out;
+    write_file_bytes($held, $keep);
+    write_file("$dir/f-implementation-exec.md", $wf);
+    ($rc, $out) = in_repo($root, "$HELPERS/review-report-preserve", '--family=changeset',
+                          '--task-num=1', '--expect=robustness,security');
+    like($out, qr/^held: robustness \(round \S+\) — not recorded; take it in with/m,
+         'between the runs the notice offers the refresh (refresh-incomplete)');
+    ($rc, $out) = $refresh->($root);
+    is($rc, 0, 'a second refresh completes') or diag $out;
+    unlike($out, qr/^round: refreshed/m, 'without writing the round file again');
+    like(slurp("$dir/f-implementation-exec.md"),
+         qr/### Robustness Review\n\n\*\*State\*\*: findings\n\nSummary: LATE-SUMMARY\n\nReport: `[^`]+\/robustness\.md`/,
+         'the block is updated, with the summary and the pointer the first run preserved');
+    ok(!-e $held, 'and the held file removed');
+};
+
+subtest '318: round_refresh_ok permits only capture-absent to a verdict' => sub {
+    my $base = { family => 'changeset', task => 1, phase => 'f', start => 'a', end => 'b',
+                 lens_order => [qw(robustness security)], skipped => {},
+                 lenses => { robustness => 'capture-absent', security => 'no findings' } };
+    my $new = { %$base, lenses => { robustness => 'findings', security => 'no findings' },
+                refreshed => ['robustness'] };
+    is_deeply([ CWF::TaskState::round_refresh_ok($base, $new) ], [1], 'capture-absent to findings, named');
+    my ($ok, $why) = CWF::TaskState::round_refresh_ok($base,
+        { %$new, lenses => { robustness => 'findings', security => 'findings' } });
+    ok(!$ok, 'a verdict changed is refused') and like($why, qr/security changed/, 'named');
+    ($ok) = CWF::TaskState::round_refresh_ok($base, { %$new, end => 'c' });
+    ok(!$ok, 'any other field changed is refused');
+    ($ok) = CWF::TaskState::round_refresh_ok($base, { %$new, refreshed => [] });
+    ok(!$ok, 'a refresh that does not name its lens is refused');
 };
 
 done_testing;

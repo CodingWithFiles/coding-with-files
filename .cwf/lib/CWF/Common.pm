@@ -14,14 +14,14 @@ use Carp ();
 use File::Basename ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
-our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
+our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL REVIEW_RETENTION run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path run_ledger_lock_path capture_lock_path review_state_parent is_run_id review_lock ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
                     @REVIEW_FAMILIES @GIT_LOCATION_VARS read_free_text_file free_text_refusal_is_content $LINE_BREAKING
                     $INVISIBLE_OR_UNASSIGNED);
 
 # A value that reaches an output line or a wf file must not carry a line break:
 # it could forge a line, or a field. \p{Cc} covers C1 as well as C0, since ARGV
 # is decoded under -CA; Zl/Zp (U+2028/9) are line breaks to a Unicode reader.
-our $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
+our $LINE_BREAKING = $CWF::IO::LINE_BREAKING;
 
 # A character a reader cannot see, that reorders the text around it, or that has
 # no meaning yet. For DECODED characters only: on raw UTF-8 bytes it misses every
@@ -681,15 +681,20 @@ sub append_record {
 # t/run-marker-contract.t rather than left as a comment.
 #
 # `record` is the family's capture record (Task 281): see capture_record_line.
+# `lock` is the family's capture lock (Task 318): a capture holds it exclusive
+# for its membership decision and write, the record step shared from classify to
+# the round file, and capture-record compaction exclusive.
 our %RUN_MARKER = (
     changeset => {
         basename => 'changeset-review-run',
         record   => 'review-capture-record-changeset',
+        lock     => 'review-capture-changeset.lock',
         phases   => { map { $_ => 1 } qw(implementation-exec testing-exec) },
     },
     plan => {
         basename => 'plan-review-run',
         record   => 'review-capture-record-plan',
+        lock     => 'review-capture-plan.lock',
         phases   => { map { $_ => 1 } qw(requirements design implementation) },
     },
 );
@@ -699,27 +704,35 @@ our %RUN_MARKER = (
 # by each entry's own run epoch, which is family-agnostic. Two files would need
 # two sweeps and could disagree about which one holds a given id.
 my $RUN_LEDGER_BASENAME = 'review-run-ledger';
+# The ledger's lock (Task 318): the launch hook appends under it shared,
+# compaction rewrites under it exclusive.
+my $RUN_LEDGER_LOCK_BASENAME = 'review-ledger.lock';
 
-# How long a marker (and a ledger entry) stays usable, in seconds.
+# The JOIN LIMIT, in seconds (Task 318): how old a marker may be for a reviewer
+# with no ledger entry to join its run. It is not a capture lifetime: a ledgered
+# reviewer belongs to the run its entry names however long it runs, and every
+# reader past the launch reads the marker with `ttl => 'exempt'`.
 #
-# DERIVATION, so a future adjustment is a decision and not a guess: this must
-# exceed the wall time from a run boundary to the LAST capture of that run —
-# not the MAP's own duration. A reviewer that runs long, or a parent that pauses
-# between launching the MAP and its reviewers finishing, both extend that
-# window. Two hours is comfortably beyond any observed CWF review round while
-# still being far short of "a marker from yesterday's session is fine".
-#
-# INVARIANT: too SHORT silently disables capture for a slow round (the marker
-# expires mid-run and every later stop reads `expired`); too LONG merely
-# restores the old unbounded behaviour. The failure modes are asymmetric, so
-# when in doubt this value goes up, never down.
+# What it still bounds is the unledgered case (Task 273): a stale marker left by
+# an earlier session must not adopt a report nobody launched into it. Two hours
+# is beyond any observed launch-to-hand-back gap for a reviewer whose launch the
+# ledger missed, and far short of "yesterday's marker is fine".
 use constant RUN_MARKER_TTL => 7200;
 
+# How long run state is kept, in seconds (Task 318): ledger lines, capture-record
+# lines and run directories (archived markers and held reports) are dropped by
+# the run boundary once their run id's epoch is older than this, never sooner.
+# Assumption: the longest realistic gap between a round and its refresh is a
+# weekend away from a session; past that, a new round is the cheaper recovery.
+use constant REVIEW_RETENTION => 72 * 60 * 60;
+
 # Largest scratch-parent record (the ledger, a capture record) this will read.
-# Both hold one short line per launch or capture and a round has at most ten of
-# each, so anything approaching this is either a compaction that never ran or a
-# file that is not ours. Refusing is cheaper than discovering the difference.
-my $RECORD_MAX_BYTES = 65536;
+# Compaction is by retention, not by run, so the bound must hold three days of
+# lines: about 15 rounds a day x 6 lenses x 2 capture lines x 3 days is ~540
+# lines of at most ~140 bytes, ~76 KiB. 256 KiB is over 3x that. Past it the
+# reader refuses `oversize`: the ledger fails open, the record reads as
+# provenance unknown, and compaction logs the size rather than drop a young line.
+our $RECORD_MAX_BYTES = 256 * 1024;
 
 # A run id: `<epoch>-<pid>-<8 hex>`. Anchored \A…\z (not ^…$, which would admit
 # a trailing newline) under /aa (so a non-ASCII digit cannot pass for a digit).
@@ -1046,6 +1059,69 @@ sub run_ledger_path {
     return wantarray ? ($path, undef) : $path;
 }
 
+# The ledger's lock path, beside the ledger. Same shape as run_ledger_path.
+sub run_ledger_lock_path {
+    my ($parent, $err) = _scratch_levels(create => 0);
+    return wantarray ? (undef, $err) : undef unless defined $parent;
+    my $path = "$parent/$RUN_LEDGER_LOCK_BASENAME";
+    return wantarray ? ($path, undef) : $path;
+}
+
+# The checked scratch parent that holds run state (Task 318: the per-run
+# directories hang below it). Same shape as run_ledger_path.
+sub review_state_parent {
+    my @r = _scratch_levels(create => $_[0] ? 1 : 0);
+    return wantarray ? @r : $r[0];
+}
+
+# True when $s is a run id: the grammar every path component built from one
+# must pass first.
+sub is_run_id {
+    my ($s) = @_;
+    return defined $s && !ref $s && $s =~ $RUN_ID_RE ? 1 : 0;
+}
+
+# review_lock($path, $mode, $bound, \&code, \&log)
+#   -> ('locked') | ('timeout') | ('unusable', $why)
+#
+# CWF::IO::with_flock with the one recovery the run boundary, the record step
+# and the refresh share (Task 318, D5): a planted entry at the lock path (the
+# causes `symlink` and `not-regular` only) is replaced with an empty regular file —
+# write_bytes' temp-and-rename replaces any non-directory atomically and never
+# writes through it — logged, and the lock retried ONCE. A directory there, or
+# a failed replacement, is `unusable`: $why names the path and its manual
+# removal, and is logged as `capture-lock-unusable`.
+sub review_lock {
+    my ($path, $mode, $bound, $code, $log) = @_;
+    my ($got, $why) = CWF::IO::with_flock($path, $mode, $bound, $code);
+    return ($got) unless $got eq 'unlockable';
+    # Any other cause (a failed open or lock call: EMFILE, ENOLCK, …) says
+    # nothing about the file, and replacing it would give a new inode beside a
+    # holder of the old one: no exclusion.
+    unless ($why eq 'symlink' || $why eq 'not-regular') {
+        my $msg = "capture-lock-unusable: the lock on $path failed ($why); re-run";
+        $log->($msg);
+        return ('unusable', $msg);
+    }
+    my $replaced = eval { CWF::IO::write_bytes($path, '', mode => 0600); 1 };
+    if ($replaced) {
+        $log->("lock file $path was unusable ($why) — replaced");
+        ($got, my $again) = CWF::IO::with_flock($path, $mode, $bound, $code);
+        return ($got) unless $got eq 'unlockable';
+        $why = $again;
+    }
+    my $msg = "capture-lock-unusable: the lock file $path cannot be used ($why); "
+            . 'remove it by hand, then re-run';
+    $log->($msg);
+    return ('unusable', $msg);
+}
+
+# A family's capture lock path. Same shape as run_marker_path.
+sub capture_lock_path {
+    my @r = _family_file($_[0], 'lock');
+    return wantarray ? @r : $r[0];
+}
+
 # Which family admits $phase, or undef. Relies on the disjointness invariant
 # recorded at %RUN_MARKER.
 sub run_marker_family_for_phase {
@@ -1183,7 +1259,9 @@ sub read_run_marker {
     my ($family, %opt) = @_;
     my $spec = (defined $family && !ref $family) ? $RUN_MARKER{$family} : undef;
     return wantarray ? (undef, 'unknown_family') : undef unless $spec;
-    my ($path, $perr) = run_marker_path($family);
+    # `path =>` reads an archived marker (Task 318) with every check below; the
+    # caller has walked to it and owns any check on the name.
+    my ($path, $perr) = defined $opt{path} ? ($opt{path}) : run_marker_path($family);
     return wantarray ? (undef, $perr) : undef unless defined $path;
     # The shared bounded reader (Task 281): O_NONBLOCK and the regular-file test,
     # so a FIFO planted at the marker path cannot stall the fail-open hook that

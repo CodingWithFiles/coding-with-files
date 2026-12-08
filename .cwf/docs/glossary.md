@@ -50,6 +50,10 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [launch ledger](#launch-ledger)
 - [run key](#run-key)
 - [run marker](#run-marker)
+- [join limit](#join-limit)
+- [late report](#late-report)
+- [held report](#held-report)
+- [refresh](#refresh)
 - [section citation](#section-citation)
 - [skill](#skill)
 - [slug](#slug)
@@ -710,11 +714,49 @@ the two — since Task 277 the boundary deletes nothing, so the dating carries i
 lifetime derives from the epoch inside the identifier rather than from the file's mtime,
 which a copy or a `touch` resets.
 
-A marker outside `CWF::Common::RUN_MARKER_TTL` is `expired` and refuses. So is a
-future-dated one: a well-formed far-future epoch would otherwise switch the bound off
-entirely.
+A marker's lifetime, `CWF::Common::RUN_MARKER_TTL`, is the [join limit](#join-limit):
+since Task 318 it bounds only a reviewer with no launch record. A reviewer the ledger
+places in the run is captured however long it runs. A future-dated marker still refuses:
+a well-formed far-future epoch would otherwise switch the bound off entirely. At each
+boundary the outgoing marker is archived in `review-runs/<run-id>/`, so a
+[late report](#late-report) can still be placed in its run.
 
 **See**: [hook](#hook), [writer marker](#writer-marker), [launch ledger](#launch-ledger)
+
+---
+
+## join limit
+
+The age of the [run marker](#run-marker) past which a reviewer with **no** launch record
+is refused (`expired`): `CWF::Common::RUN_MARKER_TTL`. A reviewer the
+[launch ledger](#launch-ledger) places in the run is not limited by it. (Task 318.)
+
+---
+
+## late report
+
+A reviewer's report that arrives for a run that is no longer current, or after its own
+round was recorded. It is never written into the current round's slot. It becomes a
+[held report](#held-report), or is refused `late-unplaceable` when its run has no usable
+archived marker. (Task 318.)
+
+---
+
+## held report
+
+A [late report](#late-report) kept in `<scratch-parent>/review-runs/<run-id>/` beside that
+run's archived marker. The record step and `cwf-checkpoint-commit` name each one in a
+`held:` line. It is taken into its round only by a [refresh](#refresh), and is removed
+with its run folder at retention (`REVIEW_RETENTION`, 72 hours). (Task 318.)
+
+---
+
+## refresh
+
+`review-report-preserve --refresh`: takes each [held report](#held-report) whose round is
+the phase's latest and recorded that lens `capture-absent` into the round. It preserves
+the report, rewrites the round record (adding `refreshed:`) and the `## Review:` block,
+and removes the held file. It refuses anything else by name and leaves it held. (Task 318.)
 
 ---
 
@@ -728,8 +770,10 @@ agent_id=<id> run=<epoch>-<pid>-<8 hex>
 ```
 
 Written by `subagentstart-changeset-review-ledger` (SubagentStart), read by
-`CWF::ReviewCapture`, which looks up the capturing agent's own `agent_id` and refuses the
-capture if the ledger names a different run than the marker does. Both capture hooks —
+`CWF::ReviewCapture`, which looks up the capturing agent's own `agent_id`. If the ledger
+names a different run from the marker's, the report is a [late report](#late-report) and
+is held, not refused (Task 318). Lines are kept by retention, not by run, so a long
+reviewer's launch record survives later boundaries. Both capture hooks —
 `pretooluse-changeset-review-capture` at hand-back and
 `subagentstop-changeset-review-capture` at stop — go through it.
 
@@ -912,7 +956,8 @@ the run the marker names — which no field of the marker alone can answer.
 
 A provenance record, in the sense [writer marker](#writer-marker) contrasts with: it says
 what *produced* a report file. One file per review family in the scratch
-parent, `review-capture-record-<family>`, reset to empty at that family's run boundary; the
+parent, `review-capture-record-<family>`, compacted by retention under its lock at that
+family's run boundary, never reset (Task 318: a held report's line must outlive its run). The
 capture path appends `run=<run-id> phase=<phase> reviewer=<lens> sha256=<hex>` **before**
 it writes each report. If it cannot, the report is still written, with a warning: it then
 reads as provenance unknown (record absent) or untrusted (record readable), which is loud,

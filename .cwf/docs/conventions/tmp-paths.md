@@ -84,6 +84,20 @@ captured subagent output, diff captures, etc. Examples:
 - Subagent prompt / output captures (per [[feedback_no_tee_permissions]]):
   `/tmp/claude-{uid}/cwf-home-<user>-repo-<project>/task-145/f-changeset.diff`
 
+### Files at the parent, not in a leaf
+
+Review-round state sits in the parent itself, because it is shared across tasks or
+must outlive any one leaf. Code writes all of it, 0600 files in 0700 directories;
+never write or remove it by hand.
+
+| Path (under the parent) | Why it is not in a leaf |
+|---|---|
+| `changeset-review-run`, `plan-review-run` | The run marker. A reviewer's capture hook names no task, so it must find the round from a fixed path. |
+| `review-run-ledger` | The launch ledger. It records launches for both families and every task, kept by retention across rounds. |
+| `review-capture-record-changeset`, `review-capture-record-plan` | The capture record. It vouches for reports across rounds, so it must outlive the round that wrote a line. |
+| `review-ledger.lock`, `review-capture-changeset.lock`, `review-capture-plan.lock` | Locks for the ledger and the capture records. A lock must be one path for every process that touches the file. |
+| `review-runs/<run-id>/` | Each run's archived marker and any held reports. A late report belongs to its own run, not to a task leaf, and is removed at retention. |
+
 ## Sandbox alignment
 
 The base is `/tmp/claude-<euid>`, derived purely from the effective UID and

@@ -203,13 +203,9 @@ our %GIT_Z_CALL_EXEMPT = (
 
 # I/O boundary: the raw calls that stay, each for a reason CWF::IO cannot serve.
 our %IO_BYTES_EXEMPT = (
-    # The lock files: sysopen with O_NOFOLLOW and O_NONBLOCK, held for flock.
-    # CWF::IO opens to read or write content, not to hold a lock.
-    '.cwf/lib/CWF/TaskStack.pm' => [
-        { sub => 'with_lock',
-          call => qr/\Asysopen\(\$fh, \$lock, O_RDWR \| O_CREAT \| O_NOFOLLOW \| O_NONBLOCK, 0600\)\z/ },
-    ],
     '.cwf/scripts/cwf-manage' => [
+        # The update lock is returned as a handle held for the rest of
+        # cmd_update, which CWF::IO::with_flock's scoped callback cannot express.
         { sub => 'acquire_update_lock',
           call => qr/\Asysopen\(\$fh, \$path, O_RDWR \| O_CREAT \| O_NOFOLLOW, 0600\)\z/ },
         # A digest of what a link points at: the recorded hash is of the

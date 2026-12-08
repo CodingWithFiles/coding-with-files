@@ -396,4 +396,30 @@ EOS
     like($out, qr/NAME/, 'rendered in-process');
 };
 
+subtest '318 FR14 item 5: append_text writes one line, CR and LF escaped' => sub {
+    my $d = tempdir(CLEANUP => 1);
+    my ($ok) = CWF::IO::append_text("$d/log", "a\nforged=1\rb\x{2028}c\x{1b}[2Jd\x{85}e\n", create => 1);
+    ok($ok, 'written');
+    is(read_file("$d/log"), "a\\nforged=1\\rb\\u2028c\\u001B[2Jd\\u0085e\n",
+       'one line: CR, LF, separators and other controls escaped');
+    # A JSON line whose string holds a raw U+2028 (JSON::PP passes it) still parses.
+    require JSON::PP;
+    my $json = JSON::PP->new->canonical->encode({ cmd => "x\x{2028}y\x{7f}" });
+    CWF::IO::append_text("$d/j", $json, create => 1);
+    my $back = JSON::PP->new->decode(CWF::IO::decode_text(read_file("$d/j"), 'j'));
+    is($back->{cmd}, "x\x{2028}y\x{7f}", 'a JSON line stays valid JSON, its value intact');
+};
+
+subtest '318 FR14 item 6: write_bytes creates missing levels 0700, whatever the umask' => sub {
+    my $d = tempdir(CLEANUP => 1);
+    my $old = umask 0;
+    CWF::IO::write_bytes("$d/a/b/f", "x", mode => 0600);
+    umask $old;
+    is(sprintf('%04o', (stat "$d/a")[2] & 07777), '0700', 'the upper level');
+    is(sprintf('%04o', (stat "$d/a/b")[2] & 07777), '0700', 'and the lower');
+    write_file("$d/file", '');
+    ok(!eval { CWF::IO::write_bytes("$d/file/x/f", "x", mode => 0600); 1 }, 'a level that cannot be made dies');
+    like($@, qr/cannot mkdir/, 'naming the directory');
+};
+
 done_testing();

@@ -589,6 +589,55 @@ subtest 'TC9d: the cutover is overridable per project' => sub {
 };
 
 # ---------------------------------------------------------------------------
+# Task 318 FR7 — a pointer is bound to the record's own round, post-cutover
+# ---------------------------------------------------------------------------
+subtest '318 FR7: a pointer to another round\'s report does not corroborate' => sub {
+    my $d = tempdir(CLEANUP => 1);
+    my $git = sub { system('git', '-C', $d, @_) == 0 or die "git @_ failed\n" };
+    $git->('init', '-q');
+    $git->('config', 'user.email', 't@example.invalid');
+    $git->('config', 'user.name', 'T');
+    my %found = (%ALL_CLEAN, Privacy => 'no findings', Security => 'findings');
+    my %rel;
+    for my $num (318, 300) {
+        my $task = "$d/implementation-guide/$num-feature-bind";
+        for my $key (qw(aaaaaaaaaaaa-1000 bbbbbbbbbbbb-2000)) {
+            make_path("$task/changeset-reviews/implementation-exec/$key");
+            $rel{$num}{$key} = "implementation-guide/$num-feature-bind/changeset-reviews/"
+                             . "implementation-exec/$key/security.md";
+            write_file("$d/$rel{$num}{$key}", "report $key\n");
+        }
+    }
+    $git->('add', '-A');
+    $git->('commit', '-q', '-m', 'fixture');
+    for my $num (318, 300) {
+        my $task = "$d/implementation-guide/$num-feature-bind";
+        my $round2 = "Run key: `bbbbbbbbbbbb-2000`\n\n";
+        my $other = wf_file($task, "f-$num-a.md", body => $round2 . exec_block(state => \%found,
+                            report => { Security => $rel{$num}{'aaaaaaaaaaaa-1000'} }));
+        my $own   = wf_file($task, "f-$num-b.md", body => $round2 . exec_block(state => \%found,
+                            report => { Security => $rel{$num}{'bbbbbbbbbbbb-2000'} }));
+        if ($num == 318) {
+            ok(!review_complete($other, $d, 'f'), "task $num: round 1's report does not corroborate round 2");
+            ok(review_complete($own, $d, 'f'), "task $num: round 2's own report does");
+        } else {
+            ok(review_complete($other, $d, 'f'), "task $num (pre-cutover): unchanged, round 1's report still corroborates");
+        }
+    }
+};
+
+subtest '318 FR11: an unread State line is returned with its line and class' => sub {
+    my @lines = map { "$_\n" } ('# f', '', 'Run key: `bbbbbbbbbbbb-2000`', '',
+        '## Security Review', '', '**State**: findings — `x`', '',
+        '## Robustness Review', '', '**state** no findings', '',
+        '## Privacy Review', '', '**State**: no findings');
+    my (undef, $states, undef, $about) = CWF::TaskState::review_states_of_lines(\@lines, '2.1');
+    is_deeply($about->{rejected}, [[7, 'unknown-token'], [11, 'malformed']], 'both returned, by line and class');
+    is($about->{run_key}, 'bbbbbbbbbbbb-2000', 'and the record\'s run key');
+    is($states->{Privacy}{state}, 'no findings', 'a good line is read as before');
+};
+
+# ---------------------------------------------------------------------------
 # TC-2.1..2.4 (Task 293) — preserve_cutover_unconfigured: the shipped default
 # when no valid value is configured, so validate can say the gate is off; and a
 # config of the wrong SHAPE reads as unset rather than dying.
@@ -619,6 +668,26 @@ subtest 'TC-2.1..2.4: preserve_cutover_unconfigured and config shape' => sub {
            "$name: the gate's cutover is " . ($want // 30));
         CWF::TaskState::_reset_cutover_cache();
     }
+};
+
+subtest '318: the round-binding cutover shares the mechanism, under its own key' => sub {
+    no warnings 'redefine';
+    {
+        local *CWF::TaskState::load_config = sub { {} };
+        CWF::TaskState::_reset_cutover_cache();
+        is(CWF::TaskState::cutover_unconfigured('round-binding-cutover-task'), 318, 'default 318, unconfigured');
+        is(CWF::TaskState::_cutover('round-binding-cutover-task'), 318, 'the gate reads 318');
+    }
+    {
+        local *CWF::TaskState::load_config = sub {
+            { workflow => { closure => { 'round-binding-cutover-task' => 12, 'preserve-cutover-task' => 'x' } } } };
+        CWF::TaskState::_reset_cutover_cache();
+        is(CWF::TaskState::cutover_unconfigured('round-binding-cutover-task'), undef, 'configured');
+        is(CWF::TaskState::_cutover('round-binding-cutover-task'), 12, 'the gate reads it');
+        is(CWF::TaskState::_preserve_cutover(), CWF::TaskState::REVIEW_PRESERVE_CUTOVER(),
+           'and the other key is independent');
+    }
+    CWF::TaskState::_reset_cutover_cache();
 };
 
 # ---------------------------------------------------------------------------

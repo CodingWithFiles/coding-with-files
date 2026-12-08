@@ -89,7 +89,8 @@ subtest 'the live tree: t/ passes the scanner and the file checks' => sub {
     my @off = grep { !m{\At/} } sort keys %CWFTest::IOExempt::EXEMPT;
     is_deeply(\@off, [], "every $IOEXEMPT key is under t/");
     my @bad = failing(@$v);
-    is_deeply([map { "$_->{file}: $_->{field}: $_->{actual}" } @bad], [], 'no violation');
+    is_deeply([map { "$_->{file}: $_->{field}: $_->{actual}" } @bad], [], 'no violation')
+        or diag join "\n", map { "$_->{file}: $_->{field}: $_->{actual}" } @bad;
     diag "a t/ violation is fixed in the test, or exempted with its reason in $IOEXEMPT"
         if grep { $_->{file} =~ m{\At/} } @bad;
 

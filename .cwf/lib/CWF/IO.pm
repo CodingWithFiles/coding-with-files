@@ -24,10 +24,14 @@ our @EXPORT_OK = qw(
     is_content_fault is_not_object is_json_bool read_stdin_bytes read_stdin_line read_tty_line
     confirm_typed
     write_bytes write_text write_json append_text
+    with_flock
     capture_cmd run_quiet print_bytes
     decode_text encode_text display
     pod_usage
 );
+
+# A character that can break a line for some reader. CWF::Common re-exports it.
+our $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
 
 # --- Channels ---------------------------------------------------------------
 
@@ -468,8 +472,12 @@ sub write_bytes {
     my $dir = File::Basename::dirname($path);
     unless (-d $dir) {
         require File::Path;
-        File::Path::make_path($dir)
-            or die "[CWF] ERROR: cannot mkdir " . display($dir) . ": $!\n";
+        # 0700 (Task 318, FR14 item 6): a level created here is private whatever
+        # the umask. make_path's error option, so a failure names its own errno.
+        File::Path::make_path($dir, { mode => 0700, error => \my $mkerr });
+        die "[CWF] ERROR: cannot mkdir " . display($dir) . ": "
+          . join('; ', map { values %$_ } @$mkerr) . "\n"
+            if @$mkerr || !-d $dir;
     }
 
     my $base = File::Basename::basename($path);
@@ -519,6 +527,12 @@ sub append_text {
     return (0, 'unwritable (no line)') unless defined $line && !ref $line;
     require Fcntl;
     chomp(my $text = $line);
+    # One call, one line (Task 318, FR14 item 5): a control or line-separator
+    # character would let a value forge a second line to a reader (an agent, a
+    # terminal), so each is written as its escape. The escapes are JSON's, so a
+    # JSON line stays parseable.
+    my %named = ("\r" => '\r', "\n" => '\n', "\t" => '\t');
+    $text =~ s{($LINE_BREAKING)}{$named{$1} // sprintf('\u%04X', ord $1)}ge;
     my $octets = eval { encode_text("$text\n", $file) };
     return (0, 'unwritable (not encodable)') unless defined $octets;
     my $flags = Fcntl::O_WRONLY() | Fcntl::O_APPEND() | Fcntl::O_NOFOLLOW()
@@ -535,6 +549,66 @@ sub append_text {
     # close is part of the write: a flush failure surfaces here and nowhere else.
     unless (close $fh) { $ok = 0; $err //= "$!" }
     return $ok ? (1) : (0, "unwritable ($err)");
+}
+
+# --- Locks ------------------------------------------------------------------
+
+# Seconds between non-blocking lock attempts; a test sets it sub-second.
+our $FLOCK_POLL = 0.05;
+my %FLOCK_HELD;
+
+# with_flock($path, 'sh'|'ex', $bound|undef, \&code) -> ('locked') | ('timeout')
+#   | ('unlockable', $why)
+#
+# Runs code holding flock on $path, created 0600 when absent. $bound is the wait
+# in seconds; undef blocks without limit. code runs in void context: a caller
+# wanting its result captures it in the closure, so the lock outcome can never
+# be confused with the code's own return. $why is symlink, not-regular,
+# open-failed: <errno> or lock-failed: <errno>.
+#
+# NOT re-entrant: a nested call on a path this process holds dies, whatever the
+# mode, because an 'ex' request under a 'sh' hold would deadlock against itself
+# (flock converts, it does not nest). The held entry is cleared on every exit,
+# code dying included.
+sub with_flock {
+    my ($path, $mode, $bound, $code) = @_;
+    Carp::croak("with_flock: mode must be 'sh' or 'ex'")
+        unless defined $mode && ($mode eq 'sh' || $mode eq 'ex');
+    Carp::croak('with_flock: code is not a CODE ref') unless ref $code eq 'CODE';
+    Carp::croak('with_flock: nested call on ' . display($path)) if $FLOCK_HELD{$path};
+    require Fcntl;
+    require Time::HiRes;
+
+    my $flags = Fcntl::O_RDWR() | Fcntl::O_CREAT() | Fcntl::O_NOFOLLOW() | Fcntl::O_NONBLOCK();
+    sysopen(my $fh, $path, $flags, 0600)
+        or return ('unlockable', $!{ELOOP} ? 'symlink'
+                               : ($!{EISDIR} || $!{ENXIO}) ? 'not-regular'
+                               : "open-failed: $!");
+    unless (-f $fh) { close $fh; return ('unlockable', 'not-regular') }
+
+    my $op = $mode eq 'sh' ? Fcntl::LOCK_SH() : Fcntl::LOCK_EX();
+    if (defined $bound) {
+        my $deadline = Time::HiRes::time() + $bound;
+        until (flock($fh, $op | Fcntl::LOCK_NB())) {
+            # Only "held by another" is worth waiting out; any other error is
+            # reported as itself, not as a busy lock.
+            unless ($!{EWOULDBLOCK} || $!{EAGAIN}) {
+                my $e = "$!";
+                close $fh;
+                return ('unlockable', "lock-failed: $e");
+            }
+            my $left = $deadline - Time::HiRes::time();
+            if ($left <= 0) { close $fh; return ('timeout') }
+            Time::HiRes::sleep($left < $FLOCK_POLL ? $left : $FLOCK_POLL);
+        }
+    } else {
+        flock($fh, $op) or do { my $e = "$!"; close $fh; return ('unlockable', "lock-failed: $e") };
+    }
+
+    local $FLOCK_HELD{$path} = 1;
+    $code->();
+    close $fh;
+    return ('locked');
 }
 
 # --- Processes --------------------------------------------------------------

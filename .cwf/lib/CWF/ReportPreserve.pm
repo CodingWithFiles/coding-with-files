@@ -51,7 +51,10 @@ our @CARP_NOT = ('CWF::TaskState');
 our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_state
                     preserve_round report_matches_staged classify_report unknown_predecessor
                     previous_round_disposition body_bound author_response_line
-                    author_response_region private_locations normalise_paths);
+                    author_response_region private_locations normalise_paths
+                    archive_marker read_archived_marker held_read held_move_aside held_write
+                    remove_held held_path held_name aside_name sweep_runs
+                    held_reports held_line resolve_task_dir);
 
 # ---- Path normalisation (Task 316) -------------------------------------------
 #
@@ -356,32 +359,8 @@ sub preserved_run_dir {
               . '(the current run marker belongs to another phase)');
     }
 
-    my $root = find_git_root();
-    return (undef, 'task-unresolved', 'not inside a git repository')
-        unless defined $root && length $root;
-
-    # The task tree is DERIVED from `directory-structure.base-path`, bound to ONE
-    # lexical so the resolve and the containment roots below cannot disagree.
-    my $task_tree = "$root/" . _task_tree_name($prog);
-    # A lookup that DIES is not "no such task": it is a fault reading the task
-    # tree, and the hand-back announces allocation-failed where it only logs
-    # task-unresolved (an expected state outside a CwF task tree).
-    my $task = eval { CWF::TaskPath::resolve_num($marker->{task}, $task_tree) };
-    if (my $e = $@) {
-        CWF::TaskPath::rethrow_if_broken($e);
-        chomp $e;
-        return (undef, 'allocation-failed', "task directory lookup failed: $e");
-    }
-    return (undef, 'task-unresolved', "no task directory for $marker->{task}")
-        unless $task && $task->{full_path};
-    # Outside the eval above, so a trapped refusal is not downgraded (Task 308).
-    CWF::TaskPath::refuse_if_unsupported($task);
-    # Resolution follows a symlinked task root (Task 289.2, D5), so its path has
-    # no link left in it for the containment walk below to refuse. Re-root it
-    # under the task tree's own path, which is what that walk must see.
-    my $task_dir = CWF::TaskPath::reroot($task->{full_path}, $task_tree);
-    return (undef, 'allocation-failed', 'the task directory is not under the task tree')
-        unless defined $task_dir;
+    my ($task_dir, $tcause, $tdetail, $root, $task_tree) = resolve_task_dir($marker->{task}, prog => $prog);
+    return (undef, $tcause, $tdetail) unless defined $task_dir;
 
     my ($scratch, $serr) = scratch_dir($marker->{task});
     return (undef, 'marker-unusable',
@@ -461,6 +440,47 @@ sub preserved_run_dir {
         return (undef, 'allocation-failed', $why) unless $ok;
     }
     return (\%run, undef);
+}
+
+# resolve_task_dir($task_num, prog => …)
+#   -> ($task_dir, undef, undef, $root, $task_tree) / (undef, $cause, $detail)
+#
+# The task directory for $task_num, as every review-run caller finds it: the
+# tree from `directory-structure.base-path`, then resolve_num, then reroot. The
+# one derivation, so preserved_run_dir and the refresh cannot disagree.
+#   task-unresolved    not in a git repository, or no such task
+#   allocation-failed  the lookup faulted, or the directory is not under the tree
+# A broken task tree and an unsupported layout are thrown, as by the TaskPath
+# calls themselves (Task 308).
+sub resolve_task_dir {
+    my ($num, %opt) = @_;
+    my $root = find_git_root();
+    return (undef, 'task-unresolved', 'not inside a git repository')
+        unless defined $root && length $root;
+
+    # The task tree is DERIVED from `directory-structure.base-path`, bound to ONE
+    # lexical so the resolve and the containment roots below cannot disagree.
+    my $task_tree = "$root/" . _task_tree_name($opt{prog} // 'review-report-preserve');
+    # A lookup that DIES is not "no such task": it is a fault reading the task
+    # tree, and the hand-back announces allocation-failed where it only logs
+    # task-unresolved (an expected state outside a CwF task tree).
+    my $task = eval { CWF::TaskPath::resolve_num($num, $task_tree) };
+    if (my $e = $@) {
+        CWF::TaskPath::rethrow_if_broken($e);
+        chomp $e;
+        return (undef, 'allocation-failed', "task directory lookup failed: $e");
+    }
+    return (undef, 'task-unresolved', "no task directory for $num")
+        unless $task && $task->{full_path};
+    # Outside the eval above, so a trapped refusal is not downgraded (Task 308).
+    CWF::TaskPath::refuse_if_unsupported($task);
+    # Resolution follows a symlinked task root (Task 289.2, D5), so its path has
+    # no link left in it for the containment walk to refuse. Re-root it under the
+    # task tree's own path, which is what that walk must see.
+    my $task_dir = CWF::TaskPath::reroot($task->{full_path}, $task_tree);
+    return (undef, 'allocation-failed', 'the task directory is not under the task tree')
+        unless defined $task_dir;
+    return ($task_dir, undef, undef, $root, $task_tree);
 }
 
 # Run $code with the cwd inside $run's run directory, reached from the git root
@@ -587,6 +607,368 @@ sub _write_once {
     return ('written', $dest);
 }
 
+# --- The run directory (Task 318, D2) ----------------------------------------
+#
+# <scratch parent>/review-runs/<run-id>/ holds `marker`, the run's archived
+# marker, and any HELD report: a late reviewer's report, kept at
+# <lens>-review-output-<phase>.out until a refresh takes it in or retention
+# removes it. This module owns the layout as it owns the preserved-report one.
+#
+# Every read, write, listing and delete walks from the checked scratch parent
+# through real directories (CWF::DirWalk) and names files by bare name inside.
+# Every component passes its grammar first: the run id, the lens (closed
+# roster) and the phase. These are primitives: the monotonic decision for a
+# held file stays in CWF::ReviewCapture, the one gate.
+
+my $RUNS = 'review-runs';
+
+# The walk binding for $run_id: (\%run) / (undef, $why). create => 1 lets a
+# write make review-runs/ and <run-id>/.
+sub _run_spec {
+    my ($run_id, %opt) = @_;
+    return (undef, 'bad-run-id') unless CWF::Common::is_run_id($run_id);
+    my ($parent, $err) = CWF::Common::review_state_parent($opt{create});
+    return (undef, "scratch parent unusable ($err)") unless defined $parent;
+    return ({ root => $parent, run_rel => "$RUNS/$run_id", create => $opt{create} ? 2 : 0,
+              run => $run_id }, undef);
+}
+
+# Run $code inside $run_id's directory: (1, @result) / (0, $why).
+sub _in_held_run {
+    my ($run_id, $code, %opt) = @_;
+    my ($spec, $why) = _run_spec($run_id, %opt);
+    return (0, $why) unless $spec;
+    my @r = eval { _in_run_dir($spec, $code) };
+    if (my $e = $@) { chomp $e; return (0, $e) }
+    return @r;
+}
+
+# The held report's bare name, or undef when a component fails its grammar.
+sub held_name {
+    my ($lens, $phase) = @_;
+    my $p = CWF::Common::review_report_path('.', $lens, $phase) or return undef;
+    return substr($p, 2);
+}
+
+# The one name a report is moved aside to. Every reader's report pattern is
+# anchored at `.out`, so none of them reads it.
+sub aside_name {
+    my ($name) = @_;
+    return "$name.untrusted-" . time . "-$$";
+}
+
+# archive_marker($run_id, $octets) -> (1) / (0, $why). Write-once: the same
+# bytes again are accepted, other bytes refused. The run boundary fails on a
+# refusal, as on a bad marker text.
+sub archive_marker {
+    my ($run_id, $octets) = @_;
+    my ($spec, $why) = _run_spec($run_id, create => 1);
+    return (0, $why) unless $spec;
+    my ($ok, undef, $detail) = _write_in_run($spec, "$RUNS/$run_id/marker", $octets);
+    return $ok ? (1) : (0, $detail);
+}
+
+# read_archived_marker($family, $run_id, now => …) -> (\%info) / (undef, $why).
+# read_run_marker's every check, TTL-exempt, plus: the run id inside must be the
+# directory's name, so a marker copied into another run's directory is refused.
+sub read_archived_marker {
+    my ($family, $run_id, %opt) = @_;
+    my ($ok, $info, $err) = _in_held_run($run_id, sub {
+        read_run_marker($family, path => 'marker', ttl => 'exempt',
+                        (defined $opt{now} ? (now => $opt{now}) : ()));
+    });
+    return (undef, $info) unless $ok;
+    return (undef, $err) unless $info;
+    return (undef, 'run-mismatch') unless $info->{run} eq $run_id;
+    return ($info, undef);
+}
+
+# held_read($run_id, $lens, $phase) -> ReviewCapture::read_existing's answer:
+# (1, $octets, $mtime) / (0) absent / (-1, $why).
+sub held_read {
+    my ($run_id, $lens, $phase) = @_;
+    my $name = held_name($lens, $phase) or return (-1, 'bad-name');
+    my ($ok, @r) = _in_held_run($run_id, sub {
+        my ($octets, $why, $st, $detail) = read_bytes($name);
+        return (1, $octets, $st->[9]) if defined $octets;
+        return (0) if $why eq 'absent';
+        return (-1, $detail // $why);
+    });
+    # No run directory is no held report.
+    return $ok ? @r : (0);
+}
+
+# held_move_aside($run_id, $lens, $phase) -> (1, $aside) / (0, $why): rename by
+# name to <name>.untrusted-<epoch>-<pid>, which held_reports' pattern rejects.
+sub held_move_aside {
+    my ($run_id, $lens, $phase) = @_;
+    my $name = held_name($lens, $phase) or return (0, 'bad-name');
+    my $aside = aside_name($name);
+    my ($ok, $moved, $why) = _in_held_run($run_id, sub {
+        rename($name, $aside) ? (1) : (0, "$!");
+    });
+    return (0, $moved) unless $ok;
+    return $moved ? (1, held_path($run_id, $aside)) : (0, $why);
+}
+
+# held_write($run_id, $lens, $phase, $octets) -> (1, $path) / (0, $why). The
+# caller's gate has decided; this writes by name, temp file and rename.
+sub held_write {
+    my ($run_id, $lens, $phase, $octets) = @_;
+    my $name = held_name($lens, $phase) or return (0, 'bad-name');
+    my ($ok, $wrote, $why) = _in_held_run($run_id, sub {
+        eval { write_bytes("./$name", $octets, mode => 0600); 1 } ? (1) : (0, $@);
+    }, create => 1);
+    return (0, $wrote) unless $ok;
+    return $wrote ? (1, held_path($run_id, $name)) : (0, $why);
+}
+
+# remove_held($run_id, $lens, $phase) -> (1) / (0, $why). unlink never follows.
+sub remove_held {
+    my ($run_id, $lens, $phase) = @_;
+    my $name = held_name($lens, $phase) or return (0, 'bad-name');
+    my ($ok, $gone, $why) = _in_held_run($run_id, sub { unlink($name) ? (1) : (0, "$!") });
+    return (0, $gone) unless $ok;
+    return $gone ? (1) : (0, $why);
+}
+
+# The absolute path a held file is shown by. Display only: never opened by it.
+sub held_path {
+    my ($run_id, $name) = @_;
+    my $parent = CWF::Common::review_state_parent(0) // '<scratch>';
+    return "$parent/$RUNS/$run_id/$name";
+}
+
+# sweep_runs($now, log => \&code) -> number of run directories removed.
+#
+# Ages each run directory by its run id's epoch, never an mtime: the clock the
+# ledger and the capture-record lines are compacted by, so a held report and
+# its record line expire together. Each held report removed is logged. A
+# non-directory at review-runs/ or at a run-id name is unlinked (never
+# followed) and logged, so one planted entry cannot halt every round. A name
+# that is not a run id is left alone.
+sub sweep_runs {
+    my ($now, %opt) = @_;
+    my $log = $opt{log} // sub {};
+    my ($parent, $err) = CWF::Common::review_state_parent(0);
+    return 0 unless defined $parent;
+    my @aged;
+    my ($ok, $why) = in_dir($parent, '', sub {
+        if (-l $RUNS || (-e _ && !-d _)) {
+            unlink($RUNS)
+                ? $log->("review-runs in the scratch parent was not a directory — removed")
+                : $log->("review-runs in the scratch parent is not a directory and could not be removed ($!)");
+            return;
+        }
+        return unless -d $RUNS;
+        opendir(my $dh, $RUNS) or return;
+        my @ids = grep { CWF::Common::is_run_id($_) } readdir $dh;
+        closedir $dh;
+        for my $id (sort @ids) {
+            # A planted non-directory goes whatever its age: it would refuse
+            # every walk into that run.
+            if (-l "$RUNS/$id" || !-d _) {
+                unlink("$RUNS/$id")
+                    ? $log->("review run $id was not a directory — removed")
+                    : $log->("review run $id is not a directory and could not be removed ($!)");
+                next;
+            }
+            my ($epoch) = $id =~ /\A([0-9]+)-/;
+            next unless $now - $epoch > CWF::Common::REVIEW_RETENTION();
+            push @aged, $id;
+        }
+        return;
+    });
+    $log->("review-runs sweep could not walk the scratch parent ($why)") unless $ok;
+    # Outside the walk above: the parent is resolved from the git root, which a
+    # cwd inside the scratch tree cannot find.
+    return scalar grep { _remove_run($parent, $_, $log) } @aged;
+}
+
+# Empty and remove one aged run directory, inside the walk; files by bare name.
+sub _remove_run {
+    my ($parent, $id, $log) = @_;
+    my ($ok, $done) = in_dir($parent, "$RUNS/$id", sub {
+        opendir(my $dh, '.') or return 0;
+        my @names = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+        closedir $dh;
+        for my $n (sort @names) {
+            next if -d $n && !-l $n;   # never ours; rmdir below then fails, logged
+            if (unlink $n) {
+                $log->("held report $n of review run $id removed at retention")
+                    if $n =~ /-review-output-[a-z-]+\.out\z/a;
+            }
+        }
+        return 1;
+    });
+    return 0 unless $ok && $done;
+    my ($w) = in_dir($parent, $RUNS, sub { rmdir($id) ? 1 : 0 });
+    $log->("review run $id could not be removed at retention") unless $w;
+    return $w ? 1 : 0;
+}
+
+# held_reports($task_dir, family => $f, phase => $p, task_num => $n)
+#   -> (\@held, $why|undef), or (undef, $why); always a list
+#   each held: { run, key, epoch, lens, phase, path, octets, cause, admitted, admit_why }
+#
+# Every held report of this task and phase, and the ONE classification of what
+# a refresh would do with it, read by the refresh, the record step's notice and
+# cwf-checkpoint-commit alike, so no two of them can disagree:
+#   takeable            the phase's latest round, the lens recorded capture-absent
+#   refresh-incomplete  a refresh rewrote the round file (`refreshed:` names the
+#                       lens) and stopped before removing the held file
+#   superseded          an earlier round than the phase's latest
+#   not-recorded        the round has no record yet (run the record step)
+#   finished            the phase is Finished
+#   phase-unreadable    the phase file or its status cannot be read
+#   round-unusable      the phase's latest round record cannot be used
+#   has-verdict         the lens already has a verdict in its round
+# `admitted` is capture_record_admits' answer: 1 listed, 0 not listed, undef
+# unknown (`admit_why` says why).
+#
+# A second value, $why, is set when part of the listing failed (a run that could
+# not be walked, a held file that could not be read): \@held is then what could
+# be read. The listing is the only place a late report is shown, so no failure
+# reads as "nothing held".
+sub held_reports {
+    my ($task_dir, %opt) = @_;
+    my ($family, $phase, $num) = @opt{qw(family phase task_num)};
+    my ($parent, $err) = CWF::Common::review_state_parent(0);
+    unless (defined $parent) {
+        return ([], undef) if $err eq 'absent';   # no scratch parent: nothing held
+        return (undef, "the scratch parent is unusable ($err)");
+    }
+    my ($ok, @ids) = in_dir($parent, '', sub {
+        return (1) unless -d $RUNS && !-l $RUNS;
+        opendir(my $dh, $RUNS) or return (0, "cannot list $RUNS ($!)");
+        my @i = grep { CWF::Common::is_run_id($_) } readdir $dh;
+        closedir $dh;
+        return (1, sort @i);
+    });
+    return (undef, $ids[0]) unless $ok;
+    my $listed = shift @ids;
+    return (undef, $ids[0]) unless $listed;
+
+    my $lens_re = join '|', map { quotemeta } CWF::Common::changeset_reviewers();
+    my $name_re = qr/\A($lens_re)-review-output-\Q$phase\E\.out\z/;
+    my (@held, @problems);
+    for my $id (@ids) {
+        # A marker that does not read as this task's and phase's is how other
+        # tasks' and families' runs are passed over: silent by design.
+        my ($m) = read_archived_marker($family, $id);
+        next unless $m && $m->{task} eq $num && $m->{phase} eq $phase && defined $m->{rev};
+        my $key = run_key($m->{rev}, $m->{epoch}) or next;
+        my ($wok, $lok, @names) = _in_held_run($id, sub {
+            opendir(my $dh, '.') or return (0, "$!");
+            my @n = grep { /$name_re/ && -f $_ && !-l $_ } readdir $dh;
+            closedir $dh;
+            return (1, sort @n);
+        });
+        # The walk's own refusal is in $lok; the code's, after its 0, in $names[0].
+        unless ($wok && $lok) {
+            push @problems, "run $id could not be listed (" . ($wok ? $names[0] : $lok) . ')';
+            next;
+        }
+        for my $n (@names) {
+            my ($lens) = $n =~ $name_re;
+            my ($st, $octets) = held_read($id, $lens, $phase);
+            if ($st != 1) {
+                push @problems, "$lens of run $id could not be read (" . ($octets // 'gone') . ')'
+                    if $st == -1;
+                next;
+            }
+            # Provenance, so the notice never presents a planted file as a
+            # reviewer's. Unknown is kept apart from "not listed": only a 0 is
+            # evidence.
+            my ($admitted, $awhy) = CWF::Common::capture_record_admits($id, $phase, $lens, $octets);
+            push @held, { run => $id, key => $key, epoch => $m->{epoch}, lens => $lens,
+                          phase => $phase, path => held_path($id, $n), octets => $octets,
+                          admitted => $admitted, admit_why => $awhy };
+        }
+    }
+    _classify_held($task_dir, $family, $phase, \@held) if @held;
+    return (\@held, @problems ? join('; ', @problems) : undef);
+}
+
+sub _classify_held {
+    my ($task_dir, $family, $phase, $held) = @_;
+    require CWF::TaskState;
+    my $pstate = _phase_state($task_dir, $family, $phase);
+    # An unreadable status is not "in progress": nothing is refreshed into a
+    # phase whose status cannot be read.
+    my %closed = (finished => 'finished', unreadable => 'phase-unreadable');
+    if (my $c = $closed{$pstate}) { $_->{cause} = $c for @$held; return }
+    my $latest = CWF::TaskState::previous_round($task_dir, family => $family, phase => $phase);
+    if ($latest->{kind} eq 'unusable' || $latest->{kind} eq 'migrated') {
+        # A held run newer than the unusable latest one, or that latest run when
+        # it simply has no record yet (the record step was refused, say), is
+        # recovered by re-running its record step, not by a new round.
+        my $lk = $latest->{key};
+        my $le = defined $lk ? CWF::Common::run_key_epoch($lk) : undef;
+        for my $h (@$held) {
+            my $newer = defined $le && $h->{epoch} > $le;
+            my $unrecorded = defined $lk && $h->{key} eq $lk && ($latest->{reason} // '') eq 'record-absent';
+            $h->{cause} = $newer || $unrecorded ? 'not-recorded' : 'round-unusable';
+        }
+        return;
+    }
+    my ($lkey, $lrec) = $latest->{kind} eq 'round' ? @{$latest}{qw(key record)} : ();
+    my $lepoch = defined $lkey ? CWF::Common::run_key_epoch($lkey) : undef;
+    for my $h (@$held) {
+        if (!defined $lkey || $h->{epoch} > $lepoch) { $h->{cause} = 'not-recorded'; next }
+        if ($h->{key} ne $lkey)                      { $h->{cause} = 'superseded';   next }
+        my $state = $lrec->{lenses}{ $h->{lens} } // '';
+        my %refreshed = map { $_ => 1 } @{ $lrec->{refreshed} // [] };
+        $h->{cause} = $state eq 'capture-absent' ? 'takeable'
+                    : $refreshed{ $h->{lens} }   ? 'refresh-incomplete'
+                    :                              'has-verdict';
+    }
+    return;
+}
+
+# 'finished', 'open', or 'unreadable' when the round's phase file cannot be found
+# as review_wf_file finds it (absent, ambiguous, a symlink) or its status cannot
+# be read.
+sub _phase_state {
+    my ($task_dir, $family, $phase) = @_;
+    my ($wf) = CWF::TaskState::review_wf_file($task_dir, family => $family, phase => $phase);
+    return 'unreadable' unless defined $wf;
+    my $status = eval { CWF::TaskState::status_get($wf) };
+    return 'unreadable' unless defined $status;
+    return $status eq 'Finished' ? 'finished' : 'open';
+}
+
+# held_line($h, %opt) -> the one `held:` line, keyed on the cause. Only
+# grammar-checked fields are interpolated: the lens (closed roster), the run key
+# (its grammar) and the held path (built from those). %opt: task_num, phase,
+# for the refresh command.
+my %HELD_WHY = (
+    superseded    => 'a later round was recorded',
+    'not-recorded' => 'its round is not recorded yet; run the record step first',
+    finished      => 'the phase is Finished',
+    'has-verdict' => 'the lens already has a verdict',
+    'phase-unreadable' => 'the phase file or its status cannot be read',
+    'round-unusable'   => 'the phase\'s latest round record cannot be used; a new round is the recovery',
+);
+sub held_line {
+    my ($h, %opt) = @_;
+    my $head = "held: $h->{lens} (round $h->{key}) — not recorded";
+    # A file the capture record does not vouch for is given no path and no route
+    # in: it may be a plant. Unknown provenance is said as unknown, not as absent.
+    return "$head; untrusted: not in its run's capture record; it is removed at retention"
+        if defined $h->{admitted} && !$h->{admitted};
+    return "$head; provenance unknown (the capture record could not be read: "
+         . CWF::Common::printable($h->{admit_why} // 'unknown') . '); it is removed at retention'
+        unless $h->{admitted};
+    if ($h->{cause} eq 'takeable' || $h->{cause} eq 'refresh-incomplete') {
+        return "$head; take it in with review-report-preserve --refresh "
+             . "--family=$opt{family} --task-num=$opt{task_num} --phase-stem="
+             . ($opt{family} eq 'plan' ? "$h->{phase}-plan" : $h->{phase});
+    }
+    return "$head ($h->{cause}: $HELD_WHY{ $h->{cause} }); it is at $h->{path}; "
+         . 'it is removed at retention';
+}
+
 # --- The round record (Task 302.2) -------------------------------------------
 #
 # preserve_round($run, letter => …, lenses => [[lens, state], …],
@@ -604,8 +986,16 @@ sub _write_once {
 #                    the recovery is a new round
 #   round-untrusted  a symlink, or something unreadable, is there: not a verdict
 #                    this helper wrote, so a question for the owner
+#
+# THE ONE LICENSED OVERWRITE (Task 318, D4): replace_from => $octets, the round
+# file's bytes as the refresh read and checked them (round_refresh_ok). Inside
+# the run directory, by name, the occupant is replaced only when it still holds
+# exactly those bytes; any other occupant is round-diverged or round-untrusted,
+# as without it. Returns 'replaced' then; 'identical' when the new record is
+# already there (a re-run).
 sub preserve_round {
     my ($run, %fields) = @_;
+    my $replace_from = delete $fields{replace_from};
     require CWF::TaskState;
     my ($octets, $why) = CWF::TaskState::compose_round(%fields, family => $run->{family},
                                                        task => $run->{task_num});
@@ -614,9 +1004,27 @@ sub preserve_round {
     my $dest = round_file_path($run->{task_dir}, family => $run->{family},
                                phase => $run->{phase}, key => $run->{key});
     return (undef, 'allocation-failed', 'cannot form the round file path') unless defined $dest;
+    return _replace_round($run, $dest, $octets, $replace_from) if defined $replace_from;
     my @r = _write_in_run($run, $dest, $octets);
     return @r if defined $r[0] || $r[1] ne 'destination-exists';
     return (undef, $r[3] eq 'differs' ? 'round-diverged' : 'round-untrusted', $r[2]);
+}
+
+sub _replace_round {
+    my ($run, $dest, $octets, $from) = @_;
+    my ($ok, @r) = eval { _in_run_dir($run, sub {
+        return (undef, 'round-untrusted', "$dest is a symlink") if -l 'round';
+        my ($have) = read_bytes('round');
+        return (undef, 'round-untrusted', "$dest could not be read") unless defined $have;
+        return ('identical', $dest) if $have eq $octets;
+        return (undef, 'round-diverged', "$dest is not the record the refresh read")
+            unless $have eq $from;
+        write_bytes('./round', $octets, mode => 0600);
+        return ('replaced', $dest);
+    }) };
+    if (my $e = $@) { chomp $e; return (undef, 'write-failed', "$dest: $e") }
+    return @r if $ok;
+    return (undef, 'allocation-failed', $r[0]);
 }
 
 # ONE function composes every preserved header: the `<!-- … -->` marker comment

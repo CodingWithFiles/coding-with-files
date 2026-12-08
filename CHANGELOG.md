@@ -2,6 +2,399 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 318: review capture survives slow and lost rounds
+
+### Status: Complete (2026-12-08)
+### Impact: A slow reviewer's verdict is kept in its own round, and no round's verdict or summary is read as another's.
+
+### Changes
+- A reviewer belongs to the run its launch ledger names, however long it runs; the marker's age limits only unledgered reviewers (the join limit).
+- A late report is held beside its run and taken into its round only by `review-report-preserve --refresh`; `held:` lines name each one.
+- The closure gate reads each round's own record; summaries and pointers are bound to their round.
+- Every path that still loses a report is logged and documented.
+- Active hours 3.4 against 12.75 estimated (advisory); 2180 production edit-lines against 1100 planned.
+
+### Retired Backlog Items
+#### Marker expiry destroys a real verdict, and NFR5 does not admit it
+
+<!-- UID: 4dbee4QfyNIBGiRiuVcIRw -->
+
+Task 273 gave the changeset-review run marker a lifetime (`RUN_MARKER_TTL`, 7200s). An expired marker means the capture hook writes **nothing** — the reviewer's real verdict is lost, not merely undated.
+
+Three gaps left open at the end of that task, all raised by the robustness reviewer:
+
+1. **`e-testing-plan.md` describes the capture path as uniformly "fail-open on the capture path (NFR5)", which is not true of `expired`.** One of its three refusal tokens destroys a real verdict. The design's own note records the asymmetry ("too SHORT silently disables capture for a slow round") but the reliability claim was never reconciled with it.
+
+2. **No case covers a genuine round outliving its marker.** TC-8 tests the in-bound side at `now - 600`, an order of magnitude inside a 7200s bound, so nothing exercises what an operator actually sees when every remaining report of a real round vanishes. Reachable by a suspended machine or a stalled round, not only a pathological one.
+
+3. **One ledger serves two families, and no test crosses them.** `run_ledger_path()` takes no family argument, so a `changeset` run boundary rewrites the same file `plan` launches append to. The compaction comment defends this as "the one moment no append is expected", which holds only while a single family is active — an untested precondition, and the only thing keeping a whole-file rewrite safe next to appenders. Consequence is fail-open (lost entries become `unledgered`), so this is a stated-assumption gap rather than a defect.
+
+Also from the same round, cheap and unrelated to the above: **`e-testing-plan.md`'s TC-34, TC-35 and TC-36 exist only as parentheticals inside its Non-Functional bullets**, and no step in `f-implementation-exec.md` accounts for them — including TC-35, the fail-closed boundary, which is the one case proving that moving the exit-1 posture out of `begin_review_run` into its two callers preserved it. The behaviour does appear covered in `t/security-review-changeset.t`; it is the record's coverage claim that is unsupported.
+
+<!-- Note: Fixed: membership by launch record, not marker age; a ledgered reviewer is captured into its own round however long it runs, and a late one is held (t/pretooluse-changeset-review-capture.t, Task 318 section; t/v22-rounds.t 318 FR3/FR4). -->
+
+#### review-report-preserve writes a stale summary for a capture-absent lens
+
+<!-- UID: fBwsLBwnc9MJu2paGWzq0Q -->
+
+In Task 317 g- round 2 the security reviewer ran about 3 hours, its marker expired and no report was captured (capture-absent). The phase file's review block for that lens still showed round 1's summary, taken by review-report-preserve from the previous round.
+
+A capture-absent lens should carry no summary, or one saying no report was captured, so a reader cannot take an earlier round's verdict for this one. Add a test with a round whose expected lens has no .out file.
+
+<!-- Note: Fixed: a capture-absent lens is recorded with no summary, never a previous round's (t/v22-rounds.t, 318 FR6). -->
+
+#### Lens corroboration accepts a previous round's report, so a re-run can advance the anchor fail-open
+
+<!-- UID: lte3m1d3Wmkd7BNj6wbW9Q -->
+
+`_lens_corroborated` (`.cwf/lib/CWF/TaskState.pm`) validates a post-cutover `Report:` pointer
+three ways: the run key matches `$CWF::Common::RUN_KEY_ATOM`, the file exists (`-f`), and it is
+git-tracked. **It never compares the run key's epoch against the round being judged.** So a
+pointer to a *previous* round's preserved report for the same phase satisfies every check.
+
+**Failure shape**: a phase is re-run, the new round's reports are preserved under a new run key,
+but the wf file's `Report:` lines are left naming the old key — or are only partly updated.
+`review_complete` returns true on the strength of the earlier round, and
+`cwf-checkpoint-commit` **advances the review anchor over content the reports named never
+covered**. Fail-open.
+
+**Observed** in Task 276 `g-` Pass 2 (2026-09-19), caught by the changeset security lens before
+the checkpoint. Pass 1 reviewed 1 file / 139 lines / **0 production**; Pass 2's changeset was 24
+files / 486 lines / **64 production**, the difference being `.cwf/lib/CWF/TaskState.pm` and its
+manifest entry. Pass 1's preserved reports were committed and git-tracked, so all three checks
+passed. Had the phase been checkpointed with those pointers in place, the anchor would have
+advanced past 64 production lines of Perl on the strength of a review of one markdown file.
+
+**Why the existing entries do not cover it.** "A re-run within a phase re-reviews the whole
+phase" is about the *window* not moving — it fails closed, wide, and noisily. This is the
+opposite: the *pointer still resolves*, and it fails open and silently. The gate's own comment
+anticipates a wrong-**lens** pointer and not a stale-**round** one.
+
+**Candidate fixes** (not decided):
+- carry the round's run key in the wf record and require the pointer's key to equal it;
+- have the exec skills rewrite every `Report:` line from `review-report-preserve`'s stdout rather
+  than leaving them to be edited by hand;
+- compare the pointer's run-key epoch against the phase's own run marker and refuse an older one.
+
+The second is the cheapest and closest to how the skills already work; the third is the only one
+that detects a hand-edited record.
+
+<!-- Note: Fixed: post-cutover (round-binding-cutover-task, 318) a Report: pointer corroborates only from the record's own round (t/checkpoint-anchor.t, 318 FR7). -->
+
+#### Recorded review sections carry a verdict with no summary, so nothing crosses the phase boundary
+
+<!-- UID: E16mlbgRyQZLtBi7zurRWg -->
+
+A recorded review section is the only thing that crosses a phase boundary, and it currently
+carries a verdict token with nothing behind it.
+
+The exec skills instruct the recorder to write:
+
+```
+**State**: findings
+
+Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md`
+```
+
+`CWF::TaskState` parses exactly those two lines. Neither carries a **summary**. So when the
+next phase's reviewers read the previous phase's sections, they get the disposition and no
+substance.
+
+Observed in Task 262: all five `implementation-exec` verdicts reached the testing-exec
+security reviewer as `verdict implementation-exec <lens> findings unresolvable` with blank
+summaries. `f-implementation-exec.md` did carry ninety lines of careful per-finding
+disposition prose — under a different heading, which the boundary does not read. The
+testing-exec reviewer found the blanks itself and the author then transcribed all five
+summaries into `g-testing-exec.md` by hand.
+
+That workaround only worked because one session held both phases in context. Separate the
+phases in time — the normal case — and the next reviewer simply gets five blanks and no way
+to know that substance existed.
+
+##### Why this is a contract gap, not an authoring slip
+`.cwf/docs/agents/cwf-agent-shared-rules.md` asks a reviewer to emit a summary. The exec
+skills' recorded section format has nowhere to put one. Two documents, one of which cannot
+honour the other. No amount of care at authoring time closes that, which is why Task 262 fixed
+its instance and not the cause.
+
+##### Fix
+Add a summary line to the recorded-section contract and teach `CWF::TaskState` to parse it.
+Shape to settle, but the constraint is known: `**State**:` captures to end-of-line, so
+anything appended to that line voids the token and the phase silently reads *unreviewed*. The
+summary must therefore be its own line, like `Report:` is.
+
+Then update every skill that writes these sections (`cwf-implementation-exec`,
+`cwf-testing-exec`) and the classifier path that fills them, so the summary is populated from
+the report rather than typed by hand — a summary the recorder composes is a summary that can
+drift from the report it claims to summarise.
+
+**Verification**: run a task whose exec phase produces findings, and confirm the next phase's
+reviewer receives the summary text rather than `unresolvable`. A unit test on `TaskState`'s
+parser is necessary but not sufficient — the failure here was end-to-end, and the current
+parser passes its own tests while delivering blanks.
+
+<!-- Note: Already fixed by the helper-written Review block (v2.2); verified end to end: a clean summary crosses to the next phase's changeset context and an unsafe one arrives as a path (FR8 test, Task 318 step 10). -->
+
+#### Exec-phase review sections omit the Summary line, so findings do not cross the phase boundary
+
+<!-- UID: ZEX7aXDLXxJ9oUgzWJtAvg -->
+
+`security-review-changeset` builds the next phase's `# changeset-context:` block by parsing `^Summary: <text>` out of each lens section of the preceding wf file (`security-review-changeset:1294`). The PLAN-phase path emits that line; the EXEC-phase path does not — `.cwf/docs/skills/security-review.md` and the implementation-exec / testing-exec skill bodies instruct the author to record `**State**:` and `Report:` only.
+
+Measured in Task 279: `b-requirements-plan.md` and `d-implementation-plan.md` each carry three `Summary:` lines matching their three findings-bearing lenses, while `f-implementation-exec.md` carried five lenses with none. The testing-exec security reviewer therefore received `# verdict implementation-exec security findings <path>` — a path and nothing else — for all five, and had to grep the preserved reports to recover a $TMPDIR convention breach, a capture knob committed armed, and an absent matcher.
+
+The failure is silent and reads as clean: a path-only record is well-formed and looks like a complete record rather than a degraded one.
+
+Fix belongs in the writer, not in any one task: have the exec-phase skills emit `Summary:` alongside `**State**:` and `Report:`, taking the text from the preserved report's `cwf-review` `summary:` field. Consider whether `cwf-record-reviewers` or a sibling helper should write all three lines so the shape is not hand-authored at all — the same reasoning that put the roster line in a helper.
+
+<!-- Note: Duplicate of "Recorded review sections carry a verdict with no summary"; settled by the same FR8 end-to-end test (Task 318 step 10). -->
+
+#### A malformed **State**: verdict line silently voids a phase review
+
+<!-- UID: bBNaXOiMiRGLZcK3IbqxjQ -->
+
+A `**State**:` verdict line whose token matches no terminal value is silent in both
+directions: nothing warns when it is written, and the only symptom is a phase quietly
+reading as unreviewed.
+
+Task 260 lost the code portion of its own testing-exec review this way. Five lines in
+`f-implementation-exec.md` were written as `**State**: findings — \`path\``.
+`CWF::TaskState` (`TaskState.pm:882`) captures to end-of-line, so the whole string
+became the token, it matched no terminal value, and a fully reviewed phase read as
+unreviewed. The review anchor therefore never advanced, the next phase's changeset was
+measured from the task baseline at 1121 production lines against a 1000 cap, and the
+code review was recorded `deferred`. The pointer was lost too, because `:885` requires a
+standalone `Report:` line — the same defect is present in that task's
+`c-design-plan.md`, where trailing parentheticals void five design-phase report
+pointers.
+
+Task 260 fixed the *contract* (both exec SKILLs now state the two line shapes
+literally), but nothing validates the line at the moment it is written.
+
+Proposal: validate `**State**:` lines the way `stop-stale-status-detector` already
+validates status. A verdict token that matches no known terminal value, or a `Report:`
+pointer that is not a standalone line, is a detectable defect in a workflow file and
+should be surfaced at write time rather than discovered by a reviewer reading the record
+one phase later.
+
+Scope: the detection rule and where it hooks in (Stop hook, `cwf-checkpoint-commit`, or
+`cwf-manage validate`). Deciding that placement is most of the work; the check itself is
+small. Note that this is a *record* validation, not a security control — it must report,
+never rewrite a verdict.
+
+<!-- Note: Fixed: a malformed or unknown-token State line is warned of by file and line, never echoed, at the gate and at checkpoint commit (t/checkpoint-anchor.t and t/checkpoint-commit-attribution.t, 318 FR11). -->
+
+#### A reconcile run as reviewer hand-backs arrive races the SubagentStop capture
+
+<!-- UID: 8tgxRBnuMk3eInztYJjJmg -->
+
+Measured on Task 275.2's exec review (2026-09-16). All five reviewers' hand-back messages
+arrived before their `SubagentStop` capture had finished. A classify run straight after the
+fifth hand-back read `missing: misalignment` and `error` for three lenses, whose `.out` files
+did not yet hold a verdict (one was 17 bytes). Run again once each reviewer's completion notification had
+fired, the same classify read `findings` for all five.
+
+The exec SKILLs say to classify once the reviewers return and do not name which signal counts
+as "returned". Classifying on the hand-back message records `capture-absent`/`error` over
+reviews that completed, and that record is committed.
+
+**Scope**: name the task-completion notification, not the hand-back message, as the signal to
+classify on. Or have the reconcile report a capture still in progress as distinct from an
+absent one.
+
+<!-- Note: Fixed: the record step holds the capture lock shared and returns capture-busy within its bound, so a reconcile never reads a half-written capture (t/v22-rounds.t, 318 FR9). -->
+
+#### Test the capture hook's fail-open write-failure branch (planned TC-5, never implemented)
+
+<!-- UID: xweM9E1karlc4qd1efzjYw -->
+
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture` has **no test for its write-failure
+branch**, which is the branch that matters most for a hook.
+
+Task 239's `e-testing-plan.md` planned it as TC-5:
+
+> **TC-5**: Write failure is fail-open and traced — given a non-writable scratch dir, then
+> exit 0, stdout empty, exactly one line appended to the diagnostics log, no die-through.
+
+It was never implemented. `t/subagentstop-changeset-review-capture.t` contains no `0500`, no
+`non-writable`, and no assertion against the diagnostics log; the file passes because the test
+is absent, not because the case was proven. Confirmed by grep during Task 239's g-phase.
+
+Partial cover exists but does not close it: `t/common.t` proves `append_diagnostic()` is itself
+fail-open and swallows a failed open. What is untested is that the **hook calls it** when the
+report write fails, and still exits 0 with empty stdout.
+
+Why it matters more than a typical coverage gap: a SubagentStop hook that dies on an unwritable
+scratch dir **traps the subagent**. The whole of Task 239 exists because this hook silently did
+nothing; the opposite failure — it loudly does too much — is uncovered by any assertion. The
+fail-open invariant is currently a comment plus a code path, which is the state the testing plan
+explicitly said it should not be left in ("the fail-open invariant is a test target, not a
+comment").
+
+**The gap is sharper than "fail-open evidence"** (added after the g-phase security review).
+`c-design-plan.md` D2 names a second consequence of the same die-through: it would *skip the
+block decision*. `atomic_write_text` dies on failure, and capture is ordered **above** the block
+gates, so the `eval` wrapper is the only thing between a failed write and the security guard's
+re-emit never firing for `cwf-security-reviewer-changeset`. That wrapper has no hook-level test.
+So the untested branch does not merely risk trapping a subagent — it can silently disarm the
+security verdict guard, which is a gate, not a convenience.
+
+Scope: add the planned TC-5 to `t/subagentstop-changeset-review-capture.t` — drive the hook with
+a valid marker and payload against a 0500 scratch dir; assert exit 0, empty stdout, exactly one
+new diagnostics line, no report file, **and that the block decision still fires for the security
+reviewer**. `t/security-review-changeset.t:2269` (TC-11) already builds the 0500-directory
+fixture this needs. Check the sibling hook `posttooluse-changeset-review-capture` for the same
+hole while there.
+
+Identified in Task 239 g-testing-exec.
+
+**Amended by Task 243 (2026-08-17) — partly discharged, and the assertion above is now
+INVERTED.** Two changes. The sibling hook `posttooluse-changeset-review-capture` is deleted, so
+that half of the scope is gone. More importantly, the block is now gated on the capture having
+written, so after a failed write the correct behaviour is **no block at all** — a block would
+name a report path the hook never wrote. `t/subagentstop-changeset-review-capture.t` TC-H2b
+covers exactly that (no marker → nothing written → no block, stop allowed).
+
+What remains open is the narrower case this entry actually named: a marker that IS usable with a
+scratch dir that is not writable, i.e. `atomic_write_text` dying rather than the path never being
+formed. TC-H2b reaches the no-block outcome by the absent-marker route; the die-through route is
+still untested, and the `eval` wrapper around the write is still the only thing keeping a disk
+failure from surfacing as a hook error on every reviewer stop. Reuse `t/security-review-changeset.t`
+TC-11's 0500-directory fixture as planned — but assert **exit 0, empty stdout, one diagnostics
+line, no report file**, not a surviving block.
+
+<!-- Note: Fixed: the shared capture write path's failure branch is tested: an unwritable leaf exits 0, empty stdout, one diagnostics line, no report (t/pretooluse-changeset-review-capture.t, TC-5 in the Task 318 section). -->
+
+#### security-review-classify does not check its own stdout
+
+<!-- UID: naCRIOVDaM4yh8IM7Iu9_A -->
+
+`security-review-classify` never checks its own output. Every `print` in discovery mode
+discards its return value and `STDOUT` is never explicitly closed with a checked result before
+`exit 0`.
+
+On `ENOSPC`, a full pipe buffer, or a closed pipe, the helper emits **truncated stdout with
+exit 0** — fewer lines than there were reviewers — while the exec SKILLs' own prose tells the
+caller that exit 0 means classification was performed and exit 1 is a usage error. A reviewer
+whose line was lost to a short write is then indistinguishable from one that was never
+launched.
+
+This is the exact "silence reads as success" failure Task 239 exists to remove, still present
+in the **signal-carrying stream**. The irony is worth recording: Task 239 fixed precisely this
+class of bug in `CWF::Common::append_diagnostic` (folding `close`'s return into the result) for
+a *best-effort diagnostic log*, while the stream that actually carries the verdicts stayed
+unchecked. `.cwf/docs/` best-practice corpus io.md #129 ("never open, close, or print without
+checking the result") and #130 ("an implicit close discards its return value, so a flush
+failure is lost — the rule matters most for writes") both bite here.
+
+Scope:
+- Check the prints, or add a checked `close STDOUT` before exit, and fail **loudly** on a short
+  write.
+- Requires an owner decision on the exit-code taxonomy: `1` is already spoken for by usage
+  errors, and the whole point is that the caller must be able to tell "output incomplete" from
+  "usage wrong" from "shortfall reported". A third code, or a sentinel final line, are the two
+  obvious shapes.
+- Task 239's `--expect` reconciliation partially mitigates this (a *totally* empty run is now a
+  hard exit 1 rather than empty stdout) but does not close it: a partial write still passes.
+
+Identified in Task 239 f-implementation-exec changeset review (best-practice, round 2).
+
+<!-- Note: Fixed: a verdict line that cannot be written exits 3 output-incomplete with one stderr line (t/security-review-classify.t, 318 FR10). -->
+
+#### tmp-paths.md does not admit the parent-level run marker
+
+<!-- UID: FrnqtFhWc4zU7I3dNz01Lg -->
+
+`.cwf/docs/conventions/tmp-paths.md` says "Use the leaf — `/tmp/claude-<euid>/cwf<dashed>/task-<num>/`
+— for every scratch artefact produced during the task", and describes the parent as the
+operator-facing unit where "the `task-<num>/` leaves beneath it show what is live vs. deletable".
+
+Task 239's run marker (`<scratch-parent>/changeset-review-run`) is the first non-leaf artefact
+placed there, and the convention was not updated to admit it.
+
+The forcing constraint is real and argued in the code: the SubagentStop hook knows neither the
+task number nor the phase — it is *reading the marker to learn them* — so it cannot form the
+leaf path to look in. The convention also already has the idiom for this: its "Out of scope"
+section names the `pretooluse-bash-tool-check` state dir as a deliberate exception. The
+exception belongs there rather than only in a helper's comment block.
+
+Note also that Task 239's own `d-implementation-plan.md` constraint says "any sidecar,
+diagnostics file or marker is placed via `CWF::Common::scratch_dir`", which the marker does not
+satisfy literally — so the plan and the implementation disagree on paper even though the
+implementation is right.
+
+Scope:
+- Add the run marker to `tmp-paths.md`'s exception list with its forcing constraint, alongside
+  the existing `pretooluse-bash-tool-check` precedent.
+- While there: `.cwf/docs/skills/security-review.md`'s Path B text refers to the marker as
+  "(see the glossary)" in plain prose with no path or anchor, where
+  `docs/conventions/cross-doc-references.md` prefers `` `.cwf/docs/glossary.md#run-marker` ``.
+  The glossary entry itself is correctly formed and indexed.
+
+Identified in Task 239 f-implementation-exec changeset review (misalignment, rounds 1 and 2).
+
+<!-- Note: Fixed: tmp-paths.md lists the files the review code keeps at the scratch parent and why each is there (Task 318 step 11). -->
+
+#### Changeset-review capture hardening (FIFO stall, marker parent, tampering signal)
+
+<!-- UID: kkBgZx3FD-asnX--kJuY6Q -->
+
+Small hardening items on the changeset-review capture path, each raised in the Task 239 exec
+review and each bounded enough that fixing it in-phase was not warranted. Grouped because they
+sit in the same two files and would be one sitting's work.
+
+**1. A FIFO at the marker path stalls the fail-open hook.**
+`sysopen($fh, $marker, O_RDONLY|O_NOFOLLOW)` in `subagentstop-changeset-review-capture` blocks
+indefinitely on a planted FIFO, hanging the hook until the harness timeout. This is the one way
+the hook's declared FAIL-OPEN invariant degrades into a stall rather than a pass-through. Not
+introduced by Task 239's `O_NOFOLLOW` change — the prior `-l`-then-`open` form blocked
+identically — but that change is where the guard now belongs. An `-f $fh` fstat immediately
+after the sysopen closes it.
+
+**2. The marker is read through an unvalidated parent.**
+`capture_report` reaches the marker via `scratch_parent()` — pure string arithmetic with no
+filesystem defences — *before* `scratch_dir()` applies the base/parent symlink guard.
+`O_NOFOLLOW` protects only the final component, so intermediate directories under
+world-writable `/tmp` are traversed unchecked. Blast radius is closed downstream (the write
+target is re-derived through `scratch_dir`, which re-runs the mkdir/lstat triad and returns
+`symlink_parent`), so a forged marker can at worst divert a report into another *valid* task's
+leaf — surfacing as `capture-absent`, the fail-safe direction. The reader cannot reproduce the
+writer's ordering because the task number comes *from* the marker; an explicit `lstat` on base
+and parent before the read is the available equivalent.
+
+**3. The marker writer no longer leaves a tampering signal.**
+Task 239 moved the write to `atomic_write_text` for atomicity. `rename` *replaces* a pre-planted
+symlink where the previous `sysopen ... O_NOFOLLOW` would have failed loudly with
+`cannot write run marker` + exit 1. Both are safe — neither writes through the link — but the
+signal is gone, and the reader (which refuses and logs) and the writer now disagree about
+whether tampering is worth reporting. Given the standing "surface security signals, never
+smooth them" position this deserves an explicit decision, not silence. The sweep loop above it
+behaves the same way (`next if -l …` skips without warning), so the file is at least internally
+consistent.
+
+**4. No test pins the marker writer's symlink-replacement property.**
+`TC-SYMLINK` pins it for the `.out` and `TC-6d` pins the reader's refusal, but the marker writer
+has no equivalent, so a regression in `atomic_write_text` would be silent here.
+
+**5. `append_diagnostic` does not neutralise embedded newlines.**
+`chomp` strips only one *trailing* newline, so an interior one yields multiple log records from
+one call. Safe at all current callers (single-line JSON or validated tokens), but the capture
+diagnostics interpolate repo-derived paths and a POSIX directory name may legally contain a
+newline. A `s/\n/\\n/g` in the shared appender closes it once for every caller — which is the
+argument Task 239 itself made for centralising the appender.
+
+**6. Latent hazard for future callers of `atomic_write_text`.**
+It calls `File::Path::make_path` when the target directory is absent, at umask defaults with no
+symlink guard. Both Task 239 call sites are safe *only* because `scratch_dir()` has already
+forced 0700 creation of base and parent. A future caller writing to a scratch path without that
+prior call would silently create the level at umask perms under world-writable `/tmp`. Worth a
+comment on the helper at minimum.
+
+Identified in Task 239 f-implementation-exec changeset review (security + robustness +
+best-practice, rounds 1 and 2).
+
+<!-- Note: Items 1-2 already fixed (t/common.t bounded reader; t/run-marker-contract.t TC-34); items 3-4: a planted marker symlink is replaced and logged, pinned by t/artefacthelpers.t (318 archive, marker symlink); items 5-6 fixed (t/io.t 318 FR14 items 5 and 6). -->
+
 ## Task 317: privacy reviewer and privgrep pre commit hook
 
 ### Status: Complete (2026-12-07)

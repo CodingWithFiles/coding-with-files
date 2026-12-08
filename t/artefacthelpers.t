@@ -453,9 +453,10 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
            'TC-1: the previous round\'s report survives the plan boundary');
     }
 
-    # -- TC-8 (Task 281 D4): the boundary resets THIS family's capture record to
-    # empty, and leaves the other family's alone. Empty rather than absent, so a
-    # record missing mid-run is itself a signal.
+    # -- TC-8 (Task 281 D4, Task 318 D3): the boundary compacts THIS family's
+    # capture record — an aged line goes, leaving it empty here — and leaves the
+    # other family's alone. Empty rather than absent, so a record missing
+    # mid-run is itself a signal.
     {
         my ($base, $parent, $leaf) = $setup->();
         local $CWF::Common::SCRATCH_BASE = $base;
@@ -573,10 +574,10 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         $spit->($ledger, scalar(CWF::Common::ledger_entry_text('agent-old', $RUN_OLD))
                        . scalar(CWF::Common::ledger_entry_text('agent-new', $fresh)));
         # `now` far past the old entry's epoch but the fresh one shares it, so
-        # push only the clock: both are old at +TTL+1, neither at +1.
+        # push only the clock: both are old at +retention+1 (Task 318).
         my (undef, $e1) = begin_review_run(
             family => 'changeset', task => '273', phase => 'implementation-exec',
-            scratch => $leaf, now => 1_700_000_000 + CWF::Common::RUN_MARKER_TTL() + 1);
+            scratch => $leaf, now => 1_700_000_000 + CWF::Common::REVIEW_RETENTION() + 1);
         is($e1, undef, 'boundary succeeded');
         my (undef, $why) = CWF::Common::read_ledger($ledger);
         is($why, 'absent', 'a ledger holding nothing but expired entries is removed');
@@ -634,17 +635,19 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         # cannot replace it, so the write fails for a reason no caller could
         # have prevented.
         mkdir scalar(CWF::Common::run_marker_path('changeset')) or die $!;
+        my $rec = scalar(CWF::Common::capture_record_path('changeset'));
+        my $line = sprintf("run=%d-1-abcdef01 phase=implementation-exec reviewer=security sha256=%s\n",
+                           time - 60, 'a' x 64);
+        CWFTest::Fixtures::write_file($rec, $line);
         my ($run, $err) = begin_review_run(
             family => 'changeset', task => '273',
             phase => 'implementation-exec', scratch => $leaf);
         is($run, undef, 'no run id is returned when the marker could not be written');
         like($err, qr/cannot write run marker/,
              'and the reason names the failure, for the caller to exit 1 on');
-        # The record was emptied for a run that never started, and the previous
-        # run's marker still stands: its reports must read provenance unknown,
-        # never as plants, so the emptied record is removed.
-        ok(!-e scalar(CWF::Common::capture_record_path('changeset')),
-           'the emptied capture record is removed, not left empty');
+        # Task 318: the record is compacted, never emptied, so a failed marker
+        # write leaves the previous run's lines and its reports keep provenance.
+        is(CWFTest::Fixtures::read_file($rec), $line, 'a failed marker write keeps the record');
     }
 
     # -- an unreadable scratch leaf refuses rather than proceeding ------------
@@ -776,5 +779,231 @@ subtest 'stage: lock retry, literal pathspec, ls-files confirmation' => sub {
     chdir $cwd or die;
     done_testing;
 };
+
+# ---------------------------------------------------------------------------
+# Task 318: retention-based compaction under locks, the archive, the reaper
+# ---------------------------------------------------------------------------
+{
+    my $RET = CWF::Common::REVIEW_RETENTION();
+    my $NOW = time - 600;
+    my $fresh = sub {
+        my $base = tempdir(CLEANUP => 1);
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my ($parent) = CWF::Common::scratch_parent();
+        make_path("$parent/task-318", { mode => 0700 });
+        return ($base, $parent, "$parent/task-318");
+    };
+    my $rline = sub { my ($run, $lens) = @_;
+        sprintf("run=%s phase=implementation-exec reviewer=%s sha256=%s\n", $run, $lens // 'security', 'a' x 64) };
+    my $boundary = sub { my ($leaf, @log) = @_;
+        my @lines;
+        my @r = begin_review_run(family => 'changeset', task => '318', phase => 'implementation-exec',
+                                 scratch => $leaf, now => $NOW, log => sub { push @lines, $_[0] }, @log);
+        return (\@lines, @r);
+    };
+    local $CWF::ArtefactHelpers::LEDGER_COMPACT_BOUND  = 0.2;
+    local $CWF::ArtefactHelpers::CAPTURE_COMPACT_BOUND = 0.2;
+    local $CWF::IO::FLOCK_POLL = 0.01;
+
+    subtest '318: the record is compacted by retention, never reset' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $rec = scalar CWF::Common::capture_record_path('changeset');
+        my $held  = sprintf('%d-1-abcdef01', $NOW - 2 * 86400);
+        my $aged  = sprintf('%d-1-abcdef02', $NOW - $RET - 1);
+        my $other = sprintf('%d-1-abcdef03', $NOW - 100);
+        CWFTest::Fixtures::write_file($rec, $rline->($held) . $rline->($aged) . $rline->($other, 'privacy'));
+        my ($log, $run, $err) = $boundary->($leaf);
+        ok($run, 'boundary 1') or diag($err);
+        ($log, $run, $err) = $boundary->($leaf);
+        ok($run, 'boundary 2') or diag($err);
+        is(CWFTest::Fixtures::read_file($rec), $rline->($held) . $rline->($other, 'privacy'),
+           'a held report\'s line survives two boundaries; only the aged one went');
+    };
+
+    subtest '318: an unusable capture record is replaced, empty, and logged' => sub {
+        for my $case (['symlink', sub { symlink '/dev/null', $_[0] or die "symlink: $!" }],
+                      ['invalid-utf8', sub { CWFTest::Fixtures::write_file_bytes($_[0], "run=\xff\n") }]) {
+            my ($what, $plant) = @$case;
+            my ($base, $parent, $leaf) = $fresh->();
+            local $CWF::Common::SCRATCH_BASE = $base;
+            my $rec = scalar CWF::Common::capture_record_path('changeset');
+            $plant->($rec);
+            my ($log, $run, $err) = $boundary->($leaf);
+            ok($run, "$what: the boundary ran") or diag($err);
+            ok(!-l $rec && -f $rec && -z $rec, "$what: the record is a plain, empty file");
+            ok((grep { /capture record was unusable \(\Q$what\E\)/ } @$log), "$what: and the boundary says so");
+        }
+    };
+
+    # AC3 (NFR5): many rounds stay bounded, and capture still works after them.
+    subtest '318 AC3: a seeded run of many rounds stays under every bound' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $rec    = scalar CWF::Common::capture_record_path('changeset');
+        my $ledger = scalar CWF::Common::run_ledger_path();
+        my ($r, $l) = ('', '');
+        for my $i (1 .. 2000) {
+            my $run = sprintf('%d-%d-abcdef01', $NOW - $RET - 10 * $i, $i);
+            $r .= $rline->($run);
+            $l .= CWF::Common::ledger_entry_text("agent-$i", $run);
+            make_path("$parent/review-runs/$run", { mode => 0700 }) if $i <= 200;
+        }
+        my $young = sprintf('%d-1-abcdef02', $NOW - 60);
+        $r .= $rline->($young);
+        $l .= CWF::Common::ledger_entry_text('agent-young', $young);
+        CWFTest::Fixtures::write_file($rec, $r);
+        CWFTest::Fixtures::write_file($ledger, $l);
+        my ($log, $run, $err) = $boundary->($leaf);
+        ok($run, 'the boundary ran') or diag($err);
+        cmp_ok(-s $rec,    '<=', $CWF::Common::RECORD_MAX_BYTES, 'the capture record is under its bound');
+        cmp_ok(-s $ledger, '<=', $CWF::Common::RECORD_MAX_BYTES, 'the ledger is under its bound');
+        is(CWFTest::Fixtures::read_file($rec), $rline->($young), 'only the young record line is kept');
+        opendir(my $dh, "$parent/review-runs") or die "opendir: $!";
+        my @left = grep { CWF::Common::is_run_id($_) } readdir $dh;
+        closedir $dh;
+        is(scalar(grep { $_ ne $run } @left), 0, 'every aged run folder was swept');
+        ok(scalar CWF::Common::append_record($rec, $rline->($run)), 'and the record still takes a capture line');
+    };
+
+    subtest '318: the ledger keeps every line younger than retention, either family' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $ledger = scalar CWF::Common::run_ledger_path();
+        my $young = sprintf('%d-1-abcdef01', $NOW - 3 * 3600);   # past the join limit
+        my $plan  = sprintf('%d-1-abcdef02', $NOW - 60);          # the other family's open round
+        my $text = CWF::Common::ledger_entry_text('agent-a', $young)
+                 . CWF::Common::ledger_entry_text('agent-p', $plan);
+        CWFTest::Fixtures::write_file($ledger, $text);
+        $boundary->($leaf);
+        is(CWFTest::Fixtures::read_file($ledger), $text, 'nothing younger than retention dropped');
+    };
+
+    subtest '318: a held lock skips compaction and logs it' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $rec = scalar CWF::Common::capture_record_path('changeset');
+        my $aged = sprintf('%d-1-abcdef02', $NOW - $RET - 1);
+        CWFTest::Fixtures::write_file($rec, $rline->($aged));
+        my $lock = scalar CWF::Common::capture_lock_path('changeset');
+        my $pid = CWFTest::Fixtures::held_by_child(sub {
+            my ($held) = @_;
+            CWF::IO::with_flock($lock, 'sh', undef, sub { $held->(); sleep 5 });
+        });
+        my ($log, $run) = $boundary->($leaf);
+        kill 'TERM', $pid; waitpid $pid, 0;
+        ok($run, 'the boundary still opens the run');
+        is(CWFTest::Fixtures::read_file($rec), $rline->($aged), 'the record was not rewritten unlocked');
+        like("@$log", qr/capture-record compaction skipped: its lock is held/, 'logged');
+    };
+
+    subtest '318: a planted lock file is replaced and logged; a directory is unusable' => sub {
+        for my $which (qw(ledger capture)) {
+            for my $plant (qw(fifo symlink dir)) {
+                my ($base, $parent, $leaf) = $fresh->();
+                local $CWF::Common::SCRATCH_BASE = $base;
+                my $lock = $which eq 'ledger' ? scalar CWF::Common::run_ledger_lock_path()
+                                              : scalar CWF::Common::capture_lock_path('changeset');
+                my $file = $which eq 'ledger' ? scalar CWF::Common::run_ledger_path()
+                                              : scalar CWF::Common::capture_record_path('changeset');
+                my $aged = sprintf('%d-1-abcdef02', $NOW - $RET - 1);
+                CWFTest::Fixtures::write_file($file, $which eq 'ledger'
+                    ? scalar CWF::Common::ledger_entry_text('agent-x', $aged) . CWF::Common::ledger_entry_text('agent-y', sprintf('%d-1-abcdef03', $NOW))
+                    : $rline->($aged));
+                if    ($plant eq 'fifo')    { POSIX::mkfifo($lock, 0600) or die }
+                elsif ($plant eq 'symlink') { symlink("$base/target", $lock) or die }
+                else                        { mkdir $lock or die }
+                my ($log, $run, $err) = $boundary->($leaf);
+                ok($run, "$which/$plant: the run opens") or diag($err);
+                if ($plant eq 'dir') {
+                    like("@$log", qr/capture-lock-unusable: the lock file \Q$lock\E/, "$which/$plant: unusable, named");
+                    unlike(CWFTest::Fixtures::read_file($file) // '', qr/^$/, "$which/$plant: not compacted");
+                } else {
+                    like("@$log", qr/lock file \Q$lock\E was unusable \(\w[\w-]*\) — replaced/, "$which/$plant: replaced, logged");
+                    ok(-f $lock && !-l $lock, "$which/$plant: now a regular file");
+                    unlike(CWFTest::Fixtures::read_file($file) // '', qr/abcdef02/, "$which/$plant: compacted after the retry");
+                }
+                ok(!-e "$base/target", "$which/$plant: no symlink target created");
+            }
+        }
+    };
+
+    subtest '318: young lines past the bound are kept and the size logged' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        local $CWF::Common::RECORD_MAX_BYTES = 200;
+        my $rec = scalar CWF::Common::capture_record_path('changeset');
+        my $text = join '', map { $rline->(sprintf('%d-1-abcdef%02d', $NOW - $_, $_)) } 1 .. 5;
+        CWFTest::Fixtures::write_file($rec, $text);
+        my ($log) = $boundary->($leaf);
+        is(CWFTest::Fixtures::read_file($rec), $text, 'none dropped');
+        like("@$log", qr/capture record holds \d+ bytes of lines younger than retention, over its 200-byte read bound/,
+             'the size logged');
+    };
+
+    subtest '318: archive, marker symlink, unreadable ledger, reaper' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $marker = scalar CWF::Common::run_marker_path('changeset');
+        symlink("$base/elsewhere", $marker) or die;
+        my $ledger = scalar CWF::Common::run_ledger_path();
+        CWFTest::Fixtures::write_file($ledger, "garbage\n");
+        my $old = sprintf('%d-1-abcdef09', $NOW - $RET - 1);
+        make_path("$parent/review-runs/$old", { mode => 0700 });
+        CWFTest::Fixtures::write_file("$parent/review-runs/$old/security-review-output-implementation-exec.out", "x");
+        my ($log, $run, $err) = $boundary->($leaf);
+        ok($run, 'opened') or diag($err);
+        like("@$log", qr/run marker \Q$marker\E was a symlink — replaced/, 'the marker symlink replaced, logged');
+        ok(!-l $marker && !-e "$base/elsewhere", 'and not written through');
+        like("@$log", qr/launch ledger was unreadable \(malformed\) — deleted/, 'the unreadable ledger deleted, logged');
+        ok(-f "$parent/review-runs/$run/marker", 'the marker archived in its run directory');
+        is(CWFTest::Fixtures::read_file("$parent/review-runs/$run/marker"),
+           CWFTest::Fixtures::read_file($marker), 'byte for byte');
+        ok(!-e "$parent/review-runs/$old", 'an aged run directory reaped');
+        like("@$log", qr/held report security-review-output-implementation-exec\.out of review run \Q$old\E removed at retention/,
+             'its held report logged');
+    };
+
+    subtest '318: a failed archive fails the boundary' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        CWFTest::Fixtures::write_file("$parent/review-runs", 'not a directory');
+        my $marker = scalar CWF::Common::run_marker_path('changeset');
+        # The sweep replaces the planted entry first, so plant inside a fresh run
+        # id the boundary cannot predict: make review-runs/ unwritable instead.
+        my ($log, $run, $err) = $boundary->($leaf);
+        ok($run, 'a planted review-runs/ is swept, then the archive works') or diag($err);
+        SKIP: {
+            skip 'permission bits not enforced here', 2 if $> == 0;
+            chmod 0500, "$parent/review-runs" or die;
+            my (undef, $run2, $err2) = $boundary->($leaf);
+            chmod 0700, "$parent/review-runs";
+            ok(!$run2, 'an archive that cannot be written fails the boundary');
+            like($err2, qr/cannot archive run marker/, 'naming it');
+        }
+    };
+
+    subtest '318 FR5: a launch append during compaction is kept' => sub {
+        my ($base, $parent, $leaf) = $fresh->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        local $CWF::ArtefactHelpers::LEDGER_COMPACT_BOUND = 5;
+        my $ledger = scalar CWF::Common::run_ledger_path();
+        my $lock = scalar CWF::Common::run_ledger_lock_path();
+        my $young = sprintf('%d-1-abcdef01', $NOW);
+        CWFTest::Fixtures::write_file($ledger, scalar CWF::Common::ledger_entry_text('agent-a', $young));
+        # A launch holding the shared lock mid-append: compaction waits for it.
+        my $pid = CWFTest::Fixtures::held_by_child(sub {
+            my ($held) = @_;
+            CWF::IO::with_flock($lock, 'sh', undef, sub {
+                $held->();
+                select undef, undef, undef, 0.3;
+                CWF::IO::append_text($ledger, scalar CWF::Common::ledger_entry_text('agent-b', $young));
+            });
+        });
+        $boundary->($leaf);
+        waitpid $pid, 0;
+        like(CWFTest::Fixtures::read_file($ledger), qr/agent-b/, 'the concurrent append survived');
+    };
+}
 
 done_testing();

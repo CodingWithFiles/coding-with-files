@@ -113,7 +113,7 @@ my $ok = eval {
 
     # agent_id is what belongs_to_run needs. Without it a write would be
     # unattributable, which c- ranks below writing nothing: an unattributed
-    # artefact is what the foreign-run straggler refusal exists to prevent.
+    # artefact is what holding a straggler's late report exists to prevent.
     #
     # That a subagent's PreToolUse payload carries agent_id was measured by Task
     # 241 on `Bash` calls; that it holds for SubagentHandback is an inference,

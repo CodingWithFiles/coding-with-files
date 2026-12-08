@@ -62,15 +62,22 @@ use Exporter 'import';
 use File::Basename qw(basename);
 use Digest::SHA qw(sha256_hex);
 use CWF::SecurityReview qw(classify_message classify_text overwrite_licensed);
-use CWF::IO qw(decode_text encode_text read_bytes write_bytes);
+use CWF::IO qw(decode_text encode_text read_bytes write_bytes with_flock);
 use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic append_record
                    read_run_marker run_ledger_path read_ledger_entry
                    capture_record_path capture_record_line
-                   capture_record_admits);
-use CWF::ReportPreserve qw(preserved_run_dir preserve_lens);
+                   capture_record_admits capture_lock_path round_file_path RUN_MARKER_TTL);
+use CWF::ReportPreserve qw(preserved_run_dir preserve_lens held_read held_write
+                           held_move_aside held_path held_name aside_name);
 
 our @EXPORT_OK = qw(capture_report warn_nonwrite);
+
+# Seconds a capture waits for its family's capture lock (Task 318, c- D5); a
+# test sets it sub-second. Short because the capture hooks run under a 5 s
+# harness timeout: a capture that waits longer is killed and its report lost,
+# where one that gives up is held and can be refreshed.
+our $CAPTURE_LOCK_BOUND = 2;
 
 # Diagnostics live OUTSIDE the task scratch leaf: they are a cross-run record,
 # and the leaf is per-task. (They were put here when the run boundary still
@@ -131,7 +138,7 @@ sub diag {
 #   2. the hook DESTROYED something — the cross-round overwrite below. That is
 #      the only branch here that removes a previous round's report, and it must
 #      not be the one branch nobody sees in the turn it happens.
-# The ordinary monotonic and foreign-run refusals stay on `diag` alone: those
+# The ordinary monotonic and membership refusals stay on `diag` alone: those
 # are the mechanism working, and they lose nothing.
 #
 # The prefix is basename($0), not a literal: with two hooks sharing this path, a
@@ -145,66 +152,88 @@ sub warn_nonwrite {
     return;
 }
 
-# Decide whether this stopping/handing-back subagent belongs to the run its
-# marker names (Task 273). Returns 1 to proceed with the capture, 0 to refuse.
+# Which run does this reviewer belong to, and is that run still open? (Task 318,
+# D1; Task 273 before it). The one membership answer every component shares.
 #
-# THE CASE THIS EXISTS FOR. A reviewer launched in run N that is still running
-# when run N+1 opens reads N+1's marker here — it has no way to know otherwise,
-# because the payload carries no launch time and no run field. Its stale report
-# was therefore written under N+1's name, landed first, and made the genuine
-# run-N+1 report fail the monotonic gate below as a non-upgrade. The launch
-# ledger, written by subagentstart-changeset-review-ledger, is the only record
-# of which run actually launched this agent_id.
+# belongs_to_run($family, $agent_id, $reviewer, \%marker, now => …)
+#   -> ('current' | 'late' | 'unledgered', \%run_marker) / (undef, $token)
+# \%marker is the family's current marker, read TTL-exempt.
 #
-# WHICH WAY EACH FAILURE FALLS, and they are not the same way:
+# A reviewer belongs to the run its LEDGER ENTRY names, however long it runs.
+# Age decides only whether a reviewer with no entry may join: the join limit
+# (RUN_MARKER_TTL). Whether the run is still OPEN is two facts, neither age:
+# the current marker still names it, and its round file does not exist yet.
 #
-#   - the ledger says a DIFFERENT run   -> refuse. This is the straggler, and
-#                                          capturing it is the bug.
-#   - the ledger says the SAME run      -> proceed. The ordinary case.
-#   - no entry for this agent_id        -> PROCEED, with a diagnostic. This is
-#     ("unledgered")                       the guaranteed state of the first
-#                                          round after a ship, because hooks
-#                                          load at session start and the start
-#                                          hook was not registered when this
-#                                          reviewer launched. Refusing here
-#                                          would discard a whole real round.
-#   - the ledger cannot be read at all  -> PROCEED, with a diagnostic. An
-#                                          unusable ledger is not evidence
-#                                          against a report.
+#   - the ledger names the current run   -> `current`, or `late` once its
+#                                           round file exists
+#   - the ledger names ANOTHER run       -> `late`, against that run's
+#                                           archived marker; `late-unplaceable`
+#                                           when it is missing or fails a check
+#                                           (a forged or future-dated entry
+#                                           attributes nothing)
+#   - no entry, or no readable ledger    -> `unledgered`, within the join limit
+#     (the first round after a ship)        (`late` once the round file exists);
+#                                           past it, `expired` (Task 273)
 #
-# So the refusal is narrow by construction: it fires only on positive evidence
-# of a mismatch, never on the absence of evidence. That is the right asymmetry
-# for a capture path whose failure mode is losing a real reviewer's work.
+# A late report is HELD in its run's directory, never written into a recorded
+# round: only an explicit refresh takes it in. No run id is logged — the
+# ledger and marker are untrusted input; the reviewer name is roster-checked.
 sub belongs_to_run {
-    my ($agent_id, $reviewer, $run) = @_;
+    my ($family, $agent_id, $reviewer, $info, %opt) = @_;
+    my $now = $opt{now} // time;
 
-    unless (defined $agent_id && !ref $agent_id) {
-        diag(
-            "attribution unavailable: no agent_id in the payload for $reviewer");
-        return 1;
+    my $launched_under;
+    if (defined $agent_id && !ref $agent_id) {
+        my ($ledger, $perr) = run_ledger_path();
+        if (defined $ledger) {
+            my $lerr;
+            ($launched_under, $lerr) = read_ledger_entry($ledger, $agent_id);
+            diag("attribution unavailable ($lerr): $reviewer has no launch record")
+                unless defined $launched_under;
+        } else {
+            diag("attribution unavailable: no ledger path ($perr) for $reviewer");
+        }
+    } else {
+        diag("attribution unavailable: no agent_id in the payload for $reviewer");
     }
-    my ($ledger, $perr) = run_ledger_path();
-    unless (defined $ledger) {
-        diag(
-            "attribution unavailable: no ledger path ($perr) for $reviewer");
-        return 1;
+
+    if (defined $launched_under && $launched_under ne $info->{run}) {
+        my ($archived, $aerr) = CWF::ReportPreserve::read_archived_marker($family, $launched_under,
+                                                                          now => $now);
+        return ('late', $archived) if $archived;
+        diag("capture refused (late-unplaceable): $reviewer was launched under another review "
+           . "run whose archived marker is unusable ($aerr)");
+        return (undef, 'late-unplaceable');
     }
-    my ($launched_under, $lerr) = read_ledger_entry($ledger, $agent_id);
     unless (defined $launched_under) {
-        diag(
-            "attribution unavailable ($lerr): capturing $reviewer without a launch record");
-        return 1;
+        my $age = $now - $info->{epoch};
+        if ($age > RUN_MARKER_TTL) {
+            diag("capture refused (expired): $reviewer has no launch record and the "
+               . "$family run marker is past the join limit");
+            return (undef, 'expired');
+        }
     }
-    return 1 if $launched_under eq $run;
+    my $kind = defined $launched_under ? 'current' : 'unledgered';
+    return (_round_recorded($family, $info, $reviewer) ? 'late' : $kind, $info);
+}
 
-    # NO run id in the message. The marker is untrusted input, a run id could
-    # in principle carry a newline, and this log is read by an agent at the
-    # closure gate — a forged line there is a forged finding. The reviewer name
-    # comes from a closed roster and is safe to name.
-    diag(
-        "capture refused (foreign-run): $reviewer was launched under a different "
-      . "review run than the one currently marked");
-    return 0;
+# Has the marker's run already been recorded (its round file exists)? A task
+# directory that cannot be resolved answers no, logged: today's behaviour.
+sub _round_recorded {
+    my ($family, $info, $reviewer) = @_;
+    # A config warning is announced as the preserve path announces it (the
+    # config read is cached, so whichever runs first says it once).
+    my ($run, $cause) = eval { local $SIG{__WARN__} = \&_announce_warning;
+                               preserved_run_dir($family, marker => $info, create => 0,
+                                                 prog => basename($0)) };
+    unless ($run) {
+        diag("round-file test unavailable (" . ($cause // 'internal-error')
+           . ") for $reviewer — capturing into the current round");
+        return 0;
+    }
+    my $round = round_file_path($run->{task_dir}, family => $family, phase => $run->{phase},
+                                key => $run->{key});
+    return defined $round && (-e $round || -l $round) ? 1 : 0;
 }
 
 # Read $target for the monotonic comparison. Returns:
@@ -283,41 +312,48 @@ sub capture_report {
     # corruption or tampering. The single "no usable run marker" line this
     # replaces named all four identically, which made the log unable to answer
     # the only question anyone brings to it.
-    my ($info, $merr) = read_run_marker($family);
+    # TTL-EXEMPT (Task 318): a ledgered reviewer belongs to its run however
+    # long it runs; belongs_to_run applies the join limit to the unledgered.
+    my ($info, $merr) = read_run_marker($family, ttl => 'exempt');
     unless ($info) {
         warn_nonwrite(
             "capture skipped: $family run marker unusable ($merr) for $reviewer");
         return;
     }
-    my ($task, $phase) = @{$info}{qw(task phase)};
 
-    return unless belongs_to_run($agent_id, $reviewer, $info->{run});
+    # The membership decision (with its round-file test) and the write run in
+    # ONE hold of the family's capture lock, so a capture either lands before
+    # the record step (and is classified) or sees the round file and is held.
+    # Without the lock the decision is made unlocked and any non-refusal is
+    # HELD: a held report can never corrupt a record (c- D5).
+    my @result;
+    my ($lock, $lerr) = capture_lock_path($family);
+    my ($got, $why) = defined $lock
+        ? with_flock($lock, 'ex', $CAPTURE_LOCK_BOUND, sub {
+              @result = _capture($reviewer, $family, $agent_id, $msg, $info, 0) })
+        : ('unlockable', $lerr);
+    return @result if $got eq 'locked';
+    diag("capture lock " . ($got eq 'timeout' ? 'busy' : "unusable ($why)")
+       . " for $reviewer — deciding unlocked; the report is held, not recorded");
+    return _capture($reviewer, $family, $agent_id, $msg, $info, 1);
+}
 
-    # scratch_dir re-validates the task number and applies the two-level
-    # symlink-attack guard on a freshly-formed path.
-    my ($scratch, $serr) = scratch_dir($task);
-    unless (defined $scratch) {
-        warn_nonwrite("capture skipped: scratch unavailable ($serr) for $reviewer task $task");
-        return;
-    }
+# The decision and the gate, given the current marker. $force_hold: the lock
+# was not had, so any accepted report goes to the held store.
+sub _capture {
+    my ($reviewer, $family, $agent_id, $msg, $info, $force_hold) = @_;
+    my ($kind, $run) = belongs_to_run($family, $agent_id, $reviewer, $info);
+    return unless defined $kind;
+    my $phase = $run->{phase};
 
-    my $target = review_report_path($scratch, $reviewer, $phase);
-    unless (defined $target) {
-        warn_nonwrite("capture skipped: no path formed for $reviewer phase $phase");
-        return;
-    }
-
-    # Defence in depth for the stop hook's ack_reason interpolation, whose sole
-    # interpolated value is this path. Every component is already validated
-    # above; this asserts the composed result rather than trusting that
-    # composition preserved it.
-    if ($target =~ /[\r\n]/) {
-        warn_nonwrite("capture skipped: target path contains a newline for $reviewer");
-        return;
-    }
+    my $t = ($kind eq 'late' || $force_hold)
+        ? _held_target($run, $reviewer)
+        : _slot_target($run, $reviewer);
+    return unless $t;
+    my $target = $t->{path};
 
     # --- The monotonic gate ---------------------------------------------
-    my ($state, $existing, $mtime) = read_existing($target);
+    my ($state, $existing, $mtime) = $t->{read}->();
     if ($state == -1) {
         warn_nonwrite(
             "capture refused: cannot read existing $target ($existing) for $reviewer — refusing to overwrite");
@@ -335,7 +371,7 @@ sub capture_report {
     # exists to prevent. A wrong "current" costs nothing: the monotonic rule
     # still admits a genuine verdict-bearing upgrade. An undeterminable mtime
     # therefore falls through to the monotonic rule, not to stale.
-    if ($state == 1 && overwrite_licensed($mtime, $info->{epoch})) {
+    if ($state == 1 && overwrite_licensed($mtime, $run->{epoch})) {
         warn_nonwrite(
             "capture: $target predates this review run — OVERWRITING a previous "
           . "round's report for $reviewer");
@@ -358,14 +394,14 @@ sub capture_report {
     # while the classify's `<=` gate discarded it — so the lens ended
     # capture-absent (Task 281 round 4). A move destroys nothing either way.
     if ($state == 1) {
-        my ($admitted, $why) = capture_record_admits($info->{run}, $phase, $reviewer,
+        my ($admitted, $why) = capture_record_admits($run->{run}, $phase, $reviewer,
                                                      $existing);
         if (!defined $admitted) {
             diag("capture provenance unknown ($why) for $reviewer — the monotonic rule decides");
         }
         elsif (!$admitted) {
-            my $in_first_second = defined $mtime && $mtime == $info->{epoch};
-            return unless _move_aside($target, $existing, $reviewer,
+            my $in_first_second = defined $mtime && $mtime == $run->{epoch};
+            return unless _move_aside($t, $existing, $reviewer,
                                       ambiguous => $in_first_second);
             $state = 0;
         }
@@ -412,7 +448,7 @@ sub capture_report {
     # `capture-absent`. Recreating the record would make the run's earlier
     # reports read as plants.
     my ($record, $rerr) = capture_record_path($family);
-    my ($line,   $lerr) = capture_record_line($info->{run}, $phase, $reviewer, $octets);
+    my ($line,   $lerr) = capture_record_line($run->{run}, $phase, $reviewer, $octets);
     my ($appended, $awhy) = (defined $record && defined $line)
         ? append_record($record, $line) : (0, $rerr // $lerr);
     if (!$appended && ($awhy eq 'absent' || $awhy eq 'not-regular')) {
@@ -426,21 +462,82 @@ sub capture_report {
           . "report for $reviewer, which verifiers will not trust");
     }
 
-    unless (eval { write_bytes($target, $octets, mode => 0600); 1 }) {
+    unless ($t->{write}->($octets)) {
         warn_nonwrite("capture failed: cannot write $target for $reviewer");
         return;
+    }
+    if ($t->{held}) {
+        warn_nonwrite("capture: the $reviewer report is held at $target — its round was already "
+                    . 'recorded or its run is not the current one; the record step names it');
+        return ($target, $family, $state == 1 ? 'upgrade' : 'create');
     }
 
     # A `findings` report is placed in the task tree now, from these octets, so
     # it no longer lives only in /tmp until the REDUCE. `classify_text`, not
-    # classify_message: the same parser in-process, so no new subprocess.
-    _preserve_at_capture($info, $family, $reviewer, $octets)
+    # classify_message: the same parser in-process, so no new subprocess. Not
+    # for a held report: its round is decided by the refresh.
+    _preserve_at_capture($run, $family, $reviewer, $octets)
         if classify_text($msg) eq 'findings';
     # $state is read AFTER the stale-overwrite branch above, deliberately:
     # replacing a previous round's report is a 'create' for this round, and the
     # stop hook's matcher-miss warning should fire on it for the same reason it
     # fires on a genuinely absent target — the hand-back hook did not write.
     return ($target, $family, $state == 1 ? 'upgrade' : 'create');
+}
+
+# The two targets the one gate runs against (Task 318): the round's scratch
+# slot, or the run directory's held file. Each is three callbacks — read
+# (read_existing's three-way answer), aside (-> (1, $aside) / (0, $why)) and
+# write (-> true on success) — so a held file is never reached by a path that
+# skips the gate. Returns undef, logged, when no target can be formed.
+sub _slot_target {
+    my ($run, $reviewer) = @_;
+    my ($task, $phase) = @{$run}{qw(task phase)};
+    # scratch_dir re-validates the task number and applies the two-level
+    # symlink-attack guard on a freshly-formed path.
+    my ($scratch, $serr) = scratch_dir($task);
+    unless (defined $scratch) {
+        warn_nonwrite("capture skipped: scratch unavailable ($serr) for $reviewer task $task");
+        return;
+    }
+    my $target = review_report_path($scratch, $reviewer, $phase);
+    unless (defined $target) {
+        warn_nonwrite("capture skipped: no path formed for $reviewer phase $phase");
+        return;
+    }
+    # Defence in depth for the stop hook's ack_reason interpolation, whose sole
+    # interpolated value is this path.
+    if ($target =~ /[\r\n]/) {
+        warn_nonwrite("capture skipped: target path contains a newline for $reviewer");
+        return;
+    }
+    return {
+        path  => $target,
+        read  => sub { read_existing($target) },
+        aside => sub { my $aside = aside_name($target);
+                       rename($target, $aside) ? (1, $aside) : (0, "$!") },
+        # write_bytes' same-dir temp + rename REPLACES a planted symlink rather
+        # than writing through it.
+        write => sub { eval { write_bytes($target, $_[0], mode => 0600); 1 } },
+    };
+}
+
+sub _held_target {
+    my ($run, $reviewer) = @_;
+    my ($id, $phase) = @{$run}{qw(run phase)};
+    my $name = held_name($reviewer, $phase);
+    unless (defined $name) {
+        warn_nonwrite("capture skipped: no held name formed for $reviewer phase $phase");
+        return;
+    }
+    my $path = held_path($id, $name);
+    return {
+        held  => 1,
+        path  => $path,
+        read  => sub { held_read($id, $reviewer, $phase) },
+        aside => sub { held_move_aside($id, $reviewer, $phase) },
+        write => sub { (held_write($id, $reviewer, $phase, $_[0]))[0] },
+    };
 }
 
 # Move a report the capture record does not list out of the reviewer's slot.
@@ -455,13 +552,14 @@ sub capture_report {
 # which says so in place of the tamper wording.
 # Returns 1 when moved, 0 when refused.
 sub _move_aside {
-    my ($target, $octets, $reviewer, %opt) = @_;
+    my ($t, $octets, $reviewer, %opt) = @_;
     my $ambiguous = $opt{ambiguous};
-    my $aside = "$target.untrusted-" . time . "-$$";
-    unless (rename $target, $aside) {
+    my $target = $t->{path};
+    my ($moved, $aside) = $t->{aside}->();
+    unless ($moved) {
         warn_nonwrite(
             "capture refused: $target is not in this run's capture record and could "
-          . "not be moved aside ($!) for $reviewer — refusing to overwrite");
+          . "not be moved aside ($aside) for $reviewer — refusing to overwrite");
         return 0;
     }
     my $what = $ambiguous
@@ -472,6 +570,17 @@ sub _move_aside {
         "capture: $target $what — moved aside to $aside "
       . "(sha256 " . sha256_hex($octets) . ', ' . length($octets) . " octets) for $reviewer");
     return 1;
+}
+
+# A __WARN__ handler: the warning to the session and the log, one line,
+# escaped HERE so its safety does not rest on the caller. Each distinct
+# warning once per hook run: the round-file test and the preserve both read the
+# same config.
+my %ANNOUNCED;
+sub _announce_warning {
+    (my $w = join '', @_) =~ s/\n\z//;
+    $w =~ s/([^\x20-\x7e])/sprintf('\\x{%x}', ord $1)/ge;
+    warn_nonwrite($w) unless $ANNOUNCED{$w}++;
 }
 
 # Place the preserved report for a `findings` capture (Task 281 D1). NEVER
@@ -496,11 +605,7 @@ sub _preserve_at_capture {
         # misses U+061C and the zero-width format characters; not printable(),
         # which also escapes ' and \ and so would escape a caller's
         # already-escaped value a second time.
-        local $SIG{__WARN__} = sub {
-            (my $w = join '', @_) =~ s/\n\z//;
-            $w =~ s/([^\x20-\x7e])/sprintf('\\x{%x}', ord $1)/ge;
-            warn_nonwrite($w);
-        };
+        local $SIG{__WARN__} = \&_announce_warning;
         my $run;
         ($run, $cause, $detail) = preserved_run_dir($family, marker => $info,
                                                     prog => basename($0));

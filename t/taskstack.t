@@ -227,6 +227,18 @@ subtest 'NFR5: hook context never waits on a held lock' => sub {
     waitpid $pid, 0;
 };
 
+subtest 'with_lock: blocking waits, a nested call runs, context is kept' => sub {
+    on_branch('master');
+    my $pid = CWFTest::Fixtures::held_by_child(sub {
+        my ($held) = @_;
+        with_lock(sub { $held->(); select undef, undef, undef, 0.5 });
+    });
+    my $ran = with_lock(sub { 'outer:' . with_lock(sub { 'inner' }) });
+    is($ran, 'outer:inner', 'waited for the holder, then nested');
+    waitpid $pid, 0;
+    is_deeply([ with_lock(sub { (1, 2, 3) }) ], [1, 2, 3], 'list context passed through');
+};
+
 subtest 'end_guard: refusal, rollback and the on-disk re-check' => sub {
     on_branch('bugfix/2-delta');
     clear_stack();

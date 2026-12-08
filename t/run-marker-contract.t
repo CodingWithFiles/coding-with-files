@@ -13,6 +13,7 @@ use utf8;
 use Test::More;
 use File::Temp ();
 use File::Path ();
+use File::Basename ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::IO ();
@@ -195,6 +196,70 @@ subtest 'TC-7: list and scalar context for every new sub' => sub {
 
     ok(defined scalar(run_ledger_path()), 'run_ledger_path in scalar context');
     ok(defined scalar(ledger_entry_text('agent-1', $RUN_A)), 'ledger_entry_text in scalar context');
+};
+
+# ---------------------------------------------------------------------------
+# Task 318 — archived-marker reads, retention and the lock paths
+# ---------------------------------------------------------------------------
+subtest '318: read_run_marker(path =>) keeps every refusal' => sub {
+    my ($guard, $base, $parent) = fresh_base();
+    local $CWF::Common::SCRATCH_BASE = $base;
+    my $now = 1_800_000_000;
+    my $p = "$parent/archived-marker";
+    my $run = sprintf('%d-1-abcdef01', $now - 5 * 86400);
+
+    write_file($p, scalar(run_marker_text(task => '318', phase => 'implementation-exec', run => $run)));
+    my ($info, $err) = read_run_marker('changeset', path => $p, ttl => 'exempt', now => $now);
+    ok($info, 'an old archived marker reads TTL-exempt') or diag($err);
+    is($info->{run}, $run, 'its run id is the one written');
+    my (undef, $e) = read_run_marker('changeset', path => $p, now => $now);
+    is($e, 'expired', 'without the exemption the join limit still applies');
+
+    write_file($p, scalar(run_marker_text(task => '318', phase => 'implementation-exec',
+                                          run => sprintf('%d-1-abcdef01', $now + 60))));
+    (undef, $e) = read_run_marker('changeset', path => $p, ttl => 'exempt', now => $now);
+    is($e, 'expired', 'future-dated is refused under exemption');
+
+    write_file($p, "task=318\nphase=implementation-exec\nrun=nope\n");
+    (undef, $e) = read_run_marker('changeset', path => $p, ttl => 'exempt', now => $now);
+    is($e, 'malformed', 'malformed');
+
+    write_file($p, 'x' x ($CWF::Common::RECORD_MAX_BYTES + 1));
+    (undef, $e) = read_run_marker('changeset', path => $p, ttl => 'exempt', now => $now);
+    is($e, 'unreadable', 'oversize');
+
+    unlink $p;
+    symlink("$parent/elsewhere", $p) or die;
+    (undef, $e) = read_run_marker('changeset', path => $p, ttl => 'exempt', now => $now);
+    is($e, 'unreadable', 'symlink');
+
+    unlink $p;
+    require POSIX;
+    POSIX::mkfifo($p, 0600) or die;
+    (undef, $e) = read_run_marker('changeset', path => $p, ttl => 'exempt', now => $now);
+    is($e, 'unreadable', 'FIFO, without hanging');
+};
+
+subtest '318: retention, the record bound and the lock paths' => sub {
+    my ($guard, $base, $parent) = fresh_base();
+    local $CWF::Common::SCRATCH_BASE = $base;
+    is(CWF::Common::REVIEW_RETENTION(), 259200, 'retention is 72 hours');
+    cmp_ok(CWF::Common::REVIEW_RETENTION(), '>', RUN_MARKER_TTL, 'and longer than the join limit');
+    is($CWF::Common::RECORD_MAX_BYTES, 262144, 'the record bound is 256 KiB');
+
+    my ($l, $lerr) = CWF::Common::run_ledger_lock_path();
+    ok(defined $l, 'ledger lock, list context') or diag($lerr);
+    is(scalar(CWF::Common::run_ledger_lock_path()), $l, 'ledger lock, scalar context');
+    is(File::Basename::dirname($l), File::Basename::dirname(scalar run_ledger_path()),
+       'beside the ledger');
+
+    my ($cs) = CWF::Common::capture_lock_path('changeset');
+    my $pl = scalar(CWF::Common::capture_lock_path('plan'));
+    ok(defined $cs && defined $pl, 'a capture lock per family, both contexts');
+    isnt($cs, $pl, 'the families do not share one');
+    isnt($cs, $l, 'nor the ledger lock');
+    my (undef, $uerr) = CWF::Common::capture_lock_path('nonesuch');
+    is($uerr, 'unknown_family', 'an unknown family refuses by name');
 };
 
 # ---------------------------------------------------------------------------
@@ -425,7 +490,7 @@ subtest 'TC-17: oversize, non-regular and symlinked ledgers are refused' => sub 
     my (undef, $absent) = read_ledger($path);
     is($absent, 'absent', 'an absent ledger is absent — distinct from unreadable');
 
-    write_file($path, "agent_id=a1 run=$RUN_A\n" x 4000);
+    write_file($path, 'x' x ($CWF::Common::RECORD_MAX_BYTES + 1));
     my (undef, $over) = read_ledger($path);
     is($over, 'oversize', 'a ledger past the size cap is refused unread');
     unlink $path;

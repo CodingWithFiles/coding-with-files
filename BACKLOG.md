@@ -2263,43 +2263,6 @@ Scope: make the audience split unmissable at the point of first contact.
 Pairs with the provenance-labelling bugfix; that one stops the mistake being silent, this one
 stops it being made.
 
-## Task: security-review-classify does not check its own stdout
-
-### UID: naCRIOVDaM4yh8IM7Iu9_A
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 239
-
-`security-review-classify` never checks its own output. Every `print` in discovery mode
-discards its return value and `STDOUT` is never explicitly closed with a checked result before
-`exit 0`.
-
-On `ENOSPC`, a full pipe buffer, or a closed pipe, the helper emits **truncated stdout with
-exit 0** — fewer lines than there were reviewers — while the exec SKILLs' own prose tells the
-caller that exit 0 means classification was performed and exit 1 is a usage error. A reviewer
-whose line was lost to a short write is then indistinguishable from one that was never
-launched.
-
-This is the exact "silence reads as success" failure Task 239 exists to remove, still present
-in the **signal-carrying stream**. The irony is worth recording: Task 239 fixed precisely this
-class of bug in `CWF::Common::append_diagnostic` (folding `close`'s return into the result) for
-a *best-effort diagnostic log*, while the stream that actually carries the verdicts stayed
-unchecked. `.cwf/docs/` best-practice corpus io.md #129 ("never open, close, or print without
-checking the result") and #130 ("an implicit close discards its return value, so a flush
-failure is lost — the rule matters most for writes") both bite here.
-
-Scope:
-- Check the prints, or add a checked `close STDOUT` before exit, and fail **loudly** on a short
-  write.
-- Requires an owner decision on the exit-code taxonomy: `1` is already spoken for by usage
-  errors, and the whole point is that the caller must be able to tell "output incomplete" from
-  "usage wrong" from "shortfall reported". A third code, or a sentinel final line, are the two
-  obvious shapes.
-- Task 239's `--expect` reconciliation partially mitigates this (a *totally* empty run is now a
-  hard exit 1 rather than empty stdout) but does not close it: a partial write still passes.
-
-Identified in Task 239 f-implementation-exec changeset review (best-practice, round 2).
-
 ## Task: --expect is validated by pattern, not against the CWF::Common roster
 
 ### UID: hG4gX5uGFCJmQFgWqB91FA
@@ -2418,102 +2381,6 @@ Scope:
   `unlike` on a comma-joined five-name literal would stop the exemplar silently re-hardcoding.
 
 Identified in Task 239 f-implementation-exec changeset review (improvements + robustness, round 2).
-
-## Task: tmp-paths.md does not admit the parent-level run marker
-
-### UID: FrnqtFhWc4zU7I3dNz01Lg
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 239
-
-`.cwf/docs/conventions/tmp-paths.md` says "Use the leaf — `/tmp/claude-<euid>/cwf<dashed>/task-<num>/`
-— for every scratch artefact produced during the task", and describes the parent as the
-operator-facing unit where "the `task-<num>/` leaves beneath it show what is live vs. deletable".
-
-Task 239's run marker (`<scratch-parent>/changeset-review-run`) is the first non-leaf artefact
-placed there, and the convention was not updated to admit it.
-
-The forcing constraint is real and argued in the code: the SubagentStop hook knows neither the
-task number nor the phase — it is *reading the marker to learn them* — so it cannot form the
-leaf path to look in. The convention also already has the idiom for this: its "Out of scope"
-section names the `pretooluse-bash-tool-check` state dir as a deliberate exception. The
-exception belongs there rather than only in a helper's comment block.
-
-Note also that Task 239's own `d-implementation-plan.md` constraint says "any sidecar,
-diagnostics file or marker is placed via `CWF::Common::scratch_dir`", which the marker does not
-satisfy literally — so the plan and the implementation disagree on paper even though the
-implementation is right.
-
-Scope:
-- Add the run marker to `tmp-paths.md`'s exception list with its forcing constraint, alongside
-  the existing `pretooluse-bash-tool-check` precedent.
-- While there: `.cwf/docs/skills/security-review.md`'s Path B text refers to the marker as
-  "(see the glossary)" in plain prose with no path or anchor, where
-  `docs/conventions/cross-doc-references.md` prefers `` `.cwf/docs/glossary.md#run-marker` ``.
-  The glossary entry itself is correctly formed and indexed.
-
-Identified in Task 239 f-implementation-exec changeset review (misalignment, rounds 1 and 2).
-
-## Task: Changeset-review capture hardening (FIFO stall, marker parent, tampering signal)
-
-### UID: kkBgZx3FD-asnX--kJuY6Q
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 239
-
-Small hardening items on the changeset-review capture path, each raised in the Task 239 exec
-review and each bounded enough that fixing it in-phase was not warranted. Grouped because they
-sit in the same two files and would be one sitting's work.
-
-**1. A FIFO at the marker path stalls the fail-open hook.**
-`sysopen($fh, $marker, O_RDONLY|O_NOFOLLOW)` in `subagentstop-changeset-review-capture` blocks
-indefinitely on a planted FIFO, hanging the hook until the harness timeout. This is the one way
-the hook's declared FAIL-OPEN invariant degrades into a stall rather than a pass-through. Not
-introduced by Task 239's `O_NOFOLLOW` change — the prior `-l`-then-`open` form blocked
-identically — but that change is where the guard now belongs. An `-f $fh` fstat immediately
-after the sysopen closes it.
-
-**2. The marker is read through an unvalidated parent.**
-`capture_report` reaches the marker via `scratch_parent()` — pure string arithmetic with no
-filesystem defences — *before* `scratch_dir()` applies the base/parent symlink guard.
-`O_NOFOLLOW` protects only the final component, so intermediate directories under
-world-writable `/tmp` are traversed unchecked. Blast radius is closed downstream (the write
-target is re-derived through `scratch_dir`, which re-runs the mkdir/lstat triad and returns
-`symlink_parent`), so a forged marker can at worst divert a report into another *valid* task's
-leaf — surfacing as `capture-absent`, the fail-safe direction. The reader cannot reproduce the
-writer's ordering because the task number comes *from* the marker; an explicit `lstat` on base
-and parent before the read is the available equivalent.
-
-**3. The marker writer no longer leaves a tampering signal.**
-Task 239 moved the write to `atomic_write_text` for atomicity. `rename` *replaces* a pre-planted
-symlink where the previous `sysopen ... O_NOFOLLOW` would have failed loudly with
-`cannot write run marker` + exit 1. Both are safe — neither writes through the link — but the
-signal is gone, and the reader (which refuses and logs) and the writer now disagree about
-whether tampering is worth reporting. Given the standing "surface security signals, never
-smooth them" position this deserves an explicit decision, not silence. The sweep loop above it
-behaves the same way (`next if -l …` skips without warning), so the file is at least internally
-consistent.
-
-**4. No test pins the marker writer's symlink-replacement property.**
-`TC-SYMLINK` pins it for the `.out` and `TC-6d` pins the reader's refusal, but the marker writer
-has no equivalent, so a regression in `atomic_write_text` would be silent here.
-
-**5. `append_diagnostic` does not neutralise embedded newlines.**
-`chomp` strips only one *trailing* newline, so an interior one yields multiple log records from
-one call. Safe at all current callers (single-line JSON or validated tokens), but the capture
-diagnostics interpolate repo-derived paths and a POSIX directory name may legally contain a
-newline. A `s/\n/\\n/g` in the shared appender closes it once for every caller — which is the
-argument Task 239 itself made for centralising the appender.
-
-**6. Latent hazard for future callers of `atomic_write_text`.**
-It calls `File::Path::make_path` when the target directory is absent, at umask defaults with no
-symlink guard. Both Task 239 call sites are safe *only* because `scratch_dir()` has already
-forced 0700 creation of base and parent. A future caller writing to a scratch path without that
-prior call would silently create the level at umask perms under world-writable `/tmp`. Worth a
-comment on the helper at minimum.
-
-Identified in Task 239 f-implementation-exec changeset review (security + robustness +
-best-practice, rounds 1 and 2).
 
 ## Task: Perl house style vs corpus: return undef, and undocumented public subs
 
@@ -2843,68 +2710,6 @@ task invents a name. The corpus already carries at least nine spellings — `Pla
 Naming it in `c-design-plan.md.template`, with the 211 shape as the example, fixes the class.
 
 Identified in Task 239 f-implementation-exec changeset review (improvements, round 4).
-
-## Task: Test the capture hook's fail-open write-failure branch (planned TC-5, never implemented)
-
-### UID: xweM9E1karlc4qd1efzjYw
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 239
-
-`.cwf/scripts/hooks/subagentstop-changeset-review-capture` has **no test for its write-failure
-branch**, which is the branch that matters most for a hook.
-
-Task 239's `e-testing-plan.md` planned it as TC-5:
-
-> **TC-5**: Write failure is fail-open and traced — given a non-writable scratch dir, then
-> exit 0, stdout empty, exactly one line appended to the diagnostics log, no die-through.
-
-It was never implemented. `t/subagentstop-changeset-review-capture.t` contains no `0500`, no
-`non-writable`, and no assertion against the diagnostics log; the file passes because the test
-is absent, not because the case was proven. Confirmed by grep during Task 239's g-phase.
-
-Partial cover exists but does not close it: `t/common.t` proves `append_diagnostic()` is itself
-fail-open and swallows a failed open. What is untested is that the **hook calls it** when the
-report write fails, and still exits 0 with empty stdout.
-
-Why it matters more than a typical coverage gap: a SubagentStop hook that dies on an unwritable
-scratch dir **traps the subagent**. The whole of Task 239 exists because this hook silently did
-nothing; the opposite failure — it loudly does too much — is uncovered by any assertion. The
-fail-open invariant is currently a comment plus a code path, which is the state the testing plan
-explicitly said it should not be left in ("the fail-open invariant is a test target, not a
-comment").
-
-**The gap is sharper than "fail-open evidence"** (added after the g-phase security review).
-`c-design-plan.md` D2 names a second consequence of the same die-through: it would *skip the
-block decision*. `atomic_write_text` dies on failure, and capture is ordered **above** the block
-gates, so the `eval` wrapper is the only thing between a failed write and the security guard's
-re-emit never firing for `cwf-security-reviewer-changeset`. That wrapper has no hook-level test.
-So the untested branch does not merely risk trapping a subagent — it can silently disarm the
-security verdict guard, which is a gate, not a convenience.
-
-Scope: add the planned TC-5 to `t/subagentstop-changeset-review-capture.t` — drive the hook with
-a valid marker and payload against a 0500 scratch dir; assert exit 0, empty stdout, exactly one
-new diagnostics line, no report file, **and that the block decision still fires for the security
-reviewer**. `t/security-review-changeset.t:2269` (TC-11) already builds the 0500-directory
-fixture this needs. Check the sibling hook `posttooluse-changeset-review-capture` for the same
-hole while there.
-
-Identified in Task 239 g-testing-exec.
-
-**Amended by Task 243 (2026-08-17) — partly discharged, and the assertion above is now
-INVERTED.** Two changes. The sibling hook `posttooluse-changeset-review-capture` is deleted, so
-that half of the scope is gone. More importantly, the block is now gated on the capture having
-written, so after a failed write the correct behaviour is **no block at all** — a block would
-name a report path the hook never wrote. `t/subagentstop-changeset-review-capture.t` TC-H2b
-covers exactly that (no marker → nothing written → no block, stop allowed).
-
-What remains open is the narrower case this entry actually named: a marker that IS usable with a
-scratch dir that is not writable, i.e. `atomic_write_text` dying rather than the path never being
-formed. TC-H2b reaches the no-block outcome by the absent-marker route; the die-through route is
-still untested, and the `eval` wrapper around the write is still the only thing keeping a disk
-failure from surfacing as a hook error on every reviewer stop. Reuse `t/security-review-changeset.t`
-TC-11's 0500-directory fixture as planned — but assert **exit 0, empty stdout, one diagnostics
-line, no report file**, not a surviving block.
 
 ## Task: Contract/skill prose is deferred by the review cap every round and has never been reviewed
 
@@ -6431,42 +6236,6 @@ This needs its own task rather than being folded into Task 260, for a specific r
 
 Replacement wording, as applied to the two: "Shared rules: read `.cwf/docs/skills/cwf-agent-shared-rules.md` and honour all of it." Consider also whether the per-agent line should exist at all, or whether the shared-rules reference belongs in one place the agent loader injects.
 
-## Task: A malformed **State**: verdict line silently voids a phase review
-
-### UID: bBNaXOiMiRGLZcK3IbqxjQ
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 260 retrospective (j-retrospective.md)
-
-A `**State**:` verdict line whose token matches no terminal value is silent in both
-directions: nothing warns when it is written, and the only symptom is a phase quietly
-reading as unreviewed.
-
-Task 260 lost the code portion of its own testing-exec review this way. Five lines in
-`f-implementation-exec.md` were written as `**State**: findings — \`path\``.
-`CWF::TaskState` (`TaskState.pm:882`) captures to end-of-line, so the whole string
-became the token, it matched no terminal value, and a fully reviewed phase read as
-unreviewed. The review anchor therefore never advanced, the next phase's changeset was
-measured from the task baseline at 1121 production lines against a 1000 cap, and the
-code review was recorded `deferred`. The pointer was lost too, because `:885` requires a
-standalone `Report:` line — the same defect is present in that task's
-`c-design-plan.md`, where trailing parentheticals void five design-phase report
-pointers.
-
-Task 260 fixed the *contract* (both exec SKILLs now state the two line shapes
-literally), but nothing validates the line at the moment it is written.
-
-Proposal: validate `**State**:` lines the way `stop-stale-status-detector` already
-validates status. A verdict token that matches no known terminal value, or a `Report:`
-pointer that is not a standalone line, is a detectable defect in a workflow file and
-should be surfaced at write time rather than discovered by a reviewer reading the record
-one phase later.
-
-Scope: the detection rule and where it hooks in (Stop hook, `cwf-checkpoint-commit`, or
-`cwf-manage validate`). Deciding that placement is most of the work; the check itself is
-small. Note that this is a *record* validation, not a security control — it must report,
-never rewrite a verdict.
-
 ## Task: Share the subprocess test harness across the whole `t/` suite
 
 ### UID: qlW7QZnFGJtG0A-sBx_uIw
@@ -6541,61 +6310,6 @@ different responsibilities.
 
 **Verification**: `prove -r t/` before and after must report the same test count. This
 refactor changes no assertion, so any movement in the total is a defect in the conversion.
-
-## Task: Recorded review sections carry a verdict with no summary, so nothing crosses the phase boundary
-
-### UID: E16mlbgRyQZLtBi7zurRWg
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 262 retrospective (j-retrospective.md)
-
-A recorded review section is the only thing that crosses a phase boundary, and it currently
-carries a verdict token with nothing behind it.
-
-The exec skills instruct the recorder to write:
-
-```
-**State**: findings
-
-Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md`
-```
-
-`CWF::TaskState` parses exactly those two lines. Neither carries a **summary**. So when the
-next phase's reviewers read the previous phase's sections, they get the disposition and no
-substance.
-
-Observed in Task 262: all five `implementation-exec` verdicts reached the testing-exec
-security reviewer as `verdict implementation-exec <lens> findings unresolvable` with blank
-summaries. `f-implementation-exec.md` did carry ninety lines of careful per-finding
-disposition prose — under a different heading, which the boundary does not read. The
-testing-exec reviewer found the blanks itself and the author then transcribed all five
-summaries into `g-testing-exec.md` by hand.
-
-That workaround only worked because one session held both phases in context. Separate the
-phases in time — the normal case — and the next reviewer simply gets five blanks and no way
-to know that substance existed.
-
-### Why this is a contract gap, not an authoring slip
-`.cwf/docs/agents/cwf-agent-shared-rules.md` asks a reviewer to emit a summary. The exec
-skills' recorded section format has nowhere to put one. Two documents, one of which cannot
-honour the other. No amount of care at authoring time closes that, which is why Task 262 fixed
-its instance and not the cause.
-
-### Fix
-Add a summary line to the recorded-section contract and teach `CWF::TaskState` to parse it.
-Shape to settle, but the constraint is known: `**State**:` captures to end-of-line, so
-anything appended to that line voids the token and the phase silently reads *unreviewed*. The
-summary must therefore be its own line, like `Report:` is.
-
-Then update every skill that writes these sections (`cwf-implementation-exec`,
-`cwf-testing-exec`) and the classifier path that fills them, so the summary is populated from
-the report rather than typed by hand — a summary the recorder composes is a summary that can
-drift from the report it claims to summarise.
-
-**Verification**: run a task whose exec phase produces findings, and confirm the next phase's
-reviewer receives the summary text rather than `unresolvable`. A unit test on `TaskState`'s
-parser is necessary but not sufficient — the failure here was end-to-end, and the current
-parser passes its own tests while delivering blanks.
 
 ## Task: Pool-hop containment is guarded only at laydown, not at task creation
 
@@ -8158,25 +7872,6 @@ This is the same class as the existing convention that a doc binding agent behav
 
 Identified by the security reviewer, Task 273 exec round (finding 7, raised as minor and out of that task's scope).
 
-## Task: Marker expiry destroys a real verdict, and NFR5 does not admit it
-
-### UID: 4dbee4QfyNIBGiRiuVcIRw
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 273 exec changeset review (robustness)
-
-Task 273 gave the changeset-review run marker a lifetime (`RUN_MARKER_TTL`, 7200s). An expired marker means the capture hook writes **nothing** — the reviewer's real verdict is lost, not merely undated.
-
-Three gaps left open at the end of that task, all raised by the robustness reviewer:
-
-1. **`e-testing-plan.md` describes the capture path as uniformly "fail-open on the capture path (NFR5)", which is not true of `expired`.** One of its three refusal tokens destroys a real verdict. The design's own note records the asymmetry ("too SHORT silently disables capture for a slow round") but the reliability claim was never reconciled with it.
-
-2. **No case covers a genuine round outliving its marker.** TC-8 tests the in-bound side at `now - 600`, an order of magnitude inside a 7200s bound, so nothing exercises what an operator actually sees when every remaining report of a real round vanishes. Reachable by a suspended machine or a stalled round, not only a pathological one.
-
-3. **One ledger serves two families, and no test crosses them.** `run_ledger_path()` takes no family argument, so a `changeset` run boundary rewrites the same file `plan` launches append to. The compaction comment defends this as "the one moment no append is expected", which holds only while a single family is active — an untested precondition, and the only thing keeping a whole-file rewrite safe next to appenders. Consequence is fail-open (lost entries become `unledgered`), so this is a stated-assumption gap rather than a defect.
-
-Also from the same round, cheap and unrelated to the above: **`e-testing-plan.md`'s TC-34, TC-35 and TC-36 exist only as parentheticals inside its Non-Functional bullets**, and no step in `f-implementation-exec.md` accounts for them — including TC-35, the fail-closed boundary, which is the one case proving that moving the exit-1 posture out of `begin_review_run` into its two callers preserved it. The behaviour does appear covered in `t/security-review-changeset.t`; it is the record's coverage claim that is unsupported.
-
 ## Task: Make POD a prove gate, not a manual podchecker run
 
 ### UID: d6Hv8wDqD6uAwhbDv-fE4Q
@@ -9171,26 +8866,6 @@ and robustness lenses both found this independently in the Task 275.2 exec revie
 **Scope**: name the second destination at each pointer, or have the closure-gate message check
 both paths. The pointers are hash-registered docs.
 
-## Task: A reconcile run as reviewer hand-backs arrive races the SubagentStop capture
-
-### UID: 8tgxRBnuMk3eInztYJjJmg
-### Task-Type: bugfix
-### Priority: Medium
-
-Measured on Task 275.2's exec review (2026-09-16). All five reviewers' hand-back messages
-arrived before their `SubagentStop` capture had finished. A classify run straight after the
-fifth hand-back read `missing: misalignment` and `error` for three lenses, whose `.out` files
-did not yet hold a verdict (one was 17 bytes). Run again once each reviewer's completion notification had
-fired, the same classify read `findings` for all five.
-
-The exec SKILLs say to classify once the reviewers return and do not name which signal counts
-as "returned". Classifying on the hand-back message records `capture-absent`/`error` over
-reviews that completed, and that record is committed.
-
-**Scope**: name the task-completion notification, not the hand-back message, as the signal to
-classify on. Or have the reconcile report a capture still in progress as distinct from an
-absent one.
-
 ## Task: Hook tests append throwaway-repo diagnostics to the real scratch-base log
 
 ### UID: ZjGLlet5PWZ1HDkZqDvh2A
@@ -9510,45 +9185,6 @@ exists to keep honest. The new state needs `%REFUSE_VOCABULARY` membership with 
 Attribution (a `by` term) was **withdrawn** during design review and is explicitly deferred: no
 closed identity set exists, and the design's invariant was reworded so nothing depends on one.
 
-## Task: Lens corroboration accepts a previous round's report, so a re-run can advance the anchor fail-open
-
-### UID: lte3m1d3Wmkd7BNj6wbW9Q
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 276 g-testing-exec Pass 2 changeset security review, 2026-09-19
-
-`_lens_corroborated` (`.cwf/lib/CWF/TaskState.pm`) validates a post-cutover `Report:` pointer
-three ways: the run key matches `$CWF::Common::RUN_KEY_ATOM`, the file exists (`-f`), and it is
-git-tracked. **It never compares the run key's epoch against the round being judged.** So a
-pointer to a *previous* round's preserved report for the same phase satisfies every check.
-
-**Failure shape**: a phase is re-run, the new round's reports are preserved under a new run key,
-but the wf file's `Report:` lines are left naming the old key — or are only partly updated.
-`review_complete` returns true on the strength of the earlier round, and
-`cwf-checkpoint-commit` **advances the review anchor over content the reports named never
-covered**. Fail-open.
-
-**Observed** in Task 276 `g-` Pass 2 (2026-09-19), caught by the changeset security lens before
-the checkpoint. Pass 1 reviewed 1 file / 139 lines / **0 production**; Pass 2's changeset was 24
-files / 486 lines / **64 production**, the difference being `.cwf/lib/CWF/TaskState.pm` and its
-manifest entry. Pass 1's preserved reports were committed and git-tracked, so all three checks
-passed. Had the phase been checkpointed with those pointers in place, the anchor would have
-advanced past 64 production lines of Perl on the strength of a review of one markdown file.
-
-**Why the existing entries do not cover it.** "A re-run within a phase re-reviews the whole
-phase" is about the *window* not moving — it fails closed, wide, and noisily. This is the
-opposite: the *pointer still resolves*, and it fails open and silently. The gate's own comment
-anticipates a wrong-**lens** pointer and not a stale-**round** one.
-
-**Candidate fixes** (not decided):
-- carry the round's run key in the wf record and require the pointer's key to equal it;
-- have the exec skills rewrite every `Report:` line from `review-report-preserve`'s stdout rather
-  than leaving them to be edited by hand;
-- compare the pointer's run-key epoch against the phase's own run marker and refuse an older one.
-
-The second is the cheapest and closest to how the skills already work; the third is the only one
-that detects a hand-edited record.
-
 ## Task: Namespace the scratch capture path per run (deferred from Task 277)
 
 ### UID: ab0ax6BnGBWWidwS0HOJ7A
@@ -9751,21 +9387,6 @@ named in `a-task-plan.md`'s Risk Assessment ("fixing the symptom at one site whi
 class survives") and its Open Decisions required the durable-guard question be decided
 rather than left unnamed. It was decided — backlog entry, not in scope — and this is
 that entry.
-
-## Task: Exec-phase review sections omit the Summary line, so findings do not cross the phase boundary
-
-### UID: ZEX7aXDLXxJ9oUgzWJtAvg
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 279 testing-exec security review
-
-`security-review-changeset` builds the next phase's `# changeset-context:` block by parsing `^Summary: <text>` out of each lens section of the preceding wf file (`security-review-changeset:1294`). The PLAN-phase path emits that line; the EXEC-phase path does not — `.cwf/docs/skills/security-review.md` and the implementation-exec / testing-exec skill bodies instruct the author to record `**State**:` and `Report:` only.
-
-Measured in Task 279: `b-requirements-plan.md` and `d-implementation-plan.md` each carry three `Summary:` lines matching their three findings-bearing lenses, while `f-implementation-exec.md` carried five lenses with none. The testing-exec security reviewer therefore received `# verdict implementation-exec security findings <path>` — a path and nothing else — for all five, and had to grep the preserved reports to recover a $TMPDIR convention breach, a capture knob committed armed, and an absent matcher.
-
-The failure is silent and reads as clean: a path-only record is well-formed and looks like a complete record rather than a degraded one.
-
-Fix belongs in the writer, not in any one task: have the exec-phase skills emit `Summary:` alongside `**State**:` and `Report:`, taking the text from the preserved report's `cwf-review` `summary:` field. Consider whether `cwf-record-reviewers` or a sibling helper should write all three lines so the shape is not hand-authored at all — the same reasoning that put the roster line in a helper.
 
 ## Task: Session-start-cached registrations need a register-first workflow step, not a risk note
 
@@ -11863,13 +11484,130 @@ Also confirm the suite is safe under `prove -j` (no shared state between test
 files: fixed temp paths, the real task stack, the real scratch directory), and
 make parallel the documented default if it is.
 
-## Task: review-report-preserve writes a stale summary for a capture-absent lens
+## Task: Silence stray warnings in the test suite and in SecurityReview's warn output
 
-### UID: fBwsLBwnc9MJu2paGWzq0Q
-### Task-Type: bugfix
+### UID: ID8AkMnIr55y6ZLkXgZPAg
+### Task-Type: chore
 ### Priority: Low
-### Identified in: Task 317 retrospective (j-retrospective.md)
+### Identified in: Task 317 history-rewrite check (prove on a fresh clone)
 
-In Task 317 g- round 2 the security reviewer ran about 3 hours, its marker expired and no report was captured (capture-absent). The phase file's review block for that lens still showed round 1's summary, taken by review-report-preserve from the previous round.
+`prove -rQ t/` passes but prints a screenful of stderr. Three kinds:
 
-A capture-absent lens should carry no summary, or one saying no report was captured, so a reader cannot take an earlier round's verdict for this one. Add a test with a round whose expected lens has no .out file.
+1. **Shipped code**: `Wide character in warn` at `.cwf/lib/CWF/SecurityReview.pm` lines 469 and 570. The messages hold an em dash and STDERR has no UTF-8 layer, so users see the extra warning in real review rounds too. Give STDERR a UTF-8 layer, or use ASCII in those messages.
+2. **Perl warnings in tests**:
+   - `t/closure-gate.t:1567`: `my $why` masks an earlier declaration in the same scope.
+   - `t/validate-workflow.t:462`: `$dir` is undefined, so `make_path("$ig/$dir")` makes `$ig/`; the test probably does not set up what it claims.
+   - "used only once: possible typo" at `t/cwf-manage-update-steps.t:37`, `t/planning-guard.t:137`, `t/taskcontextinference.t:700,705`, `t/taskpath.t:1335`.
+3. **Expected error-path messages** printed by passing tests (`fatal: not a git repository`, `cwf-markdown-reader: no heading matching`, `task stack is out of step with HEAD`, `recorded phase set is malformed`, the v2.1 deprecation notice). Capture stderr in those tests and assert on it.
+
+All predate Task 317.
+
+## Task: Finish the CIG to CwF rebrand in shipped files
+
+### UID: IMXCs7FVvpK7fJO-xUuq4w
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 317 history-rewrite follow-up (owner question)
+
+About 30 lines in 15 shipped files still use the old name CIG. Some are deliberate, the rest were missed by the rebrand.
+
+**Keep** (they describe or read the old name on purpose): `.cwf/docs/glossary.md:186` (the former-name note), `CWF/Backlog.pm` `$STALE_CHANGELOG_BRAND`, `CWF/PhaseSetHistory.pm`'s `.cig/templates` reader for old revisions.
+
+**Fix**:
+- `.claude/skills/cwf-config/SKILL.md:14,29` ("Initialising CIG", "global CIG configuration").
+- `.claude/skills/test-cwf-skill/SKILL.md`: still documents `/test-cig-skill` and "CIG Test Skill".
+- POD and comments: `CWF/ContextInheritance/Core.pm`, `CWF/StatusAggregator/Core.pm`, `CWF/WorkflowFiles/V20.pm`, `V21.pm` ("CIG System"); `CWF/TaskState.pm`, `CWF/Options.pm` ("CIG tasks", "CIG scripts").
+- `template-copier-v2.1`: usage, comments and the "Cannot load CIG configuration" error.
+- `.gitignore:24-25` (`.cig/migration-*`): check whether anything still writes them before removing.
+
+Task records under `implementation-guide/`, `CHANGELOG.md` and `BACKLOG.md` stay as written. Refresh hashes for each tracked file changed.
+
+## Task: review-report-preserve --refresh: pass the round context explicitly
+
+### UID: 6tPBCg3cpFl9xDUX_AzczA
+### Task-Type: chore
+### Priority: Low
+
+The `--refresh` path in `review-report-preserve` reads file-scope state set up for the record path (the options hash, the resolved run and task directory). It works because the two paths never run in one process, but a reader cannot tell which variables a refresh depends on, and a later change to the record path can alter a refresh silently.
+
+Pass the round context (task directory, family, phase, run) to the refresh subs as arguments, and keep no file-scope state they read.
+
+Raised by the best-practice review of Task 318's f- round (BP1).
+
+## Task: Weigh a finding's severity in the fix cost/benefit
+
+### UID: HiX67YtesJy0rGdTvtnWhA
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 318 f-implementation-exec review rounds
+
+The weighing rule for review findings (plan-review.md, "Weighing a finding") asks whether a fix is useful and what it trades, but never brings in the finding's severity. Reviewers already grade each finding (`Grade: <objective>, minor|important`), and the rule ignores that grade.
+
+In Task 318's f- rounds, reviewers graded 51 of 59 findings minor and 53 were applied. Any applied finding opens another fix round (`finding_resolution_refusal`, route `fix`), so applying minor findings drove rounds 2 and 3 and reached the round limit.
+
+Change the weighing so severity is a term in the cost/benefit: is the juice worth the squeeze? A minor finding's fix has to justify its own cost, including the review round it opens, against the outcome it changes. The weighed comparison below decides; a fix that changes only text or a rare-path message will usually lose it, but no blanket rule declines it. Important and security findings are weighed as now.
+
+### The fix's own cost is never weighed
+Nothing compares the complexity a fix adds with the complexity or harm of the issue it addresses, so "the cure is worse than the disease" goes unchecked.
+
+- Reviewer side (`cwf-agent-shared-rules.md`, "Standing requirements"): `Grade: <Objective>, <weight>` sizes the benefit on the objective the fix serves. The report layout has no field for what the proposed fix costs. The `Simple`/`Efficient` duty covers the code under review, never the reviewer's own proposed fix, and the robustness lens's typical fix (a guard, a branch, a new reason code) adds the complexity it never weighs.
+- Author side (`plan-review.md`, "Weighing a finding"): Q2 asks for the objectives traded by name, not by size, though the standing requirements ask for "roughly by how much". Q3 compares alternative fixes, never a fix against doing nothing. An `applied` line needs no cost at all.
+- "A `Correct` concern is not declined for `Simple` or `Efficient`" forbids the trade outright: a minor `Correct` finding (a wrong message on a rare path) cannot be declined however much code its fix adds. That bypasses the 3–30× weighting rather than applying it.
+
+Wanted: reviewers state the rough size of the fix they propose, and the weighing compares that cost with the issue's severity, with doing nothing as an option. A minor `Correct` finding may be declined on `Simple` when its fix costs more than the defect. Security findings keep their current rule.
+
+### Assess the complexity risk
+Each finding's weighing assesses its complexity risk on four factors. Frequency is sized on the five bands of "The probability spectrum" below; the other three are sized low / medium / high. Each is sized, not just named:
+
+- **Frequency of issue**: how often the defect is triggered in real use.
+- **Cost when triggered**: what goes wrong when it fires (cosmetic, a confusing message, a wrong result, lost or corrupted data, a security breach).
+- **Complexity of issue**: how much the defect itself complicates the code or its use, as it stands.
+- **Complexity of fix**: how much the proposed fix adds (new branches, reason codes, helpers, tests, docs) and what it makes harder to read or change.
+
+The fix is worth it when frequency × cost, plus the issue's own complexity, outweighs the fix's complexity. Doing nothing is always an option. Reviewers propose the four sizes with each finding; the author judges them and the Author Response line records the comparison for `applied` and `declined` alike. Security findings keep their current rule.
+
+### Mapping the four factors to the objectives
+The four factors are sized on the standing objectives, so a finding is labelled and weighed in the same terms as every other decision. Two sides:
+
+- **Benefit of fixing** = frequency × cost when triggered, plus the complexity of the issue.
+- **Cost of fixing** = the complexity of the fix, plus the chance the fix itself is wrong.
+
+| Factor | Side | Objective | What it sizes |
+|---|---|---|---|
+| Frequency of issue | benefit | none: a probability that scales the cost | how likely the defect fires |
+| Cost when triggered | benefit | the objective the defect harms: `Correct` (wrong result, lost data, security), `Useful` (the feature fails its purpose), `Simple` (a confusing message or use), `Efficient` (slow, wasteful) | the harm per trigger |
+| Complexity of issue | benefit | `Simple` (harder to understand or use), `Efficient` (more to maintain) | the standing burden, paid whether or not it fires |
+| Complexity of fix | cost | `Simple` and `Efficient` for what it adds; `Correct` for the risk that new code is itself wrong | the standing burden the fix adds, and its regression risk |
+
+Frequency and the fix's regression risk are the probabilistic terms; the other two are paid always.
+
+#### The probability spectrum
+
+Frequency bands, each roughly 10× apart, in the same spirit as the 3–30× objective factors (fudge factors, not measurements):
+
+| Band | Meaning | Rough weight |
+|---|---|---|
+| always | every run, every user | 1 |
+| common | a normal path some runs take | 1/10 |
+| occasional | a less common but legitimate path | 1/100 |
+| rare | an edge case or unusual environment | 1/1000 |
+| fault-only | only after another failure (disk full, killed process, corrupt file) | 1/10000 |
+
+Nuance:
+
+- **Adversarial triggers are not random.** When an attacker or a hostile input can choose to fire it, frequency is `always`. That is why security findings keep their own rule.
+- **Unknown frequency rounds up one band.** Uncertainty is not evidence of rarity.
+- **Cost bands** are low / medium / high within the harmed objective, and the objective's rank scales them: high `Simple` harm is roughly one `Correct` band lower, not equal.
+- **Silent beats loud.** A defect that fails visibly (refuses, reports) costs less per trigger than one that silently gives a wrong result, because the user can act on it: raise a silent failure's cost by one band.
+- **Regression risk** of the fix scales with its complexity: a new branch on a rare path is itself rarely exercised, so its own defects go unseen.
+
+#### Label
+
+Each finding carries one line beside its grade, proposed by the reviewer and judged by the author:
+
+```
+Grade: Correct, minor
+Risk: freq rare; hit Correct/medium; issue Simple/low; fix Simple/medium
+```
+
+`important` then means the benefit side is large on its own objective (frequency × hit at least medium after scaling); everything else is `minor`. The Author Response line states the comparison in these terms for `applied` and `declined` alike, e.g. `declined — rare × Correct/low is below a Simple/medium fix (Simple)`. This replaces the blanket "a `Correct` concern is not declined for `Simple` or `Efficient`" with the weighed comparison; security findings keep their current rule.

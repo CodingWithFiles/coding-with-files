@@ -80,6 +80,18 @@ subtest 'TC-A1: a valid attribution is the sole final paragraph' => sub {
     unlike($msg, qr/Co-Authored-By|Signed-off-by/i, 'no other attribution');
 };
 
+subtest '318 FR11: an unread State line is warned of by file and line, never echoed' => sub {
+    my $repo = fixture();
+    my $f = "$repo/$TP/f-implementation-exec.md";
+    my $t = read_file($f);
+    write_file($f, $t =~ s/(## Status)/## Robustness Review\n\n**state** SECRET-TEXT\n\n$1/r);
+    git_ok($repo, 'add', '-A');
+    git_ok($repo, 'commit', '-q', '-m', 'unread line');
+    my ($rc, undef, $err) = run_helper($repo, $TP, 'f', 'why', "--co-developed-by=$ATTR");
+    like($err, qr/state line not read: \S*f-implementation-exec\.md:\d+ \(malformed\) — /, 'named by file, line and class');
+    unlike($err, qr/SECRET-TEXT/, 'and the line\'s text is never echoed');
+};
+
 subtest 'TC-A1b: real model-id shapes are accepted' => sub {
     for my $id ('Claude Opus 4.8 claude-opus-4-8[1m]', 'Claude Sonnet 4.5 claude-sonnet-4-5@20250929') {
         my $repo = fixture();

@@ -63,8 +63,11 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use CWF::Common qw(reviewer_and_family_from_agent_type read_run_marker
-                   run_ledger_path ledger_entry_text append_diagnostic);
-use CWF::IO qw(decode_text init_script read_stdin_bytes);
+                   run_ledger_path run_ledger_lock_path ledger_entry_text append_diagnostic);
+use CWF::IO qw(decode_text init_script read_stdin_bytes with_flock);
+
+# Seconds the append waits for the ledger lock (c- D5).
+my $LOCK_BOUND = 2;
 init_script();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
@@ -131,7 +134,22 @@ eval {
         return;
     }
 
-    unless (append_diagnostic($path, $line)) {
+    # Under the ledger lock held SHARED (Task 318, FR5): appends coexist, and
+    # the run boundary's compaction, which holds it exclusive, cannot rewrite
+    # the file under this append. Without the lock the entry is still appended,
+    # and the log says it may be lost to a concurrent compaction.
+    my $appended;
+    my ($lock) = run_ledger_lock_path();
+    my ($got, $why) = defined $lock
+        ? with_flock($lock, 'sh', $LOCK_BOUND, sub { $appended = append_diagnostic($path, $line) })
+        : ('unlockable', 'no lock path');
+    if ($got ne 'locked') {
+        append_diagnostic($DIAG_LOG,
+            "ledger lock " . ($got eq 'timeout' ? 'busy' : "unusable ($why)") . " for $reviewer"
+          . ' — appending unlocked; a concurrent compaction may lose this entry');
+        $appended = append_diagnostic($path, $line);
+    }
+    unless ($appended) {
         append_diagnostic($DIAG_LOG,
             "ledger skipped: cannot append to $path for $reviewer");
         return;
