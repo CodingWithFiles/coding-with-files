@@ -2,6 +2,21 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 321: privacy path normalisation overrides acceptances
+
+### Status: Complete (2026-12-09)
+### Impact: The privacy step's file://~/ form of cwf_source broke cwf-manage; the installer now records the home form and cwf-manage expands it.
+
+### Changes
+- `cwf-manage` expands a leading `~` or `file://~` in `cwf_source` and `CWF_SOURCE`, and refuses a source starting with `-` or holding an unresolvable placeholder.
+- New installer-internal `cwf-manage source-record`; `install.bash` records the home form.
+- An update to a release that cannot read `~` records the expanded source instead.
+- `.cwf/version` refuses a value holding a newline.
+- 1.8 active hours against 2.7 estimated.
+
+### Notable
+If an install's `cwf_source` reads `file://~/...` and an update fails before this release, run the update once with `CWF_SOURCE` set to the real path; the one-off value is not recorded.
+
 ## Task 320: risk assess reviewer findings in the review reduce
 
 ### Status: Complete (2026-12-09)

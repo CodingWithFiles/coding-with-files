@@ -11518,3 +11518,106 @@ Measured with `prove -r -j16 --timer t/` (Task 319, 193 files):
 - every other file is under 22 s; most take a few seconds
 
 Splitting `t/security-review-changeset.t` into 3-4 files by subtest group should bring the run to about 48 s (the next-longest file). Splitting the ~45 s files as well would get it nearer 30 s. Profile first if a split is not enough: the time is likely fixture git repositories and helper spawns, but that is not measured.
+
+## Task: Privacy acceptance takes one id per confirmation and never suggests accepting everywhere
+
+### UID: iFRN-Dq5_62liZp4wMteQA
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 321 requirements review rounds
+
+Found in Task 321's requirements rounds. Reviewers illustrate edge cases with made-up
+home paths (`/home/u`, `/home/u-old/…`), which the privacy step holds as ambiguous
+findings in the preserved reports. Clearing them cost the owner three terminal runs and
+eight typed confirmations for four distinct ids:
+
+- `cwf-privacy-accept` accepts one id per run, each with its own typed confirmation, so a
+  round that cites four example paths needs four confirmations.
+- The privacy step's ask line names the id but not the choice between "generic
+  everywhere" (`--glob='*' --all-paths`) and "generic in this file". The agent scoped the
+  first acceptances to the round's report directory, so the same id came back in the next
+  round's directory and had to be accepted again.
+
+The owner wants the two intents told apart: "this is always fine" against "accept this
+one time".
+
+Worth weighing (not a decision):
+- One confirmation for a set of ids, listing each id, glob and reason before the owner
+  types once.
+- The ask line, and the skill guidance that relays it, offering the everywhere form for a
+  location-shaped finding in a preserved report, where a per-file scope can never be the
+  right one (each round writes a new directory).
+- Whether reviewers should be told to use a fixed placeholder (`/home/<user>`) for
+  illustrative paths, so the finding never arises.
+
+### `*` reads as every path to the accept helper but as top-level only to the scanner
+`cwf-privacy-accept` treats a glob of `*` as "every path" (`all_paths`, `\A[*?/]+\z`) and
+demands `--all-paths` for it, but `cwf-privgrep`'s `glob_re` compiles `*` to `[^/]*`, so
+the entry matches only top-level files. Task 321's owner accepted four ids with
+`--glob='*' --all-paths` and the privacy step went on asking for the same findings in
+`implementation-guide/…`. `**` is the glob that matches every path. The two must agree:
+either the helper refuses or rewrites `*`, or the scanner and the helper share one notion
+of "every path".
+
+### A project key beside the user key (owner, 2026-12-09)
+A finding's id is `HMAC(user key, rule id + normalised text)` (`cwf-privgrep`, `read_key`
+and the id line in `scan_line`), so a committed acceptance matches only for the user who
+made it: anyone else's scanner computes other ids and flags the same string again. The
+owner wants **both** a user key (or nonce) and a project one, so an acceptance can be shared
+by everyone working in the repository.
+
+Worth weighing (not a decision):
+- A committed project key makes ids reversible by guessing for anyone holding the
+  repository. Short strings (a term, a username) can be confirmed by brute force. That is
+  harmless for an accepted, generic string but not for a term. So the project key should
+  probably key only acceptances, and private-term ids should stay under the user key.
+- Which key an acceptance line names, and how the commit check and the ledger tell the two
+  kinds apart.
+
+**Owner decision (2026-12-09, author's account):** a committed project key is an accepted
+risk. An accepted string is generic by definition, so making its id guessable costs
+nothing, and a repository already trusts its contributors with far more.
+
+One case for design to settle: `core/private-term-in-token` findings are acceptable and
+keyed over the containing token, which holds the private term. Under a committed project
+key, a reader of the repository (not only a contributor) could confirm guesses at that
+token. Either keep in-token acceptances under the user key, or accept that exposure
+explicitly.
+
+## Task: Split project privacy items into project-private and project-public (cleanliness) kinds
+
+### UID: JZsezCoxqrbN5P3-A6pscQ
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 321 requirements review rounds (owner discussion)
+
+Owner direction (2026-12-09, author's account), from the project-key discussion in
+"Privacy acceptance takes one id per confirmation and never suggests accepting
+everywhere".
+
+A project-wide privacy item is not something to hide. Committing it says publicly "strings
+like this should not be committed here". So project items come in two kinds:
+
+1. **Project-private**: a string the project keeps out of git and does not want named in
+   the repository (the role the user's term list plays today, at project scope).
+2. **Project-public**: a pattern the project openly declares unwanted, closer to a
+   cleanliness rule than a strictly private one. Its definition can be committed in plain
+   text, with no keyed id and no hiding.
+
+Worth weighing (not a decision):
+- Whether project-public items are simply repository rules (`.privgrep/*.rules`, which
+  already exist at HEAD) with a lower severity, or a new kind of entry.
+- How a project-private item is stored and keyed when the project key is committed (the
+  accepted-risk decision recorded in the entry above).
+- How each kind reports: a project-public finding may warn and be fixed by hand, rather
+  than stop a review round.
+
+## Task: Share the installer test harness in CWFTest::Fixtures
+
+### UID: h3zcso8zbwOW3xAfdMc44w
+### Task-Type: chore
+### Priority: Low
+
+The upstream-release builder (`git init`, copy `scripts`, `.cwf` and `.claude/{skills,rules,agents}`, `strip_runtime_files`, commit, tag) and the fresh-consumer builder are copied in `t/install-bash-read-tree.t`, `t/install-bash-reinstall.t`, `t/cwf-manage-update-end-to-end.t`, `t/cwf-manage-update-migrate.t` and `t/cwf-source-home-form.t`, each with its own git wrapper beside `CWFTest::Fixtures::git_must`.
+
+Move `build_upstream` (with an optional release count) and `fresh_consumer` into `CWFTest::Fixtures` and switch every copy over in one change, so the variants are reconciled together rather than one file at a time.

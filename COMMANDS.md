@@ -108,6 +108,7 @@ installed CWF version:
 | `approve-phase-set <task-path>` | **Owner only, in a terminal.** Approve a task's recorded phase set where it differs from history; commit `implementation-guide/phase-set-approvals.json` to apply it |
 | `update-phase-baseline` | **Owner only, in a terminal.** Make the phase baseline match `validate`'s current reported warnings (workflow, history and approvals, CONFIG and SECTION_REFS); refuses if any source ran only partly; commit `implementation-guide/phase-baseline.json` to apply it |
 | `fix-security [--dry-run]` | Restore expected permissions **only when the recorded sha256 still matches**; exits non-zero on tampering. Not a way to clear a warning |
+| `source-record <source>` | **Installer-internal.** Print the form of a source `.cwf/version` records: the home directory written as `~` |
 | `help` | Show usage |
 
 ## Typical Progression

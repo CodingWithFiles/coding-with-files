@@ -1,0 +1,13 @@
+task 321 phase c
+start a44fabb11cda75f72635c7226a7445718f7238cb
+end fcceae425ba96144a7f3601af498df1969c44205
+lens best-practice no findings
+lens improvements findings 1 body 3052 b391403d75e2
+lens misalignment findings 2 body 3890 615ac0b6574a
+lens privacy no findings
+lens robustness findings 2 body 3671 ddc173989435
+lens security findings 1 security 1 body 2950 75cc47b5e61d
+limit 3
+ignored cc3d768c64ef
+head 58ee2c23f8f0db2caff197f1a93f1e6767570629
+digest c518bfb3679a

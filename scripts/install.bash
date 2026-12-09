@@ -458,6 +458,16 @@ post_install() {
         CWF_AGENT_SCOPE_UNARMED=1
     fi
 
+    # The source as recorded: the home written as ~ (Task 321), so the committed
+    # record names no home path. An older cwf-manage lacks source-record.
+    local recorded="$CWF_SOURCE" out="" rc=0
+    out=$(.cwf/scripts/cwf-manage source-record "$CWF_SOURCE") || rc=$?
+    if [[ "$rc" == 0 && -n "$out" && "$out" != *$'\n'* ]]; then
+        recorded="$out"
+    else
+        log "NOTE: cwf_source is recorded as given (cwf-manage source-record exited $rc; an \"Unknown command\" error above means this release predates it)"
+    fi
+
     # Write version file
     cat > .cwf/version <<VEOF
 cwf_version=$ref
@@ -465,7 +475,7 @@ cwf_method=$CWF_METHOD
 cwf_ref=$ref
 cwf_sha=$resolved_sha
 cwf_installed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-cwf_source=$CWF_SOURCE
+cwf_source=$recorded
 VEOF
     log "Post-install: wrote .cwf/version"
 
@@ -486,10 +496,21 @@ main() {
 
     check_prerequisites
 
+    # A home form has no home to expand here (the shell expands only a bare
+    # leading ~), and a dash-led source would reach git as an option.
+    case "$CWF_SOURCE" in
+        '~'|'~/'*|'file://~'|'file://~/'*)
+            die "The CwF source cannot be used here: it names the home directory as ~. Set CWF_SOURCE to the source's absolute path or URL." ;;
+        -*)
+            die "The CwF source cannot be used here: it starts with \"-\". Set CWF_SOURCE to the source's absolute path or URL." ;;
+        *$'\n'*)
+            die "The CwF source cannot be used here: it holds a newline. Set CWF_SOURCE to the source's absolute path or URL." ;;
+    esac
+
     # Clone source to temp dir
     TMPDIR_CWF="$(mktemp -d)"
     log "Cloning CWF source..."
-    git clone --quiet "$CWF_SOURCE" "$TMPDIR_CWF/cwf-source"
+    git clone --quiet -- "$CWF_SOURCE" "$TMPDIR_CWF/cwf-source"
 
     # Resolve ref
     local resolved_ref

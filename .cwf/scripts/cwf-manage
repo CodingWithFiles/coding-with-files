@@ -26,7 +26,9 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use List::Util qw(first);
 use CWF::Common qw(parse_semver version_cmp);
-use CWF::IO qw(display init_script is_content_fault read_bytes read_json read_text write_bytes write_text);
+use CWF::IO qw(display encode_text init_script is_content_fault print_bytes read_bytes read_json read_text
+               write_bytes write_text);
+use CWF::ReportPreserve qw(expand_home_form home_locations normalise_paths source_form user_home);
 use CWF::ArtefactHelpers            ();
 use CWF::CommittedStore             ();
 use CWF::TaskPath                   ();   # the broken-tree trap
@@ -157,6 +159,12 @@ sub parse_version_text {
 sub write_version_file {
     my ($git_root, %version) = @_;
     my $path = "$git_root/.cwf/version";
+    # One key per line: a newline in a value would add a key of its own. A value
+    # read from the record is one parsed line, so only a new value can hold one.
+    for my $k (sort keys %version) {
+        die_msg("Cannot write " . display($path) . ": the $k value holds a line break")
+            if defined $version{$k} && $version{$k} =~ /\n/;
+    }
     # 'preserve': the file's own mode, as the in-place rewrite it replaces kept.
     eval { write_text($path, join('', map { "$_=$version{$_}\n" } sort keys %version),
                       mode => 'preserve'); 1 }
@@ -170,9 +178,30 @@ sub resolve_source {
     my ($v) = @_;
     my $env  = $ENV{CWF_SOURCE};
     my $file = $v->{cwf_source};
-    return ($env,  'CWF_SOURCE env var') if defined $env  && $env  ne '';
-    return ($file, '.cwf/version')        if defined $file && $file ne '';
+    return (resolve_home_form($env,  'CWF_SOURCE env var'), 'CWF_SOURCE env var')
+        if defined $env  && $env  ne '';
+    return (resolve_home_form(encode_text($file), '.cwf/version'), '.cwf/version')
+        if defined $file && $file ne '';
     die_msg("No CWF source: CWF_SOURCE unset and cwf_source missing/empty in .cwf/version");
+}
+
+# A recorded source may hold the home as `~` (source-record writes it so, and the
+# privacy step rewrites a home path the same way): expand it with the home the
+# writer used. Bytes in, bytes out, as CWF::IO keeps paths. A source starting with
+# `-` would reach git as an option, so it is refused here, before any git call.
+sub resolve_home_form {
+    my ($value, $origin) = @_;
+    my $stop = sub {
+        die_msg("The CwF source " . display($value) . " (from: $origin) cannot be used here: "
+              . "$_[0]. Set CWF_SOURCE to the source's absolute path or URL.");
+    };
+    $stop->('it starts with "-"') if $value =~ /\A-/;
+    my $form = source_form($value);
+    $stop->('it holds a placeholder the privacy step wrote') if $form eq 'unresolvable';
+    return $value unless $form eq 'home';
+    my ($home, undef, $detail) = user_home();
+    $stop->("the home directory is unknown ($detail)") unless defined $home;
+    return expand_home_form($value, $home);
 }
 
 # --- Working-tree safety -----------------------------------------------------
@@ -602,8 +631,60 @@ sub cmd_status {
     printf "  %-12s %s\n", "Method:",  $v{cwf_method}  // 'unknown';
     printf "  %-12s %s\n", "Ref:",     $v{cwf_ref}     // 'unknown';
     printf "  %-12s %s\n", "SHA:",     $v{cwf_sha}     // 'unknown';
-    printf "  %-12s %s\n", "Source:",  $v{cwf_source}  // 'unknown';
+    printf "  %-12s %s\n", "Source:",  defined $v{cwf_source} ? display($v{cwf_source}) : 'unknown';
     printf "  %-12s %s\n", "Installed:", $v{cwf_installed} // 'unknown';
+    return;
+}
+
+# A release from before Task 321 cannot expand a recorded `~` (a rollback lays one
+# down): record the resolved source for it, as such a release recorded it.
+# The record is expanded, never this run's source: a CWF_SOURCE override is for
+# this run only.
+sub keep_source_readable {
+    my ($git_root, $v) = @_;
+    return unless defined $v->{cwf_source};
+    my $recorded = encode_text($v->{cwf_source});
+    return unless source_form($recorded) eq 'home';
+    my (undef, $code) = CWF::IO::capture_cmd({ chdir => $git_root, stderr => 'discard' },
+        "$git_root/.cwf/scripts/cwf-manage", 'source-record', '/');
+    return if $code == 0;
+    # Expanded here rather than by resolve_home_form, which would stop the update
+    # part-way on an unknown home; that case takes the NOTE below.
+    my ($home) = user_home();
+    my $chars = defined $home
+        ? eval { CWF::IO::decode_text(expand_home_form($recorded, $home)) }
+        : undef;
+    if (defined $chars) {
+        $v->{cwf_source} = $chars;
+        log_msg("NOTE: this release cannot read a ~ source, so cwf_source is recorded as " . display($chars));
+    } else {
+        log_msg("NOTE: this release cannot read the ~ in cwf_source; set CWF_SOURCE for its updates");
+    }
+    return;
+}
+
+# source-record <source>: the form install.bash records as cwf_source — the home
+# written as `~`, so the committed record names no home path and the privacy step
+# has nothing to rewrite (Task 321). resolve_home_form reads it back.
+sub cmd_source_record {
+    my @args = @_;
+    if (@args != 1) {
+        print STDERR "[CWF] ERROR: usage: cwf-manage source-record <source>\n";
+        exit 2;
+    }
+    my ($src) = @args;
+    my ($locs, undef, $detail) = home_locations();
+    if (!$locs) {
+        print STDERR "[CWF] NOTE: the source is recorded as given (" . display($detail) . ")\n";
+        print_bytes("$src\n");
+        return;
+    }
+    my $out = normalise_paths($src, $locs, literals_only => 1);
+    # The reader expands only a leading `~`: a second home in the value would not
+    # read back, so then the source is recorded as given.
+    my $tildes = sub { $_[0] =~ tr/~// };
+    my $ok = source_form($out) eq 'home' && $tildes->($out) == $tildes->($src) + 1;
+    print_bytes(($ok ? $out : $src) . "\n");
     return;
 }
 
@@ -619,18 +700,19 @@ sub cmd_list_releases {
     my ($git_root, $show_all) = @_;
     my %v = read_version_file($git_root);
     my ($source, $origin) = resolve_source(\%v);
+    my $shown = display($source);
     my $current = $v{cwf_version} // '';
 
-    log_msg("Available releases from $source (from: $origin)");
+    log_msg("Available releases from $shown (from: $origin)");
 
-    my ($lines, $rc) = capture_git_lines('ls-remote', '--tags', $source, 'v*');
-    die_msg("Failed to query remote tags from $source") if $rc;
+    my ($lines, $rc) = capture_git_lines('ls-remote', '--tags', '--', $source, 'v*');
+    die_msg("Failed to query remote tags from $shown") if $rc;
 
     my @tags;
     for (@$lines) {
         push @tags, $1 if m{refs/tags/(v[^\^]+)$};
     }
-    die_msg("No version tags found at $source") unless @tags;
+    die_msg("No version tags found at $shown") unless @tags;
 
     my @sorted = reverse sort { version_cmp($a, $b) } @tags;
 
@@ -720,6 +802,7 @@ sub cmd_update {
     }
     my $method = $v{cwf_method} or die_msg("No cwf_method in .cwf/version");
     my ($source, $origin) = resolve_source(\%v);
+    my $shown = display($source);
 
     # FR12: catch unparseable settings.json before we begin side effects.
     validate_settings_parseable($git_root);
@@ -764,9 +847,9 @@ sub cmd_update {
     # install.bash re-source from this local checkout via file://).
     my $tmpdir = tempdir(CLEANUP => 1);
     my $clone_dir = "$tmpdir/cwf-source";
-    log_msg("Cloning CWF source from $source (from: $origin)...");
-    system("git", "clone", "--quiet", $source, $clone_dir) == 0
-        or die_msg("Failed to clone $source");
+    log_msg("Cloning CWF source from $shown (from: $origin)...");
+    system("git", "clone", "--quiet", "--", $source, $clone_dir) == 0
+        or die_msg("Failed to clone $shown");
 
     # Resolve ref
     my $resolved = resolve_ref($clone_dir, $ref);
@@ -888,7 +971,7 @@ sub cmd_update {
             : ("Also remove the resume marker " . display($marker) . " ($!), or the next update resumes this one.");
         $update_in_progress = 0;
         my @lines = (
-            "$what: the release ($source at $ref) fails its own integrity manifest.",
+            "$what: the release ($shown at $ref) fails its own integrity manifest.",
             "Do not run CwF from this tree, do not re-run this update, and do not start Claude Code "
           . "in this repo until it is restored: hooks registered in .claude/settings.json run "
           . "scripts from this tree. Quit any Claude Code session open in this repo now.",
@@ -945,6 +1028,7 @@ sub cmd_update {
     $v{cwf_sha}                    = $sha;
     $v{cwf_installed}              = gmtime_iso();
     $v{cwf_install_manifest_sha}   = compute_install_manifest_sha($git_root);
+    keep_source_readable($git_root, \%v);
     write_version_file($git_root, %v);
 
     # Every step is done; what remains is staging, whose failure gets its own one-step
@@ -2080,6 +2164,8 @@ Commands:
   fix-security [--dry-run]  Repair fixable integrity violations (perms when
                    sha256 matches); exit non-zero on tampering or missing files.
                    --dry-run previews the changes without modifying any files.
+  source-record <source>  For the installer: print the form of <source> that
+                   .cwf/version records (the home directory written as ~).
   help             Show this help message
 
 Environment:
@@ -2119,6 +2205,7 @@ sub main {
         'fix-security'  => sub { cmd_fix_security($git_root) },
         'approve-phase-set' => sub { cmd_approve_phase_set($git_root) },
         'update-phase-baseline' => sub { cmd_update_phase_baseline($git_root) },
+        'source-record' => sub { cmd_source_record(@ARGV) },
         'help'          => sub { cmd_help() },
     );
 

@@ -43,3 +43,12 @@ c99b93c570bbbaf1	t/report-preserve.t	baseline
 4962ed84f08aaf37	t/tool-check-seed.t	baseline
 bfbf8529d22aa65f	t/tool-check-seed.t	baseline
 9d897bd802299744	t/validate-hooks.t	baseline
+9d897bd802299744	implementation-guide/321-bugfix-privacy-path-normalisation-overrides-acceptances/plan-reviews/requirements/47be110c5a9b-1796815255/*.md	illustrative example home paths in a reviewer report, not a real user
+588500047dc45e39	implementation-guide/321-bugfix-privacy-path-normalisation-overrides-acceptances/plan-reviews/requirements/47be110c5a9b-1796815255/*.md	illustrative example home paths in a reviewer report, not a real user
+c4e2e46117988284	implementation-guide/321-bugfix-privacy-path-normalisation-overrides-acceptances/plan-reviews/requirements/47be110c5a9b-1796815255/*.md	illustrative example home paths in a reviewer report, not a real user
+9cc2ebeeeb5cb890	implementation-guide/321-bugfix-privacy-path-normalisation-overrides-acceptances/plan-reviews/requirements/47be110c5a9b-1796815255/*.md	illustrative example home paths in a reviewer report, not a real user
+9d897bd802299744	**	illustrative example home path used by reviewers, not a real user
+588500047dc45e39	**	illustrative example home path used by reviewers, not a real user
+c4e2e46117988284	**	illustrative example home path used by reviewers, not a real user
+9cc2ebeeeb5cb890	**	illustrative example home path used by reviewers, not a real user
+e2673309b22ee69d	**	illustrative example dashed home path used by reviewers, not a real user

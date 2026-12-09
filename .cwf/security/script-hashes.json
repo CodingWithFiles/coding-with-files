@@ -360,7 +360,7 @@
     },
     "CWF::ReportPreserve" : {
       "path" : ".cwf/lib/CWF/ReportPreserve.pm",
-      "sha256" : "e9a2474bd476f426717feb9735b491e8a61043d5cd0a6ffc7357f60871c91890"
+      "sha256" : "dfa7bee7cfdc12abe172fcfc67b0d33f2a5edf145bec41828e720e5a8426eaa4"
     },
     "CWF::ReviewCapture" : {
       "path" : ".cwf/lib/CWF/ReviewCapture.pm",
@@ -648,7 +648,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "4b09139d4526daa9c6fcd73296d6dc4ef4f9378bbae8914fd25e0eda7b3102c9"
+      "sha256" : "dba709d03c6a346b2ac8a8f42cdc636e00060d776c11513dca78e061816bf281"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",

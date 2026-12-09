@@ -54,7 +54,8 @@ our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_sta
                     author_response_region private_locations normalise_paths
                     archive_marker read_archived_marker held_read held_move_aside held_write
                     remove_held held_path held_name aside_name sweep_runs
-                    held_reports held_line resolve_task_dir);
+                    held_reports held_line resolve_task_dir
+                    user_home home_locations source_form expand_home_form);
 
 # ---- Path normalisation (Task 316) -------------------------------------------
 #
@@ -68,6 +69,12 @@ our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_sta
 
 our $AGENT_BASE_RE   = qr{/tmp/claude-[0-9]+};
 our $AGENT_BASE_FORM = '/tmp/claude-{uid}';
+# The placeholders _normalise_once writes; source_form reads them back (Task 321).
+my $HOME_FORM        = '~';
+my $GLUED_HOME_FORM  = '{homedir}';
+my $REPO_FORM        = '<repo>';
+my $SCRATCH_FORM     = '<scratch>';
+my $DASHED_HOME_FORM = '-~';
 
 # The effective user's home from the user database. A code ref so a test can
 # `local`-ise it, or, in a test's child process, set it before this module
@@ -89,6 +96,9 @@ my $PATH_TAIL = 'A-Za-z0-9_~+-';
 # After a dashed home: `-` is left out, because a dashed name continues with
 # `-` (`-home-u-repo`); `-home-ux` and `-home-u_x` stay near misses.
 my $DASHED_TAIL = 'A-Za-z0-9._~+';
+# Before a dashed home: after a non-name character, or in CwF's own `cwf-home-…`
+# scratch name. source_form reads `-~` back by the same rule (Task 321).
+my $DASHED_LEAD = "(?<![$NAME])|(?<=cwf)";
 # A location written straight after another (`L1/home/u`, or a run of them) is
 # matched in the same pass: `\G` lets a match start where the previous one ended,
 # which the name-character lookbehind would otherwise refuse. Passes then repeat
@@ -108,39 +118,85 @@ sub private_locations {
         unless defined $root && $root =~ m{\A/.};
     my ($scratch) = scratch_parent($root);
     return $refuse->('the scratch parent could not be derived') unless defined $scratch;
-    my $home = $HOME_OF->();
-    return $refuse->("the user database could not be read in this process (no home "
-                   . "directory for uid $>)")
-        unless defined $home && $home =~ m{\A/};
+    my ($home, $hwhy, $hdetail) = user_home();
+    return (undef, $hwhy, $hdetail) if !defined $home && $hwhy eq 'location-undetermined';
 
     my @locs;
     my $add = sub {
         my ($kind, @lits) = @_;
         push @locs, map { { literal => $_, kind => $kind } } grep { length } @lits;
     };
-    my $real = sub {
-        my ($what, $path) = @_;
-        my $r = Cwd::realpath($path);
-        return defined $r && length $r ? ($r, undef) : (undef, "cannot resolve the $what $path");
-    };
 
     $add->(repo => $root);
-    my ($sr, $serr) = $real->('scratch parent', $scratch);
+    my ($sr, $serr) = _real('scratch parent', $scratch);
     return $refuse->($serr) unless defined $sr;
     $add->(scratch => $scratch, $sr);
 
-    if ($home =~ m{\A/+\z}) {
-        warn "[CWF] WARNING: the home directory is /, so home paths in preserved reports "
-           . "are not normalised\n";
+    if (!defined $home && $hwhy eq 'home-is-root') {
+        warn "[CWF] WARNING: $hdetail, so home paths in preserved reports are not normalised\n";
     } else {
-        my ($hr, $herr) = $real->('home directory', $home);
-        return $refuse->($herr) unless defined $hr;
-        my @homes = $hr eq $home ? ($home) : ($home, $hr);
-        $add->(home => @homes);
-        $add->('dashed-home' => map { (s{/}{-}gr, encode_project_dir($_)) } @homes);
+        my ($hlocs, $why, $detail) = _home_entries($home);
+        return (undef, $why, $detail) unless $hlocs;
+        push @locs, @$hlocs;
     }
 
     return (\@locs, undef);
+}
+
+sub _real {
+    my ($what, $path) = @_;
+    my $r = Cwd::realpath($path);
+    return defined $r && length $r ? ($r, undef) : (undef, "cannot resolve the $what $path");
+}
+
+# user_home() -> ($home) / (undef, 'location-undetermined' | 'home-is-root', $detail).
+# The one home rule: the privacy step, the source writer and the source reader
+# (Task 321) must agree on it, or a recorded `~` names a different directory.
+sub user_home {
+    my $home = $HOME_OF->();
+    return (undef, 'location-undetermined', "the user database could not be read in this "
+                                          . "process (no home directory for uid $>)")
+        unless defined $home && $home =~ m{\A/};
+    return (undef, 'home-is-root', 'the home directory is /') if $home =~ m{\A/+\z};
+    return ($home);
+}
+
+# The home and dashed-home entries for $home, as given and as its realpath.
+sub _home_entries {
+    my ($home) = @_;
+    my ($hr, $herr) = _real('home directory', $home);
+    return (undef, 'location-undetermined', $herr) unless defined $hr;
+    my @homes = $hr eq $home ? ($home) : ($home, $hr);
+    return ([ (map { { literal => $_, kind => 'home' } } @homes),
+              (map { { literal => $_, kind => 'dashed-home' } }
+               grep { length } map { (s{/}{-}gr, encode_project_dir($_)) } @homes) ]);
+}
+
+# home_locations() -> (\@locs) / (undef, $cause, $detail): the home entries alone.
+sub home_locations {
+    my ($home, $why, $detail) = user_home();
+    return (undef, $why, $detail) unless defined $home;
+    return _home_entries($home);
+}
+
+# source_form($value) -> 'unresolvable' | 'home' | 'other'. A placeholder other than
+# a leading `~` has no single path behind it, so a value holding one cannot be used.
+sub source_form {
+    my ($v) = @_;
+    for my $p ($GLUED_HOME_FORM, $REPO_FORM, $SCRATCH_FORM, $AGENT_BASE_FORM) {
+        return 'unresolvable' if $v =~ /\Q$p\E/;
+    }
+    # `-~` is ordinary name text (`x-~old`) except where the normaliser writes it.
+    return 'unresolvable' if $v =~ /(?:$DASHED_LEAD)\Q$DASHED_HOME_FORM\E/;
+    return 'home' if $v =~ m{\A(?:file://)?\Q$HOME_FORM\E(?:/|\z)};
+    return 'other';
+}
+
+# expand_home_form($value, $home) -> $value with its leading `~` (after any
+# `file://`) replaced by $home: the one reading of a recorded home form.
+sub expand_home_form {
+    my ($value, $home) = @_;
+    return $value =~ s{\A(file://)?\Q$HOME_FORM\E}{($1 // '') . $home}er;
 }
 
 # normalise_paths($octets, \@locs) -> $octets. Pure and idempotent; undef in,
@@ -171,7 +227,7 @@ sub normalise_paths {
         push @alt, $kind_of{$lit} eq 'dashed-home'
             # Only where a dashed path occurs: at the start, after a non-name
             # character or `/`, or in CwF's own `cwf-home-…` scratch name.
-            ? "(?:\\G|(?<![$NAME])|(?<=cwf))$q(?![$DASHED_TAIL])"
+            ? "(?:\\G|$DASHED_LEAD)$q(?![$DASHED_TAIL])"
             # The home has no trailing boundary: `/home/u_old` names the user
             # too. At a boundary it becomes `~`, glued to more name it becomes
             # `{homedir}` (`{homedir}_old`, never `~_old`, which reads as user
@@ -201,11 +257,12 @@ sub _normalise_once {
         my ($from, $to) = ($-[0], $+[0]);
         my $kind = $kind_of->{ substr($octets, $from, $to - $from) } // 'agent-base';
         my $form = $kind eq 'agent-base' ? $AGENT_BASE_FORM
-                 : $kind eq 'scratch' ? '<scratch>'
+                 : $kind eq 'scratch' ? $SCRATCH_FORM
                  : $kind eq 'home'    ? (substr($octets, $to, 1) =~ /\A[$PATH_TAIL]/
-                                         || substr($octets, $to, 2) =~ /\A\.[$NAME]/ ? '{homedir}' : '~')
-                 : $kind eq 'dashed-home' ? '-~'
-                 : substr($octets, $to, 1) eq '/' ? '.' : '<repo>';
+                                         || substr($octets, $to, 2) =~ /\A\.[$NAME]/
+                                         ? $GLUED_HOME_FORM : $HOME_FORM)
+                 : $kind eq 'dashed-home' ? $DASHED_HOME_FORM
+                 : substr($octets, $to, 1) eq '/' ? '.' : $REPO_FORM;
         $out .= substr($octets, $last, $from - $last) . $form;
         $last = $to;
     }
