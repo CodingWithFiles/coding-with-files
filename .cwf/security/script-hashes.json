@@ -186,7 +186,7 @@
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0400",
-      "sha256" : "673fbbe6d0f5b9fc95ad9b7fe595977c7146c001047edda42d7cf1ddb1a10f20"
+      "sha256" : "88ea338e0044e30509750b208902af86399907eccee514808815e69630b35880"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",
@@ -266,7 +266,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "2ed421ebc6f0e24642d3c86dcd8cc669a147749becab8c62e2d84043998a9bec"
+      "sha256" : "0ba93eabcf6a6221099b03ab5bf366d6573d37643c17a4646357697088ae9c28"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -613,7 +613,7 @@
     "cwf-record-finding-resolution" : {
       "path" : ".cwf/scripts/command-helpers/cwf-record-finding-resolution",
       "permissions" : "0500",
-      "sha256" : "329ef653e43f1292f5e8b72ea75d3b23dcc6781a373432a906068d3f603d91d3"
+      "sha256" : "f66c606b472e383efaa38e77ae230f0bc6fab38089a6efa4ce4d299460620029"
     },
     "cwf-record-reviewers" : {
       "path" : ".cwf/scripts/command-helpers/cwf-record-reviewers",

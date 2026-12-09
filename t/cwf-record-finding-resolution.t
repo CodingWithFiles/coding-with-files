@@ -96,8 +96,10 @@ subtest 'a flag is recorded, staged and replaced' => sub {
     is($rc, 0, 'applied') or diag $err;
     like($out, qr/recorded applied for security finding [0-9a-f]{12} in round \Q$key\E/, 'plain success');
     # A v2.1 fixture under a v2.2 pool draws the deprecation notice, once (D13).
-    is($err =~ s/\A\[CWF\] notice: v2\.1 task files are deprecated[^\n]*\n//r, '',
-       'and nothing else on stderr (compile warnings included)');
+    # The fixture's report has no Author Response line, so the weight warning (Task 320 D6).
+    like($err =~ s/\A\[CWF\] notice: v2\.1 task files are deprecated[^\n]*\n//r,
+         qr/\Acwf-record-finding-resolution: warning: security-1's Author Response line is incomplete [^\n]*\n\z/,
+         'and nothing else on stderr but the weight warning (compile warnings included)');
     is_deeply(flags($task_dir, $key), ['security applied'], 'the record reads back');
     my $rel = "implementation-guide/1-chore-test-task/changeset-reviews/testing-exec/$key/resolutions";
     ok(staged($repo, $rel), 'and is staged');

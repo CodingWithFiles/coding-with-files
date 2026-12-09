@@ -851,4 +851,71 @@ subtest 'TC-13: a re-review opens round 4, at the limit again; a clean round is 
     done_testing;
 };
 
+# Task 320 D6: the judged weight is warned about, never refused. Its own repo: a
+# first, below-limit round, so no step-back gate fires before the weight check.
+subtest 'D6: the judged weight is warned about, never refused' => sub {
+    my ($wr, $wd, $ws, $wp) = repo();
+    my $wk = round($wr, $wd, $ws, $wp, 'f', { %REPORTS, privacy => report(1, undef) });
+    my $line = sub { with_lines($wd, $wk, $_[0] =~ s/-\d+\z//r, ["- $_[0]: $_[1] $DASH $_[2]"]) };
+    my $no_warn = sub {
+        my ($finding, $res, $name) = @_;
+        my ($rc, $o, $e) = flag($wr, 'f', $wk, $finding, "--resolution=$res");
+        is($rc, 0, "$name: recorded") or diag "$o$e";
+        unlike($e, qr/warning:/, "$name: no warning");
+    };
+    my $warns = sub {
+        my ($finding, $res, $name) = @_;
+        my ($rc, $o, $e) = flag($wr, 'f', $wk, $finding, "--resolution=$res");
+        is($rc, 0, "$name: recorded, never refused") or diag "$o$e";
+        like($e, qr/warning: \Q$finding\E's Author Response line is incomplete .*the flag is recorded/,
+             "$name: warns, naming the finding");
+        is(scalar(() = $e =~ /warning:/g), 1, "$name: one warning line");
+    };
+
+    $warns->('robustness-1', 'applied', 'applied with no line');
+    my ($res) = CWF::TaskState::resolutions_read($wd, family => 'changeset', letter => 'f', key => $wk);
+    is($res->{flags}[0]{resolution}, 'applied', '...and the flag is in the record');
+
+    my $r = $line->('robustness-1', 'applied', 'minor; one guard (Simple)');
+    $no_warn->('robustness-1', 'applied', 'minor; (re-flag after the line is written)');
+    ($res) = CWF::TaskState::resolutions_read($wd, family => 'changeset', letter => 'f', key => $wk);
+    is(scalar @{ $res->{flags} }, 1, '...the flag is replaced, not added');
+    $r->();
+    $r = $line->('robustness-1', 'applied', 'important (reviewer: minor) because it loses data (Correct)');
+    $no_warn->('robustness-1', 'applied', 'important with the reviewer\'s weight');
+    $r->();
+    $r = $line->('robustness-1', 'applied', 'fixed (Correct)');
+    $warns->('robustness-1', 'applied', 'no weight word');
+    $r->();
+    $r = $line->('robustness-1', 'applied', 'minority view (Simple)');
+    $warns->('robustness-1', 'applied', 'a word that only starts with minor');
+    $r->();
+    $r = $line->('robustness-1', 'declined', 'minor; not worth it (Simple)');
+    $warns->('robustness-1', 'applied', 'applied over a line naming another verb');
+    $r->();
+    $r = $line->('robustness-1', 'declined', 'not worth it (Simple)');
+    $warns->('robustness-1', 'declined', 'declined with no weight');
+    $r->();
+    $r = $line->('robustness-1', 'declined', 'minor; not worth it');
+    my ($rc, $o, $e) = flag($wr, 'f', $wk, 'robustness-1', '--resolution=declined');
+    isnt($rc, 0, 'declined naming no objective: still refused');
+    unlike($e, qr/warning:/, '...with no warning');
+    $r->();
+
+    ($rc, $o, $e) = flag($wr, 'f', $wk, 'robustness-1', '--resolution=backlog', "--backlog-uid=$UID");
+    is($rc, 0, 'backlog: recorded') or diag "$o$e";
+    unlike($e, qr/warning:/, 'backlog: no warning');
+
+    $r = $line->('security-1', 'applied', 'minor; the reviewer over-weighs it (Correct)');
+    $no_warn->('security-1', 'applied', 'a security finding judged minor');
+    $r->();
+    $no_warn->('privacy-1', 'applied', 'privacy with no weight');
+
+    $no_warn->('robustness-2', 'raised', 'raised');
+    ($rc, $o, $e) = flag($wr, 'f', $wk, 'robustness-2', '--resolution=applied');
+    isnt($rc, 0, 'a raised finding re-flagged applied: refused');
+    unlike($e, qr/warning:/, '...with no warning');
+    done_testing;
+};
+
 done_testing;

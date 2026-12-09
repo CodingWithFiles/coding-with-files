@@ -1492,7 +1492,8 @@ The author's recorded resolution of one [finding](#finding), written by
   the right answer is unclear, or where both choices carry a real cost. Ordinary
   doubt is not ambivalence; weigh the cost and benefit and decide. One exception:
   a finding that proposes removing or weakening a security control, or reversing
-  a fix made for a security finding, is raised. **The author never applies one
+  a fix made for a security finding, or a security finding the author judges not
+  real, is raised. **The author never applies one
   alone**: a security finding cannot be declined, so the choice to keep the
   control is the owner's, and raising is the only route to the owner. This is
   advisory, since no helper can tell such a finding from its text. A raised flag
@@ -1513,11 +1514,12 @@ A finding whose fix materially changes the outcome on its own objective. It is a
 size, not a topic: a `Simple` or `Useful` finding can be important and a `Correct`
 one minor. Every other finding is **minor**. A [security
 finding](#security-finding) is always important. The reviewer proposes the weight
-in the finding's [grade](#grade); the author judges it, and the judgement is never
-recorded: how one is weighed before it is declined is [Weighing a
+in the finding's [grade](#grade); the author judges it, and the judgement is
+recorded as the first word of the Author Response line's reason: how one is weighed
+before it is declined is [Weighing a
 finding](skills/plan-review.md#weighing-a-finding), a convention made visible
 afterwards by the decline count in the status walk and the reason in each report.
-Only the security cases are enforced.
+The security cases are refused; a missing judged weight is warned about.
 
 ## grade
 
@@ -1536,7 +1538,9 @@ the reviewer's `security:` key, or the author's `--security` flag
 A finding of the `security` lens, or one with a [security
 designation](#security-designation). It is never declined, `backlog` does not settle
 it at the round limit (below it, it still does: an open backlog item), and in `g-`, which no reviewed phase follows, its fix is not closed by the agent.
-`CWF::TaskState::is_security_finding` is the one test.
+`CWF::TaskState::is_security_finding` is the one test. An issue the author finds at
+the reduce is not a finding and has no designation; it is protected by the routing in
+[Author findings](skills/plan-review.md#author-findings), not by that test.
 
 ## integrity-relevant file
 

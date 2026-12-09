@@ -2,6 +2,95 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 320: risk assess reviewer findings in the review reduce
+
+### Status: Complete (2026-12-09)
+### Impact: The review reduce now weighs each finding's fix against doing nothing on the four standing objectives, using the reviewer's weight and checking for false positives and false negatives, so minor fixes no longer drive phases to the round limit.
+
+### Changes
+- plan-review.md "Weighing a finding" rewritten: security first, is it real, weight, gain and cost against doing nothing, a simpler way, the step back; one-line Author Response form; author findings routed like reviewer ones.
+- cwf-record-finding-resolution warns (never refuses) when an applied or declined line lacks its important|minor weight or names another verb.
+- Glossary entries for important finding, flag and security finding updated; five phase skills say to write the line before fixing.
+- Duration: 1.2 active hours against a 9.5 h estimate.
+
+### Retired Backlog Items
+#### Weigh a finding's severity in the fix cost/benefit
+
+<!-- UID: HiX67YtesJy0rGdTvtnWhA -->
+
+The weighing rule for review findings (plan-review.md, "Weighing a finding") asks whether a fix is useful and what it trades, but never brings in the finding's severity. Reviewers already grade each finding (`Grade: <objective>, minor|important`), and the rule ignores that grade.
+
+In Task 318's f- rounds, reviewers graded 51 of 59 findings minor and 53 were applied. Any applied finding opens another fix round (`finding_resolution_refusal`, route `fix`), so applying minor findings drove rounds 2 and 3 and reached the round limit.
+
+Change the weighing so severity is a term in the cost/benefit: is the juice worth the squeeze? A minor finding's fix has to justify its own cost, including the review round it opens, against the outcome it changes. The weighed comparison below decides; a fix that changes only text or a rare-path message will usually lose it, but no blanket rule declines it. Important and security findings are weighed as now.
+
+##### The fix's own cost is never weighed
+Nothing compares the complexity a fix adds with the complexity or harm of the issue it addresses, so "the cure is worse than the disease" goes unchecked.
+
+- Reviewer side (`cwf-agent-shared-rules.md`, "Standing requirements"): `Grade: <Objective>, <weight>` sizes the benefit on the objective the fix serves. The report layout has no field for what the proposed fix costs. The `Simple`/`Efficient` duty covers the code under review, never the reviewer's own proposed fix, and the robustness lens's typical fix (a guard, a branch, a new reason code) adds the complexity it never weighs.
+- Author side (`plan-review.md`, "Weighing a finding"): Q2 asks for the objectives traded by name, not by size, though the standing requirements ask for "roughly by how much". Q3 compares alternative fixes, never a fix against doing nothing. An `applied` line needs no cost at all.
+- "A `Correct` concern is not declined for `Simple` or `Efficient`" forbids the trade outright: a minor `Correct` finding (a wrong message on a rare path) cannot be declined however much code its fix adds. That bypasses the 3–30× weighting rather than applying it.
+
+Wanted: reviewers state the rough size of the fix they propose, and the weighing compares that cost with the issue's severity, with doing nothing as an option. A minor `Correct` finding may be declined on `Simple` when its fix costs more than the defect. Security findings keep their current rule.
+
+##### Assess the complexity risk
+Each finding's weighing assesses its complexity risk on four factors. Frequency is sized on the five bands of "The probability spectrum" below; the other three are sized low / medium / high. Each is sized, not just named:
+
+- **Frequency of issue**: how often the defect is triggered in real use.
+- **Cost when triggered**: what goes wrong when it fires (cosmetic, a confusing message, a wrong result, lost or corrupted data, a security breach).
+- **Complexity of issue**: how much the defect itself complicates the code or its use, as it stands.
+- **Complexity of fix**: how much the proposed fix adds (new branches, reason codes, helpers, tests, docs) and what it makes harder to read or change.
+
+The fix is worth it when frequency × cost, plus the issue's own complexity, outweighs the fix's complexity. Doing nothing is always an option. Reviewers propose the four sizes with each finding; the author judges them and the Author Response line records the comparison for `applied` and `declined` alike. Security findings keep their current rule.
+
+##### Mapping the four factors to the objectives
+The four factors are sized on the standing objectives, so a finding is labelled and weighed in the same terms as every other decision. Two sides:
+
+- **Benefit of fixing** = frequency × cost when triggered, plus the complexity of the issue.
+- **Cost of fixing** = the complexity of the fix, plus the chance the fix itself is wrong.
+
+| Factor | Side | Objective | What it sizes |
+|---|---|---|---|
+| Frequency of issue | benefit | none: a probability that scales the cost | how likely the defect fires |
+| Cost when triggered | benefit | the objective the defect harms: `Correct` (wrong result, lost data, security), `Useful` (the feature fails its purpose), `Simple` (a confusing message or use), `Efficient` (slow, wasteful) | the harm per trigger |
+| Complexity of issue | benefit | `Simple` (harder to understand or use), `Efficient` (more to maintain) | the standing burden, paid whether or not it fires |
+| Complexity of fix | cost | `Simple` and `Efficient` for what it adds; `Correct` for the risk that new code is itself wrong | the standing burden the fix adds, and its regression risk |
+
+Frequency and the fix's regression risk are the probabilistic terms; the other two are paid always.
+
+##### The probability spectrum
+
+Frequency bands, each roughly 10× apart, in the same spirit as the 3–30× objective factors (fudge factors, not measurements):
+
+| Band | Meaning | Rough weight |
+|---|---|---|
+| always | every run, every user | 1 |
+| common | a normal path some runs take | 1/10 |
+| occasional | a less common but legitimate path | 1/100 |
+| rare | an edge case or unusual environment | 1/1000 |
+| fault-only | only after another failure (disk full, killed process, corrupt file) | 1/10000 |
+
+Nuance:
+
+- **Adversarial triggers are not random.** When an attacker or a hostile input can choose to fire it, frequency is `always`. That is why security findings keep their own rule.
+- **Unknown frequency rounds up one band.** Uncertainty is not evidence of rarity.
+- **Cost bands** are low / medium / high within the harmed objective, and the objective's rank scales them: high `Simple` harm is roughly one `Correct` band lower, not equal.
+- **Silent beats loud.** A defect that fails visibly (refuses, reports) costs less per trigger than one that silently gives a wrong result, because the user can act on it: raise a silent failure's cost by one band.
+- **Regression risk** of the fix scales with its complexity: a new branch on a rare path is itself rarely exercised, so its own defects go unseen.
+
+##### Label
+
+Each finding carries one line beside its grade, proposed by the reviewer and judged by the author:
+
+```
+Grade: Correct, minor
+Risk: freq rare; hit Correct/medium; issue Simple/low; fix Simple/medium
+```
+
+`important` then means the benefit side is large on its own objective (frequency × hit at least medium after scaling); everything else is `minor`. The Author Response line states the comparison in these terms for `applied` and `declined` alike, e.g. `declined — rare × Correct/low is below a Simple/medium fix (Simple)`. This replaces the blanket "a `Correct` concern is not declined for `Simple` or `Efficient`" with the weighed comparison; security findings keep their current rule.
+
+<!-- Note: Implemented as a one-line weighed comparison on the Author Response line, led by the reviewer's important|minor weight; no Risk: label or frequency bands. The helper warns on a missing weight and never refuses. -->
+
 ## Task 319: verify owner review decisions from transcript
 
 ### Status: Complete (2026-12-09)

@@ -865,8 +865,23 @@ cannot be reconstructed afterwards — the only thing distinguishing a finding t
 *declined* from one silently *ignored*. One line per finding, labelled `<lens>-<n>`:
 
 ```
-- <lens>-<n>: applied | declined — <one line why>
+- <lens>-<n>: <verb> — <weight>; <comparison, naming the objectives it moves> (<objective>)
 ```
+
+`<weight>` is the judged weight, `important` or `minor`, as the reason's first word, so
+`minor;` and `minor (reviewer: important) because …` both read `minor`. A changed
+weight says so, as there. For example:
+
+```
+- robustness-3: declined — minor; rare wrong message, against a new branch and test; remains: a misleading line on a corrupt file (Simple)
+- misalignment-2: declined — minor; not real: the owner chose this layout in session (author's account) (Useful)
+```
+
+A finding declined as not real restates the reviewer's grade as its weight, as the
+second line does. A privacy line needs no weight; `raised` and `backlog` lines keep the
+plain `- <lens>-<n>: <verb> — <why>` form. Every line, `applied` included, is written
+**before** its flag is recorded: the flag helper warns when an `applied` or `declined`
+line has no weight, and re-running it once the line is written replaces the flag.
 
 **Where findings are flagged** (v2.1 `d-` and `g-`; every reviewed phase of a v2.2
 task), the line is the *why* of the flag `cwf-record-finding-resolution` records for
@@ -886,32 +901,66 @@ round becomes unusable until it is re-run.
 The one home of the weighing rule for review findings (Task 312.3). The objectives and
 how they apply in general are the [standing
 requirements](../conventions/standing-requirements.md#applying-the-model); this section
-holds only what is particular to a finding. Before flagging one, ask:
+holds only what is particular to a finding. Nobody is right by rank: neither the
+reviewers nor the live session wins by rule, and a fix more complex than the problem it
+solves is probably wrong. For each finding of a `findings` lens, in this order:
 
-1. **Is it useful?** Would fixing it change the outcome, or only the text?
-2. **What does it trade?** Name the objectives the fix serves and costs, by name.
-3. **Is there a simpler way to meet the concern?** Prefer one that removes the failure
+1. **Does it bear on a security control?** Ask this first of every finding the reviewer
+   did not key as security. If yes, designate it (`--security`); the security rule then
+   applies to every question below.
+2. **Is it real?** (False positive.) State the evidence each way: the reviewer's
+   citations and any agreement between lenses (agreement resting on one shared doc
+   citation is one source), against what only the live session holds: an owner
+   decision or correction, a finding already settled. A transcript-verified record
+   exists only for an owner's waive, re-review or defer; cite it for those. Anything
+   else the owner said is the author's account of it, and is weighed as such. Evidence
+   balanced on an important finding → `raised`. A security finding judged not real →
+   `raised`, never `declined`.
+3. **Is its weight right?** Take the reviewer's grade (`Grade: <Objective>,
+   important|minor`) and judge `important` or `minor`; a change states why. A security
+   finding's weight is never lowered; a privacy finding is not sized.
+4. **What does the fix gain and cost, against doing nothing?** Check all four objectives
+   and name the ones the fix moves. The cost includes the chance the fix is wrong, named
+   specifically (what it could break, checked against the code it relies on), and the
+   review round an `applied` opens, or, at the round limit, a fix that lands unreviewed
+   in this phase (in `g-`, never reviewed). If the fix is more complex than the problem,
+   that is the answer.
+5. **Is there a simpler way to meet the concern?** Prefer one that removes the failure
    mode rather than guarding it, and one that fits the other components or lasts.
-4. **What could the fix break?** Check it against the code it relies on.
-5. **From the phase's second round on: do this round's findings arise from the previous
+6. **From the phase's second round on: do this round's findings arise from the previous
    round's fixes?** If so, step back: what could be removed or restructured so the class
    of finding cannot recur? And **does any finding reverse a fix applied in an earlier
    round of this phase, from any lens?** If so, name it in the finding's Author
    Response line and settle it once: decline it, naming the earlier finding, or raise
    it. A reversal of a security fix is raised ([flag](../glossary.md#flag)).
 
-Then write one line per finding, naming the objective its resolution serves or trades:
+Then, once per round: **7. Did the session show anything the reviewers missed?** (False
+negative; see [Author findings](#author-findings) below.)
+
+What a finding may resolve to:
+
+- A **minor** finding may be `declined` when its fix costs more than the defect; the
+  reason names the remaining defect. This includes a minor `Correct` finding.
+- An **important `Correct`** finding is `applied`, `raised` or `backlog`; never
+  `declined` on cost.
+- An **important** finding of another objective is weighed on its gain and cost.
+- A **security** finding is never `declined`, never down-graded and never settled by a
+  written decision: fix it or raise it. A **privacy** finding is the owner's judgement.
+
+`declined` is also for a finding that is wrong about the code, or loses to a
+conflicting finding of another lens (name it). Each resolution is one Author Response
+line, in the form [The header, and the Author Response block](#the-header-and-the-author-response-block)
+gives. The flag helper refuses `declined` without its line, with another verb, with no
+reason, or with a reason that names no objective (whole word, capitalised).
+
+**Settled context.** The live-session evidence for a resolution goes in its Author
+Response line, which the same lens's next round reads. Where another lens or a later
+phase would otherwise re-raise the point, also write the decision into the plan before
+the report is staged again:
 
 ```
-- <lens>-<n>: applied — <why> (<objective>)
-- <lens>-<n>: declined — <reason naming Useful, Correct, Simple or Efficient>
+Decision (owner, verified: <record> | owner, author's account | author): <decision> — context for reviewers; does not settle a security or privacy finding.
 ```
-
-`declined` is for a finding weighing shows is not worth its cost, is wrong about the
-code, or loses to a conflicting finding of another lens (name it). The flag helper
-refuses it without this line, with another verb, with no reason, or with a reason that
-names no objective (whole word, capitalised). A `Correct` concern is not declined for
-`Simple` or `Efficient`, and a security finding is never declined: fix it or raise it.
 
 From the second counted round on (in every format that flags findings, v2.1 `d-` and
 `g-` included), one `findings` report of the round also holds the step-back answer,
@@ -922,7 +971,7 @@ once, in its Author Response block:
 - step-back: no — <why none applies>; reversal: <lens>-<n> of round <k>
 ```
 
-The `reversal:` part answers step 5's second question: `none`, or the finding that
+The `reversal:` part answers question 6's second question: `none`, or the finding that
 reverses an earlier round's fix.
 
 The flag helper refuses `applied`, `declined` and `backlog` until it is there; `raised`
@@ -931,13 +980,41 @@ and `--security` are not gated.
 `Author Response`, not `Disposition`: throughout CwF a *disposition* is the **reviewer's**
 verdict classification, and this block is the opposite party's decision. For a
 non-`findings` report write `n/a — reviewer did not complete`, so an empty block is never
-read as "nothing was applied". Step 5 above has already formed this judgement, so writing it
-costs nothing.
+read as "nothing was applied". The weighing above has already formed this judgement, so
+writing it costs nothing.
 
 **The marker is line one**, so the marking travels with the retrieved bytes. With one file
 per lens the retrieved unit is the whole file, so it cannot fall outside the retrieved range.
 The revision and the run key are repeated here as well as in the wf block: they are one line
 between them, and they make each file self-describing to a reader who opens it directly.
+
+##### Author findings
+
+An issue the author finds at the reduce (question 7 of [Weighing a
+finding](#weighing-a-finding)) is not a reviewer finding and takes no flag. It is one
+line in the phase file, beside the fix, which every lens sees in the next round's
+changeset window:
+
+```
+Author finding <n> (round <run key>): security: yes|no; <weight>; <issue>; <how resolved>
+```
+
+- **Below the round limit**: fix it; the edit is a post-round change, so the next round
+  reviews it, the security lens included.
+- **At the round limit, a round with findings**: a non-security fix rides the agent
+  close and lands unreviewed in this phase (in `g-`, never reviewed); the next reviewed
+  phase, if any, sees it.
+- **At the round limit, a clean round**: the post-round gate refuses the edit
+  ([checkpoint-commit.md](checkpoint-commit.md)), so ask the owner to waive or re-review
+  the round.
+- **Not fixed in this phase**: a non-security issue names the remaining defect, or a
+  `BACKLOG.md` UID, on its line.
+- **A security issue at the round limit, or one not fixed at any round** (any phase,
+  `g-` included): ask the owner with a plain question and stop
+  (`.claude/rules/cwf-owner-questions.md`); the phase is not checkpointed until the
+  owner answers, and the answer is recorded on the author line. A re-review or waive
+  goes through [Putting an owner choice](security-review.md#putting-an-owner-choice),
+  with `--reason` naming the issue.
 
 #### Post-write self-check
 

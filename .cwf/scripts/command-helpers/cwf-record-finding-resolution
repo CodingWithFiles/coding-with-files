@@ -152,6 +152,10 @@ $security{"$lens $finding"} = 1 if $opt{security};
 my $res_now = { security => \%security };
 my $sec = is_security_finding($lens, $n, $rec, $res_now);
 
+# Task 320 D6: why the flag's line carries no judged weight, if it does not.
+# Warned after the record is staged, never refused (owner decision, c- round 2).
+my $weight_why;
+
 if (defined $res) {
     # The label names a finding of the round (Task 312.3, c- DD3), so a typo is
     # refused now rather than routed to the owner at closure. A lens whose count
@@ -188,7 +192,7 @@ if (defined $res) {
     # The step back (c- DD5): from the phase's second counted round, a flag that
     # settles or fixes needs one `- step-back: yes|no — <text>` line in the author
     # part of some findings report of the round. `raised` asks the owner instead.
-    # The text's `; reversal: …` part (plan-review.md step 5) is free text: unchecked.
+    # The text's `; reversal: …` part (plan-review.md question 6) is free text: unchecked.
     if ($res ne 'raised') {
         my $counted = eval { counted_rounds($task_dir, $family, $letter, $wf_path->()) };
         refuse('cannot count the phase\'s review rounds (' . one_line($@) . "); $res is "
@@ -219,11 +223,16 @@ if (defined $res) {
         }
     }
 
+    # The finding's Author Response line, read once for the declined refusals and
+    # the judged-weight warning (D6).
+    my ($line, $lwhy);
+    if ($res eq 'applied' || $res eq 'declined') {
+        my ($octets, $bound) = $report->($lens);
+        ($line, $lwhy) = author_response_line($octets, $opt{finding}, $bound);
+    }
     if ($res eq 'declined') {
         refuse("$opt{finding} is a security finding: it is never declined. Flag applied, or "
              . 'put it to the owner') if $sec;
-        my ($octets, $bound) = $report->($lens);
-        my ($line, $lwhy) = author_response_line($octets, $opt{finding}, $bound);
         refuse("declined needs the report's Author Response line "
              . "'- $opt{finding}: declined \x{2014} <reason naming an objective>' ($lwhy)")
             unless $line;
@@ -245,6 +254,15 @@ if (defined $res) {
              . '); applied is refused. Put this to the owner') if $@;
         refuse("$opt{finding} is a security finding, and nothing after g- would review its "
              . 'fix: put it to the owner') if $limit && $sec;
+    }
+    # Privacy findings are settled by the owner's generic-or-private call, not weighed.
+    if (($res eq 'applied' || $res eq 'declined') && $lens ne 'privacy') {
+        my $no_weight  = 'the reason does not start with important or minor';
+        my $other_verb = $line && "it says '$line->{verb}', not $res";
+        $weight_why = !$line                                        ? $lwhy
+                    : $line->{verb} ne $res                         ? $other_verb
+                    : $line->{reason} !~ /\A(?:important|minor)\b/a ? $no_weight
+                    :                                                 undef;
     }
     if (my ($was) = grep { $_->[0] eq $lens && $_->[1] eq $finding } @flags) {
         refuse("finding $lens/$finding was raised for the owner; only the owner's record"
@@ -297,6 +315,9 @@ elsif ($res eq 'raised') {
 else {
     print "$PROG: recorded $res for $lens finding $finding in round $key\n";
 }
+warn "$PROG: warning: $opt{finding}'s Author Response line is incomplete ($weight_why);"
+   . " the flag is recorded \x{2014} write '- $opt{finding}: $res \x{2014} important|minor; \x{2026}'"
+   . " and re-run to replace it\n" if defined $weight_why;
 exit 0;
 
 __END__
@@ -359,6 +380,13 @@ At the round limit (C<.cwf/docs/glossary.md#round-limit>) an C<applied> flag
 means fixed with no further round in this phase: the next reviewed phase sees
 the fix. In C<g->, which nothing follows, C<applied> on a security finding is
 refused.
+
+For C<applied> and C<declined>, on any lens but C<privacy>, the finding's Author
+Response line should begin its reason with the judged weight, C<important> or
+C<minor> (C<.cwf/docs/skills/plan-review.md#weighing-a-finding>). When it does not,
+there is no line yet, or an C<applied> flag's line names another verb, the flag is
+still recorded and a one-line C<warning:> on stderr says so; write the line and re-run
+to replace the flag. It is never refused.
 
 B<--security> records the author's designation of the finding as a security
 finding, alone or with a flag. It is raise-only: no call removes one.

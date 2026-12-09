@@ -1,0 +1,13 @@
+task 320 phase b
+start f0918588a8ad953c97eea5259631753596c9b8b5
+end c496e6143eb1e5788cf7340cb2cfe42b5d5ac35a
+lens improvements findings 5 body 4910 c0e9b567f16d
+lens misalignment findings 5 body 5028 35c29c6e891f
+lens robustness findings 7 security 4 body 5501 e33ac64509a2
+lens security findings 3 security 1,2,3 body 4504 f4fb0a7d47d8
+lens privacy no findings
+lens best-practice findings 2 body 3541 cf111b9bb9d9
+limit 3
+ignored cc3d768c64ef
+head 9561c14c29f5fe3754cca349fb48de3fb46ec01d
+digest b6cdaec260dc
