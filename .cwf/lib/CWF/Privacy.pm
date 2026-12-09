@@ -41,7 +41,7 @@ use CWF::Versioning ();
 our @EXPORT_OK = qw(settings scanner_state scan fix_clear fix_file fix_region
                     intact_preserved_report verify_running acceptance_ledger_read
                     acceptance_ledger_trusted finding_line locations @ACCEPTANCE_LEDGER_DENIES
-                    @TRUST_FILE_DENIES record_acceptance acceptance_lines project_privacy
+                    @TRUST_FILE_DENIES @TRANSCRIPT_DENIES @OWNER_SCRIPT_DENIES denies_trusted record_acceptance acceptance_lines project_privacy
                     committed_blob $ACCEPTANCE_LINE_RE acceptance_additions acceptance_shown
                     privacy_step preserved_report_parts discard_plan discard_apply
                     ledger_slug revoke_acceptance foreign_scanner scanner_probe
@@ -80,6 +80,13 @@ our @TRUST_FILE_DENIES = map { ("Edit($_)", "Write($_)") }
 # The two of them that, with the sandbox on, keep a session from writing the
 # acceptance ledger.
 our @ACCEPTANCE_LEDGER_DENIES = @TRUST_FILE_DENIES[0, 1];
+
+# Task 319: the session transcripts an owner's dialog decision is verified from,
+# and the owner-route scripts the recorder stages. Same reasoning: the file tools
+# are not sandboxed, so these keep Edit and Write off them; sandboxed Bash cannot
+# write ~/.claude/projects either way.
+our @TRANSCRIPT_DENIES   = map { ("Edit($_)", "Write($_)") } '~/.claude/projects/**/*.jsonl';
+our @OWNER_SCRIPT_DENIES = map { ("Edit($_)", "Write($_)") } '//tmp/claude-*/**/owner-route-*.sh';
 
 my %SCANNERS = map { $_ => 1 } qw(none cwf external);
 # The most of a scanner's standard error a fault reason carries.
@@ -1191,8 +1198,21 @@ sub acceptance_shown {
 # disabled only there is not seen.
 sub acceptance_ledger_trusted {
     my ($root) = @_;
+    my ($ok) = denies_trusted($root, @ACCEPTANCE_LEDGER_DENIES);
+    return $ok;
+}
+
+# denies_trusted($root, @denies) -> (1) or (0, $kind, $detail): the rule
+# acceptance_ledger_trusted states, for any set of file-tool denies (Task 319
+# reuses it for the transcript). $kind is one of
+#   settings-unreadable  $detail names the file and what is wrong with it
+#   sandbox-off          the effective project/local layer does not enable it
+#   deny-missing         $detail is the first deny not present
+sub denies_trusted {
+    my ($root, @denies) = @_;
     my ($s) = read_json("$root/.claude/settings.json");
-    return 0 unless ref $s eq 'HASH';
+    return (0, 'settings-unreadable', '.claude/settings.json is unreadable or not an object')
+        unless ref $s eq 'HASH';
     my $on = sub { my ($v) = @_; return JSON::PP::is_bool($v) && $v ? 1 : 0 };
     # The effective setting: the local layer's sandbox.enabled when it sets
     # one (it takes precedence, and a sandboxed session cannot write it), else
@@ -1201,20 +1221,23 @@ sub acceptance_ledger_trusted {
     my $enabled = ref $s->{sandbox} eq 'HASH' ? $on->($s->{sandbox}{enabled}) : 0;
     my ($local, $lwhy) = read_json("$root/.claude/settings.local.json");
     if (defined $local) {
-        return 0 unless ref $local eq 'HASH';
+        return (0, 'settings-unreadable', '.claude/settings.local.json is not an object')
+            unless ref $local eq 'HASH';
         if (exists $local->{sandbox}) {
             my $ls = $local->{sandbox};
-            return 0 unless ref $ls eq 'HASH';
+            return (0, 'settings-unreadable', '.claude/settings.local.json has a sandbox that is not an object')
+                unless ref $ls eq 'HASH';
             $enabled = $on->($ls->{enabled}) if exists $ls->{enabled};
         }
     } elsif ($lwhy ne 'absent') {
-        return 0;
+        return (0, 'settings-unreadable', '.claude/settings.local.json is unreadable or malformed');
     }
-    return 0 unless $enabled;
+    return (0, 'sandbox-off', 'the sandbox is not enabled') unless $enabled;
     my $deny = ref $s->{permissions} eq 'HASH' ? $s->{permissions}{deny} : undef;
-    return 0 unless ref $deny eq 'ARRAY';
-    my %have = map { $_ => 1 } grep { defined && !ref } @$deny;
-    return (grep { !$have{$_} } @ACCEPTANCE_LEDGER_DENIES) ? 0 : 1;
+    my %have = ref $deny eq 'ARRAY' ? (map { $_ => 1 } grep { defined && !ref } @$deny) : ();
+    my ($missing) = grep { !$have{$_} } @denies;
+    return (0, 'deny-missing', $missing) if defined $missing;
+    return (1);
 }
 
 # The locations every fix uses, or (undef, $why): a set that cannot be

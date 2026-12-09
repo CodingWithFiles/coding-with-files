@@ -146,7 +146,8 @@ helper refuses at the first one that has changed, printing no hours. When it exi
 retrospective records the diagnostic and leaves the actual figures blank rather than
 substituting estimates. When it finds no task activity at all, it prints `-`, not `0.0`.
 
-**See**: [launch ledger](#launch-ledger) (why transcripts are otherwise not parsed)
+**See**: [launch ledger](#launch-ledger) (why transcripts are otherwise not parsed, and
+the one other reader, an owner's dialog decision)
 
 ## alignment set
 
@@ -789,9 +790,14 @@ review the author of its own attribution.
 payload field supplied by the harness, so the objection to transcript parsing — an
 undocumented file format that a build change can break silently — does not transfer to
 it. The rejection of transcript parsing stands for run and reviewer attribution and for
-anything that gates. The one carve-out is [active hours](#active-hours) (Task 280): it is
+anything that gates. There are two carve-outs. [Active hours](#active-hours) (Task 280) is
 advisory and gates nothing, and it checks every transcript key it reads and stops at the
 first one that has moved, so a format change stops it rather than breaking it silently.
+An owner's dialog decision (Task 319) is verified from the transcript at the owner's
+request, so a tapped answer replaces a pasted command. It is safe for the same reason
+and one more: every field it relies on is shape-checked and any change refuses (the
+owner route remains), and the transcript is protected as a trust file. See
+[Putting an owner choice](skills/security-review.md#putting-an-owner-choice).
 
 **Append-only, and compacted rather than truncated.** A reviewer MAP launches every lens
 in one parallel message, so several SubagentStart hooks write at once: a whole-file
@@ -1798,6 +1804,23 @@ record may be re-halted; the record replaced is kept as a [[supersession]] line.
 It replaced an automatic `(Deferred)` write, which had made the breach
 self-perpetuating — the deferral held the anchor, the next window was therefore
 wider, and it breached again.
+
+---
+
+## owner route
+
+A command only the owner runs, because it records a choice only the owner makes:
+for a review decision (waive or re-review a round, waive or defer an over-cap
+window), `cwf-record-code-review-disposition --owner-route --waive|--re-review|--defer`;
+for privacy, `cwf-privacy-accept` and its siblings. The owner runs it with `!` or
+in a terminal. CwF's tool-check hook denies an agent's Bash call that passes
+`--owner-route`, and no allowlist grants it.
+
+Since Task 319 a review decision normally does not need it: the agent asks the
+owner with the question `--question` prints, and `--dialog` records the tapped
+answer after verifying it from the session transcript. The owner route is what is
+left when that cannot be verified (exit 5). See
+[Putting an owner choice](skills/security-review.md#putting-an-owner-choice).
 
 ---
 

@@ -10595,40 +10595,6 @@ scripts and data were in a scratch directory of the analysis session
 which is not durable. Citation counting (filename followed by a section mark, `#` or
 `:`) is rough; the per-run volume trend does not depend on it.
 
-## Task: One-click owner consent for review dispositions
-
-### UID: IPqk2IgSu-rhcz4kQFifZQ
-### Task-Type: feature
-### Priority: High
-### Identified in: 303.1.3
-
-Owner approval of a review disposition (`cwf-record-code-review-disposition --waive|--re-review`) is a deterministic operation: ask the owner, then act on the answer. Today it is clunky and improvised.
-
-### Problem
-- CwF has no consent channel of its own. It treats the Claude Code permission prompt as proof of owner consent: the discharging routes are deliberately left off the allowlist, so "it prompts, and the prompt is the owner's act".
-- In auto mode the classifier answers the prompt, not the owner. In 303.1.3 b- it denied `--re-review` outright, so the approval had no route.
-- The command takes machine values (`--round=<run-key>`, `--file=<absolute wf path>`) that are derivable from task and phase. Being too long to paste, they pushed the agent into writing a one-off script and asking the owner to run it by a long path.
-- The owner had already answered in AskUserQuestion, but that answer is not captured anywhere, so it cannot count as the approval.
-
-### Proposed shape
-1. When `workflow-manager control` prints `ask-user`, it also prints the question with fixed options and a round id. The agent asks it exactly as given.
-2. A `PostToolUse` hook on `AskUserQuestion` reads the answer from the harness tool response. It writes a consent record (round, choice, time) to a path the agent's Bash cannot write. Hooks run unsandboxed.
-3. The helper takes `--task-num`/`--phase`, derives the round and the wf file itself, and requires and consumes a matching consent record. Because it cannot act without one, it can be allowlisted: no permission prompt and no auto-mode block.
-
-Result: the owner clicks the option and the operation runs. No typing, no paths, no scripts.
-
-### To verify first
-- That `PostToolUse` fires for `AskUserQuestion` and its payload carries the answers.
-- Which path the sandbox denies to Bash but a hook can write, for the consent record.
-- How this interacts with 303.2's AskUserQuestion time-out rule (stop and wait).
-
-Second instance, same session (303.1.3 b- round 4): the agent's hand-written waiver script omitted the required `--reason`, so the owner's first run failed. A one-off script is untested code standing in for a defined operation.
-
-### Measured in Task 303.2
-- `PostToolUse` fires for `AskUserQuestion` on an answer, a decline and a timeout. On a timeout `tool_response.afkTimeoutMs` is set and `answers` is empty.
-- 303.2 ships `posttooluse-owner-question-stop` on that event. A consent-record hook would be a second `PostToolUse` entry on the same matcher.
-- Claude Code 2.1.302 arms the question timer only with no Remote Control bridge attached. With Remote Control on, a question never times out.
-
 ## Task: Make text-by-default the IO contract across CwF Perl, and teach the reviewers it
 
 ### UID: tt7UQyAX3KJSeJo3_heV5Q
@@ -11611,3 +11577,20 @@ Risk: freq rare; hit Correct/medium; issue Simple/low; fix Simple/medium
 ```
 
 `important` then means the benefit side is large on its own objective (frequency × hit at least medium after scaling); everything else is `minor`. The Author Response line states the comparison in these terms for `applied` and `declined` alike, e.g. `declined — rare × Correct/low is below a Simple/medium fix (Simple)`. This replaces the blanket "a `Correct` concern is not declined for `Simple` or `Efficient`" with the weighed comparison; security findings keep their current rule.
+
+## Task: Split the slowest test files so the parallel suite stops waiting on one
+
+### UID: loA-FhZRNG_lArZPnIdPeA
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 319 g- (suite timing)
+
+`prove -rQ -j16 t/` takes about 124 s, but averages only ~5.6 of 16 cores (691 CPU-s). With `-j16` the run lasts as long as its slowest file, and one file dominates.
+
+Measured with `prove -r -j16 --timer t/` (Task 319, 193 files):
+
+- `t/security-review-changeset.t`: 107 s alone, the last to finish (171 subtests, 4,858 lines, run serially)
+- `t/v22-rounds.t` 48 s, `t/cwf-manage-update-end-to-end.t` 46 s, `t/exec-changeset-reviewers.t` 44 s, `t/cwf-manage-phase-baseline.t` 43 s, `t/history-scrub.t` 36 s, `t/limit-decision-agreement.t` 31 s
+- every other file is under 22 s; most take a few seconds
+
+Splitting `t/security-review-changeset.t` into 3-4 files by subtest group should bring the run to about 48 s (the next-longest file). Splitting the ~45 s files as well would get it nearer 30 s. Profile first if a split is not enough: the time is likely fixture git repositories and helper spawns, but that is not measured.

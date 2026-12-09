@@ -414,8 +414,8 @@ sub prompt_resolve {
             if ($secret) {
                 print "[CWF] diff suppressed for $dest_rel — file may contain secrets; "
                     . "inspect manually with: git diff --no-index --no-ext-diff --no-textconv "
-                    . _shellquote($on_disk_path) . " "
-                    . _shellquote($new_path) . "\n";
+                    . CWF::Common::shell_quote($on_disk_path) . " "
+                    . CWF::Common::shell_quote($new_path) . "\n";
             } else {
                 # Closes the diff-driver routes (diff.external, GIT_EXTERNAL_DIFF,
                 # diff.<d>.command, diff.<d>.textconv).
@@ -436,11 +436,6 @@ sub prompt_resolve {
             print "Unrecognised choice; please enter K, I, D, or A.\n";
         }
     }
-}
-
-sub _shellquote {
-    my ($s) = @_;
-    return "'" . ($s =~ s/'/'\\''/gr) . "'";
 }
 
 # --- Apply-time derivation ---------------------------------------------------

@@ -55,7 +55,7 @@ sub verdict {
     return undef if defined $data->{tool_name} && $data->{tool_name} ne 'AskUserQuestion';
     my $resp = $data->{tool_response};
     return 'unrecognised' unless ref $resp eq 'HASH' && ref $resp->{answers} eq 'HASH';
-    return 'unanswered' if exists $resp->{afkTimeoutMs} || !%{ $resp->{answers} };
+    return 'unanswered' unless CWF::IO::is_answered($resp);
     return undef;
 }
 

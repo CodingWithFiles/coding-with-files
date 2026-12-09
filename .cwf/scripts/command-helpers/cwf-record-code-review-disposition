@@ -37,7 +37,11 @@ use CWF::Common qw(capture_git context_records_of git_failed);
 use CWF::TaskPath ();
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use CWF::Versioning ();
-use CWF::IO qw(init_script pod_usage);
+use CWF::IO qw(init_script pod_usage write_text);
+use CWF::OwnerDialog ();
+use CWF::Privacy ();
+use CWF::Validate::Hooks ();
+use JSON::PP ();
 init_script();
 
 my $PROG = 'cwf-record-code-review-disposition';
@@ -56,6 +60,8 @@ use constant {
     EX_USAGE   => 1,
     EX_IO      => 2,
     EX_ALREADY => 3,
+    EX_UNVERIFIED  => 5,    # not verified: the owner route, then stop (Task 319, D9)
+    EX_NO_QUESTION => 6,    # no matching or adjacent question: ask once more, then treat as 5
 };
 
 my %REFUSAL_EXIT = (usage => EX_USAGE, io => EX_IO, transition => EX_ALREADY);
@@ -64,6 +70,7 @@ my %opt;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
 GetOptions(\%opt, 'file=s', 'reason=s', 'window=s', 'from-changeset=s', 'round=s',
                   'halt', 'waive', 'defer', 'clear', 're-review',
+                  'question', 'dialog', 'owner-route',
                   'help', 'usage', 'man', 'version')
     or pod_usage(-exitval => EX_USAGE, -verbose => 0);
 
@@ -79,67 +86,6 @@ if ($opt{version}) {
     exit EX_OK;
 }
 
-# --- The route ---------------------------------------------------------------
-
-my @routes = grep { $opt{$_} } qw(halt waive defer clear re-review);
-usage_exit('exactly one of --halt, --waive, --defer, --clear or --re-review is required')
-    unless @routes == 1;
-my $route = $routes[0];
-
-usage_exit('--file is required') unless defined $opt{file} && length $opt{file};
-
-# --- The owner's answer for one round (Task 302.4, parent c- D-J) --------------
-#
-# --round names the round by run key: with --waive the owner accepts it as
-# reviewed (Decision 3: the record binds to the round record's digest, and its
-# ends are looked up from that record, never copied), with --re-review the owner
-# lets one more round open. Neither route is seeded in the allowlist, so each is
-# a permission prompt: that prompt is the owner's act.
-my $by_round = defined $opt{round};
-usage_exit('--re-review requires --round') if $route eq 're-review' && !$by_round;
-if ($by_round) {
-    usage_exit("--round is taken with --waive or --re-review, not --$route")
-        unless $route eq 'waive' || $route eq 're-review';
-    usage_exit('--round takes no --window or --from-changeset: the round names its own ends')
-        if defined $opt{window} || defined $opt{'from-changeset'};
-    usage_exit('--round must be a run key') unless $opt{round} =~ $CWF::Common::RUN_KEY_RE;
-    usage_exit('--waive requires --reason') if $route eq 'waive' && !defined $opt{reason};
-}
-
-# --clear discharges a bar; there is no window to record, and a reason is
-# optional — the review happened, and the record says so whether or not it says
-# more.
-#
-# --halt's window is OPTIONAL, and every route's is required. A halt is the bar,
-# and a bar that cannot be recorded is not a bar: the changeset helper emits no
-# `# breach` record on a run whose phase letter it could not derive, and making
-# --window unconditional left exactly that run with no way to record its halt —
-# a fail-open, because an unrecorded halt reads as a complete round and advances
-# the anchor over unreviewed code. A waiver or a deferral is a decision ABOUT a
-# measured window, so those still require one.
-if ($route eq 'clear') {
-    usage_exit('--clear takes no --window') if defined $opt{window};
-}
-elsif ($route ne 'halt' && !$by_round) {
-    usage_exit("--$route requires --window") unless defined $opt{window};
-}
-
-usage_exit('--clear takes no --from-changeset')
-    if $route eq 'clear' && defined $opt{'from-changeset'};
-usage_exit('--from-changeset cross-checks --window, so --window is required'
-         . ' with it')
-    if defined $opt{'from-changeset'} && !defined $opt{window};
-# A WAIVER RECORDS THE END IT ACCEPTED UNREAD (Task 302.2), and that end is a
-# fact only the artefact holds: it is read from the `# window-record` there,
-# never typed. So the artefact is required for this route alone.
-usage_exit('--waive requires --from-changeset: the waiver records the end tree'
-         . " from the artefact's `# window-record`")
-    if $route eq 'waive' && !$by_round && !defined $opt{'from-changeset'};
-usage_exit('--halt takes no --reason')
-    if $route eq 'halt' && defined $opt{reason};
-usage_exit("--$route requires --reason")
-    if ($route eq 'waive' || $route eq 'defer') && !defined $opt{reason};
-
 # --- The file, canonicalised before anything is compared to it ---------------
 #
 # A SYMLINK IS REFUSED OUTRIGHT, here rather than at the write. atomic_write_text
@@ -147,6 +93,10 @@ usage_exit("--$route requires --reason")
 # do not retry blindly") after the confinement check has already passed — so
 # relying on it both mislabels the failure and lets a link inside the task
 # directory satisfy a confinement test it should not.
+#
+# FIRST, because --question and --dialog ask the owner about this file: a file
+# the write would refuse is never put to the owner.
+usage_exit('--file is required') unless defined $opt{file} && length $opt{file};
 usage_exit("not a file: $opt{file}") unless -e $opt{file};
 usage_exit('--file may not be a symlink') if -l $opt{file};
 usage_exit("not a regular file: $opt{file}") unless -f _;
@@ -193,6 +143,108 @@ usage_exit("--file is not a workflow file: $basename") unless defined $stem;
 my $derived = phase_letter_of($basename);
 usage_exit("--file carries no phase letter: $basename") unless defined $derived;
 
+# --- The owner's choice as a question (Task 319, c- D3, D4, D9, D10) ---------
+#
+# --question prints the AskUserQuestion input for one decision; --dialog finds
+# the owner's answer to it in the session transcript and records the route the
+# answer names. Neither takes a route flag: the owner's tapped label is the
+# route. Both are prompt-free (the grant matches the command's start), so each
+# refuses every route flag and the other, keeping that match exact.
+my @modes = grep { $opt{$_} } qw(question dialog);
+my ($dialog_path, $dialog_records);
+if (@modes) {
+    usage_exit('--question and --dialog are separate calls') if @modes > 1;
+    my @flags = grep { $opt{$_} } qw(halt waive defer clear re-review owner-route);
+    usage_exit("--$modes[0] takes no route flag (--$flags[0]): the owner's answer is the route")
+        if @flags;
+    my $d = decision();
+    if ($opt{question}) {
+        print JSON::PP->new->canonical->encode(CWF::OwnerDialog::question($d)), "\n";
+        exit EX_OK;
+    }
+    my ($route, $evidence) = verified_route($d);
+    $opt{$route} = 1;
+    # The reason the owner saw is the record's; when none was shown, fixed text
+    # naming the dialog (D5).
+    $opt{reason} //= "The owner chose this in the question dialog.";
+    $dialog_path = "dialog session $evidence->{session} call $evidence->{call}";
+    # The write uses the artefact records the question was built from, so the
+    # end it seals is the end the owner was shown.
+    $dialog_records = $d->{records};
+}
+
+# --- The route ---------------------------------------------------------------
+
+my @routes = grep { $opt{$_} } qw(halt waive defer clear re-review);
+usage_exit('exactly one of --halt, --waive, --defer, --clear or --re-review is required')
+    unless @routes == 1;
+my $route = $routes[0];
+
+# THE OWNER ROUTE (Task 319, c- D7). An owner's choice comes through --dialog,
+# or through --owner-route, which the TrustFiles hook denies to agent Bash and
+# no allowlist grants: the owner runs it with `!`.
+my %OWNER_FORM = map { $_ => 1 } qw(waive re-review defer);
+if (!$dialog_path) {
+    usage_exit("--$route requires --owner-route: put the choice to the owner"
+             . ' (security-review.md, "Putting an owner choice")')
+        if $OWNER_FORM{$route} && !$opt{'owner-route'};
+    usage_exit("--owner-route is taken only with --waive, --re-review or --defer")
+        if $opt{'owner-route'} && !$OWNER_FORM{$route};
+}
+my $record_path = $dialog_path // ($OWNER_FORM{$route} ? 'owner-route' : undef);
+
+# --- The owner's answer for one round (Task 302.4, parent c- D-J) --------------
+#
+# --round names the round by run key: with --waive the owner accepts it as
+# reviewed (Decision 3: the record binds to the round record's digest, and its
+# ends are looked up from that record, never copied), with --re-review the owner
+# lets one more round open. The owner's act is the answer --dialog verifies, or
+# the owner's own run of --owner-route (above).
+my $by_round = defined $opt{round};
+usage_exit('--re-review requires --round') if $route eq 're-review' && !$by_round;
+if ($by_round) {
+    usage_exit("--round is taken with --waive or --re-review, not --$route")
+        unless $route eq 'waive' || $route eq 're-review';
+    usage_exit('--round takes no --window or --from-changeset: the round names its own ends')
+        if defined $opt{window} || defined $opt{'from-changeset'};
+    usage_exit('--round must be a run key') unless $opt{round} =~ $CWF::Common::RUN_KEY_RE;
+    usage_exit('--waive requires --reason') if $route eq 'waive' && !defined $opt{reason};
+}
+
+# --clear discharges a bar; there is no window to record, and a reason is
+# optional — the review happened, and the record says so whether or not it says
+# more.
+#
+# --halt's window is OPTIONAL, and every route's is required. A halt is the bar,
+# and a bar that cannot be recorded is not a bar: the changeset helper emits no
+# `# breach` record on a run whose phase letter it could not derive, and making
+# --window unconditional left exactly that run with no way to record its halt —
+# a fail-open, because an unrecorded halt reads as a complete round and advances
+# the anchor over unreviewed code. A waiver or a deferral is a decision ABOUT a
+# measured window, so those still require one.
+if ($route eq 'clear') {
+    usage_exit('--clear takes no --window') if defined $opt{window};
+}
+elsif ($route ne 'halt' && !$by_round) {
+    usage_exit("--$route requires --window") unless defined $opt{window};
+}
+
+usage_exit('--clear takes no --from-changeset')
+    if $route eq 'clear' && defined $opt{'from-changeset'};
+usage_exit('--from-changeset cross-checks --window, so --window is required'
+         . ' with it')
+    if defined $opt{'from-changeset'} && !defined $opt{window};
+# A WAIVER RECORDS THE END IT ACCEPTED UNREAD (Task 302.2), and that end is a
+# fact only the artefact holds: it is read from the `# window-record` there,
+# never typed. So the artefact is required for this route alone.
+usage_exit('--waive requires --from-changeset: the waiver records the end tree'
+         . " from the artefact's `# window-record`")
+    if $route eq 'waive' && !$by_round && !defined $opt{'from-changeset'};
+usage_exit('--halt takes no --reason')
+    if $route eq 'halt' && defined $opt{reason};
+usage_exit("--$route requires --reason")
+    if ($route eq 'waive' || $route eq 'defer') && !defined $opt{reason};
+
 # --- The transcription cross-check -------------------------------------------
 #
 # The window reaches this helper by an agent copying it out of the changeset
@@ -213,41 +265,19 @@ usage_exit("--file carries no phase letter: $basename") unless defined $derived;
 # that is not one. Two breach records in that run is a malformed artefact and is
 # refused rather than resolved by picking one.
 #
-# A waiver reads its `# window-record` from the SAME read (below).
-my ($records, $artefact_task);
-if (defined $opt{'from-changeset'}) {
-    ($records, $artefact_task) = context_records($opt{'from-changeset'},
-        'breach', ($route eq 'waive' ? ('window-record', 'credited') : ()));
-    usage_exit("--window does not match the `# breach` record in"
-             . " $opt{'from-changeset'}; refusing both")
-        unless $records->{breach}{prefix} eq $opt{window};
-}
+# A waiver reads its `# window-record` from the SAME read (window_records).
+my $records = $dialog_records // (defined $opt{'from-changeset'}
+            ? window_records($route eq 'waive' ? ('window-record', 'credited') : ())
+            : undef);
 
 # --- The waiver's end (Task 302.2) -------------------------------------------
 #
 # The recorded window is the breach window plus ` end <E> kind waived`, E taken
-# from the SAME context block's `# window-record`, whose own window must equal
-# the breach window: two records of one run cannot describe different windows,
-# and an end from another run would bind the waiver to code it never measured.
-#
-# THE ARTEFACT MUST BE THIS TASK'S. Its end is sealed into the record, so an
-# artefact from another task's scratch (a sibling subtask's, same file name)
-# would bind this waiver to that task's tree. Its header names the task it was
-# built for, compared by task number with --file's directory; and the end must
-# name a tree this repository holds.
+# from the SAME context block's `# window-record` (checked in window_records),
+# and the end must name a tree this repository holds.
 my $record_window = $opt{window};
 if ($route eq 'waive' && !$by_round) {
     my $wr = $records->{'window-record'};
-    usage_exit("the `# window-record` window in $opt{'from-changeset'} does not match"
-             . ' the `# breach` record; refusing both')
-        unless $wr->{prefix} eq $opt{window};
-    my ($own)   = CWF::TaskPath::parse_dirname(basename($task_dir));
-    my ($built) = defined $artefact_task
-                ? CWF::TaskPath::parse_dirname(basename($artefact_task)) : ();
-    usage_exit("--from-changeset was not built for this task (its header names"
-             . ' another, or none); use the artefact security-review-changeset wrote'
-             . " for this task. $REGENERATE")
-        unless defined $own && defined $built && $built eq $own;
     # In --file's repository, not the caller's cwd: the end is that tree's.
     # `--verify --quiet` exits 1 for a name that resolves to nothing; any other
     # failure is git or the environment, not the artefact, so it gets no
@@ -281,19 +311,9 @@ if ($route eq 'waive' && !$by_round) {
 # may name a run directory whose record is unusable, and then binds none.
 my $round_digest;
 if ($by_round) {
-    my $family = eval { round_family($derived, $file) };
-    if (my $err = $@) { usage_exit('format version unreadable: ' . CWF::TaskPath::trap_format_version($err)) }
-    usage_exit("$basename keeps no review rounds in this task's format version"
-             . ' (v2.1: d, f and g; v2.2: b, c, d, f and g)') unless defined $family;
-    my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $derived);
-    unless ($runs) {
-        warn "$PROG: cannot list the phase's review rounds ($why); nothing recorded\n";
-        exit EX_IO;
-    }
-    usage_exit("--round $opt{round} is not this phase's latest review round")
-        unless @$runs && $runs->[-1]{key} eq $opt{round};
-    my $rec = $runs->[-1]{record};
-    usage_exit("round $opt{round}'s record does not verify ($runs->[-1]{why}); a waiver"
+    my $latest = latest_round();
+    my $rec = $latest->{record};
+    usage_exit("round $opt{round}'s record does not verify ($latest->{why}); a waiver"
              . ' needs a usable round. Re-review it instead')
         if $route eq 'waive' && !$rec;
     $round_digest = $rec ? $rec->{digest} : undef;
@@ -311,6 +331,7 @@ my $err = call_library(sub {
                  (defined $record_window ? (window => $record_window) : ()),
                  ($by_round ? (round => $opt{round}) : ()),
                  (defined $round_digest ? (round_digest => $round_digest) : ()),
+                 (defined $record_path ? (path => $record_path) : ()),
                  (defined $opt{reason} ? (reason => $opt{reason}) : ()));
 });
 
@@ -358,6 +379,168 @@ else {
 exit EX_OK;
 
 #==============================================================================
+
+# The decision --question and --dialog name, from the same arguments the record
+# needs, checked as the write checks them: a round by run key that is the
+# phase's latest, or an over-cap window that matches its artefact, whose end the
+# question names.
+sub decision {
+    my %d = (task => basename($task_dir), file => $basename,
+             (defined $opt{reason} ? (reason => $opt{reason}) : ()));
+    if (defined $opt{round}) {
+        usage_exit('--round takes no --window or --from-changeset')
+            if defined $opt{window} || defined $opt{'from-changeset'};
+        usage_exit('--round must be a run key') unless $opt{round} =~ $CWF::Common::RUN_KEY_RE;
+        latest_round();
+        return { %d, kind => 'round', round => $opt{round} };
+    }
+    usage_exit("--$modes[0] needs --round, or --window with --from-changeset")
+        unless defined $opt{window} && defined $opt{'from-changeset'};
+    # Read with every record a waiver needs, as either answer may be Waive.
+    my $records = window_records('window-record', 'credited');
+    return { %d, kind => 'window', window => $opt{window},
+             end => $records->{'window-record'}{end}, records => $records };
+}
+
+# The phase's latest review round (its phase_round_records entry), which --round
+# must name. From the one enumerator, for --file's own family and letter: the key
+# is never joined into a path here. Exits on every failure.
+sub latest_round {
+    my $family = eval { round_family($derived, $file) };
+    if (my $err = $@) { usage_exit('format version unreadable: ' . CWF::TaskPath::trap_format_version($err)) }
+    usage_exit("$basename keeps no review rounds in this task's format version"
+             . ' (v2.1: d, f and g; v2.2: b, c, d, f and g)') unless defined $family;
+    my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $derived);
+    unless ($runs) {
+        warn "$PROG: cannot list the phase's review rounds ($why); nothing recorded\n";
+        exit EX_IO;
+    }
+    usage_exit("--round $opt{round} is not this phase's latest review round")
+        unless @$runs && $runs->[-1]{key} eq $opt{round};
+    return $runs->[-1];
+}
+
+# The context records of --from-changeset (the `# breach` record and @tags),
+# cross-checked against --window. Exits on every failure.
+#
+# A `# window-record`'s own window must equal the breach window: two records of
+# one run cannot describe different windows, and an end from another run would
+# bind a waiver to code it never measured. THE ARTEFACT MUST THEN BE THIS TASK'S:
+# its end is sealed into the record, so an artefact from another task's scratch
+# (a sibling subtask's, same file name) would bind it to that task's tree. Its
+# header names the task it was built for, compared by task number with --file's
+# directory.
+sub window_records {
+    my (@tags) = @_;
+    my ($records, $artefact_task) = context_records($opt{'from-changeset'}, 'breach', @tags);
+    usage_exit("--window does not match the `# breach` record in"
+             . " $opt{'from-changeset'}; refusing both")
+        unless $records->{breach}{prefix} eq $opt{window};
+    my $wr = $records->{'window-record'} or return $records;
+    usage_exit("the `# window-record` window in $opt{'from-changeset'} does not match"
+             . ' the `# breach` record; refusing both')
+        unless $wr->{prefix} eq $opt{window};
+    my ($own)   = CWF::TaskPath::parse_dirname(basename($task_dir));
+    my ($built) = defined $artefact_task
+                ? CWF::TaskPath::parse_dirname(basename($artefact_task)) : ();
+    usage_exit("--from-changeset was not built for this task (its header names"
+             . ' another, or none); use the artefact security-review-changeset wrote'
+             . " for this task. $REGENERATE")
+        unless defined $own && defined $built && $built eq $own;
+    return $records;
+}
+
+# The control check, then the transcript (D4, D6, D9). Returns the route and
+# its evidence; every refusal exits here, 6 for no question and 5 otherwise.
+sub verified_route {
+    my ($d) = @_;
+    my $root = CWF::Common::find_git_root();
+    my $new_session = ' Then start a new session: a running session keeps the denies'
+                    . ' and hooks it started with.';
+    my ($ok, $why, $detail) = defined $root
+        ? CWF::Privacy::denies_trusted($root, @CWF::Privacy::TRANSCRIPT_DENIES)
+        : (0, 'settings-unreadable', 'no git repository');
+    unless ($ok) {
+        my %repair = (
+            'sandbox-off' => 'the sandbox is not enabled in the project or local settings:'
+                . ' enable it in cwf-project.json, then run cwf-claude-settings-merge'
+                . ' (a user-layer or managed-only sandbox does not count).',
+            'deny-missing' => "a transcript deny is missing ($detail): run cwf-claude-settings-merge.",
+            'settings-unreadable' => "the Claude settings cannot be read ($detail): fix the file,"
+                . ' then run cwf-claude-settings-merge.',
+        );
+        refuse_unverified($d, "control absent ($why): $repair{$why}$new_session");
+    }
+    my $matcher = CWF::Validate::Hooks::registered_matcher($root);
+    unless (defined $matcher && ($matcher eq '' || grep { $_ eq 'Bash' } split /\|/, $matcher)) {
+        refuse_unverified($d, 'control absent (hook-unregistered): the Bash tool-check hook is'
+                            . " not registered: run cwf-claude-settings-merge.$new_session");
+    }
+    my ($route, $kind) = CWF::OwnerDialog::verify($d,
+        home_env => $ENV{HOME}, config_dir => $ENV{CLAUDE_CONFIG_DIR},
+        session  => $ENV{CLAUDE_CODE_SESSION_ID});
+    return ($route, $kind) if defined $route;
+    # No question, or one an intervening call has made stale: ask it once more.
+    # The owner route is printed too, for when the second try is also a 6.
+    if ($kind eq 'no-question' || $kind eq 'not-adjacent') {
+        refuse_unverified($d, "$CWF::OwnerDialog::REFUSAL{$kind}: ask the question once more"
+                            . ' (--question), then run --dialog as the next call; if this'
+                            . ' exits 6 again, relay the owner route below', EX_NO_QUESTION);
+    }
+    refuse_unverified($d, "not verified ($kind): $CWF::OwnerDialog::REFUSAL{$kind}");
+}
+
+# Exit 5 (or $exit): name the refusal, then hand the owner the owner route for
+# this one decision (D10). The script takes the route as its one argument, from
+# the decision's own pair, and refuses any other; its other arguments are fixed
+# and quoted here, and the file named in its comment is a phase-set member. It
+# is staged only when its Edit/Write denies are present; otherwise the commands
+# are printed inline.
+sub refuse_unverified {
+    my ($d, $line, $exit) = @_;
+    $exit //= EX_UNVERIFIED;
+    warn "$PROG: $line\n";
+    my $q = \&CWF::Common::shell_quote;
+    my @pair = $d->{kind} eq 'round' ? qw(waive re-review) : qw(waive defer);
+    my $reason = $d->{reason} // 'The owner chose this through the owner route.';
+    my @fixed = ('--file=' . $q->($file),
+                 ($d->{kind} eq 'round'
+                    ? ('--round=' . $q->($d->{round}))
+                    : ('--window=' . $q->($d->{window}),
+                       '--from-changeset=' . $q->($opt{'from-changeset'}))),
+                 '--reason=' . $q->($reason));
+    my $helper = $q->(abs_path($0));
+    my $cmd = sub { join ' ', $helper, '--owner-route', "--$_[0]", @fixed };
+
+    my $root  = CWF::Common::find_git_root();
+    my ($num) = CWF::TaskPath::parse_dirname($d->{task});
+    my ($trusted) = defined $root
+        ? CWF::Privacy::denies_trusted($root, @CWF::Privacy::OWNER_SCRIPT_DENIES) : (0);
+    my ($dir, $serr) = $trusted && defined $num ? CWF::Common::scratch_dir($num) : (undef, undef);
+    if (defined $dir) {
+        my $key = CWF::OwnerDialog::decision_key($d);
+        my $script = "$dir/owner-route-$key.sh";
+        my $body = "#!/bin/sh\n"
+                 . "# The owner route for $d->{file}, $d->{kind} $key: run it yourself with !\n"
+                 . "case \"\$1\" in\n"
+                 . join('', map { "  $_) exec " . $cmd->($_) . " ;;\n" } @pair)
+                 . "  *) echo 'usage: sh owner-route-$key.sh " . join('|', @pair)
+                 . "' >&2; exit 1 ;;\n"
+                 . "esac\n";
+        if (eval { write_text($script, $body, mode => 0600); 1 }) {
+            print "The owner route, staged in $script:\n\n$body\nRun one of:\n";
+            print "  ! sh $script $_\n" for @pair;
+            exit $exit;
+        }
+        (my $werr = $@ || 'unknown error') =~ s/\s+\z//;
+        warn "$PROG: cannot stage the owner route ($werr); printing it instead\n";
+    }
+    my $hint = $serr ? CWF::Common::scratch_fail_hint($serr) : undef;
+    warn "$PROG: $hint\n" if $hint;
+    print "The owner route; run one of these yourself, with !:\n";
+    print '  ! ', $cmd->($_), "\n" for @pair;
+    exit $exit;
+}
 
 sub usage_exit {
     my ($message) = @_;
@@ -423,22 +606,33 @@ cwf-record-code-review-disposition - record what happened to an unreviewable cha
 
     cwf-record-code-review-disposition --halt \
         --file=<wf-file> --window=<record> [--from-changeset=<out>]
-    cwf-record-code-review-disposition --waive \
-        --file=<wf-file> --window=<record> --reason=<text> --from-changeset=<out>
-    cwf-record-code-review-disposition --defer \
-        --file=<wf-file> --window=<record> --reason=<text> [--from-changeset=<out>]
     cwf-record-code-review-disposition --clear \
         --file=<wf-file> [--reason=<text>]
-    cwf-record-code-review-disposition --waive --round=<run-key> \
+    cwf-record-code-review-disposition --question \
+        --file=<wf-file> (--round=<run-key> | --window=<record> --from-changeset=<out>) [--reason=<text>]
+    cwf-record-code-review-disposition --dialog \
+        --file=<wf-file> (--round=<run-key> | --window=<record> --from-changeset=<out>) [--reason=<text>]
+
+The owner forms, run by the owner alone:
+
+    cwf-record-code-review-disposition --owner-route --waive \
+        --file=<wf-file> --window=<record> --reason=<text> --from-changeset=<out>
+    cwf-record-code-review-disposition --owner-route --defer \
+        --file=<wf-file> --window=<record> --reason=<text> [--from-changeset=<out>]
+    cwf-record-code-review-disposition --owner-route --waive --round=<run-key> \
         --file=<wf-file> --reason=<text>
-    cwf-record-code-review-disposition --re-review --round=<run-key> \
+    cwf-record-code-review-disposition --owner-route --re-review --round=<run-key> \
         --file=<wf-file> [--reason=<text>]
 
-B<The route flag leads in every form above.> Options are order-insensitive to
-C<Getopt::Long>, but the seeded Bash allowlist grants only the C<--halt> route,
-by literal text prefix — so the documented order is what makes the fail-safe
-write prompt-free while the three discharging routes still ask. Writing the flags
+B<The mode flag leads in every form above.> Options are order-insensitive to
+C<Getopt::Long>, but the seeded Bash allowlist grants only the C<--halt>,
+C<--question> and C<--dialog> routes, by literal text prefix. Writing the flags
 in another order costs a prompt, never a wrong result.
+
+B<An owner's choice is put as a question> (Task 319): C<--question> prints the
+question, the agent asks it verbatim, and C<--dialog> records the route the owner
+tapped, verified from the session transcript. The procedure is
+L<Putting an owner choice|.cwf/docs/skills/security-review.md#putting-an-owner-choice>.
 
 =head1 DESCRIPTION
 
@@ -489,10 +683,11 @@ barred. C<(Reviewed)> is not evidence of review — the lens sections are. A
 C<(Waived)> section is B<never> discharged — a waiver must survive the review
 recorded beside it, or the waiver rate stops being honest.
 
-=item B<--waive --round=>I<run-key> / B<--re-review --round=>I<run-key>
+=item B<--owner-route --waive --round=>I<run-key> / B<--owner-route --re-review --round=>I<run-key>
 
 The owner's answer for one review round (phases C<d>, C<f>, C<g>), when the
-closure gate or the third-round stop puts the choice to them. C<--waive> accepts
+closure gate or the third-round stop puts the choice to them; or the same answer
+through C<--dialog>. C<--waive> accepts
 the round as it stands: closure no longer refuses for content after it, or for
 its unresolved findings, and the next review can start after its end, which is
 looked up from the round's own record, never copied. C<--re-review> lets one more
@@ -500,9 +695,35 @@ review round open. The key must be the phase's B<latest> round; a waiver also
 needs that round's record to verify, and binds its digest, so a round record
 rewritten afterwards makes the waiver unusable. In C<d-> the section is
 C<< ## Plan Review — Owner Choice (Waived|Re-review) >>; in C<f->/C<g->,
-C<< ## Changeset Review — Code (Waived|Re-review) >>. Not seeded in the
-allowlist, so each is a permission prompt. Either may replace a verified waiver,
+C<< ## Changeset Review — Code (Waived|Re-review) >>. Either may replace a verified waiver,
 re-review or discharge; a halt or deferral may not be replaced by one.
+
+=item B<--question>
+
+Prints the AskUserQuestion input, as JSON, for one decision: a round (options
+C<Waive round> and C<Re-review>) or an over-cap window (C<Waive> and C<Defer>),
+whose text names the window's start, end and size. Writes nothing. Takes no
+route flag. Refused, as the write would refuse it, for a file outside the task's
+phase set, a round that is not the phase's latest, or a window that does not
+match its artefact.
+
+=item B<--dialog>
+
+Records the route the owner picked in the question C<--question> printed. It
+checks that the transcript's controls are in place (the sandbox, the transcript
+denies, the Bash tool-check hook), finds the owner's answer to exactly that
+question on the session's active chain in the transcript, with no tool call
+between that answer and this call, and records the route its label names, with a C<< path dialog session <id> call <id> >> line in the sealed
+block. With no C<--reason>, the record carries fixed text naming the dialog.
+Takes no route flag: the answer is the route.
+
+=item B<--owner-route>
+
+Required with C<--waive>, C<--re-review> and C<--defer>, and taken with nothing
+else: those forms record a choice only the owner makes, so they are the owner's
+to run (C<!> in Claude Code, or a terminal). The CwF tool-check hook denies an
+agent's Bash call that passes it, and no allowlist grants it. The record carries
+a C<path owner-route> line.
 
 =back
 
@@ -630,6 +851,22 @@ A disposition that may not become this one is already present. Any record may
 become a halt, and C<(Halted)> may become any route; a recorded route may not
 become another or be re-asserted, and a bar already discharged may not be
 discharged again. Nothing to do.
+
+=item B<5> - not verified (C<--dialog>)
+
+The owner's answer could not be proved: free text, a timeout, a decline, a
+control that is absent, or a transcript that could not be located, read or
+understood. One stderr line names the kind and its repair. Stdout gives the owner
+route for this decision: a staged C<< owner-route-<key>.sh >> script (taking
+the route as its one argument) and a run line per choice, or the commands
+inline. Relay it to the owner and stop.
+
+=item B<6> - no matching question (C<--dialog>)
+
+No question for this decision is on the session's active chain, or another tool
+call came between the owner's answer and this one. Ask it once more
+(C<--question>, then the question), then run C<--dialog> as the next call; a
+second 6 is treated as 5. Stdout gives the owner route as for 5.
 
 =back
 

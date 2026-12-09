@@ -112,7 +112,7 @@ my @ALLOWED_MANIFEST_PATH_PREFIXES = ('.cwf/scripts/');
 # And the friction lands where a human is present by construction — the phase has
 # just halted and stopped for the owner to choose a route.
 my %ROUTE_SCOPED_GRANT = (
-    '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => '--halt',
+    '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => [qw(--halt --dialog --question)],
 );
 
 # The command-helper directory, for the grant writer (partition_manifest) and
@@ -273,9 +273,9 @@ sub partition_manifest {
             next if $NO_AGENT_GRANT{$path};
             # ROUTE-SCOPED GRANT where a helper's routes are not equally
             # authorised. See %ROUTE_SCOPED_GRANT.
-            my $scope = $ROUTE_SCOPED_GRANT{$path};
-            push @allow, defined $scope ? "Bash($path $scope:*)"
-                                        : "Bash($path:*)";
+            my $scopes = $ROUTE_SCOPED_GRANT{$path};
+            push @allow, $scopes ? (map { "Bash($path $_:*)" } @$scopes)
+                                 : "Bash($path:*)";
         }
         elsif ($path =~ m{^\.cwf/scripts/command-helpers/[^/]+\.d/}) {
             # trampoline — reachable via parent's :* glob
@@ -464,7 +464,7 @@ sub is_dead_cwf_allow_entry {
         return _dead_script($hook);
     }
     my ($path, $scope) = $e =~ m{\ABash\((\Q$HELPER_DIR\E/$CWF_SCRIPT_NAME)(?: ([^ :()]+))?:\*\)\z};
-    return 0 if defined $scope && ($ROUTE_SCOPED_GRANT{$path // ''} // "\0") ne $scope;
+    return 0 if defined $scope && !grep { $_ eq $scope } @{ $ROUTE_SCOPED_GRANT{$path // ''} || [] };
     return _dead_script($path);
 }
 
@@ -855,7 +855,10 @@ sub read_tool_check_config {
 # settings.local.json (higher precedence, untouched). Other denies (e.g.
 # Bash(curl *)) are user-owned and preserved. No sidecar, no persisted
 # provenance — removal touches only what CWF can itself re-derive.
-my %TRUST_FILE_DENY = map { $_ => 1 } @CWF::Privacy::TRUST_FILE_DENIES;
+# Task 319 adds the transcript and owner-route script denies to the same set.
+my @CWF_FILE_DENIES = (@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
+                       @CWF::Privacy::OWNER_SCRIPT_DENIES);
+my %TRUST_FILE_DENY = map { $_ => 1 } @CWF_FILE_DENIES;
 sub is_cwf_owned_deny {
     my ($e) = @_;
     return defined $e && !ref $e && ($e =~ /^Read\(.+\)$/ || $TRUST_FILE_DENY{$e});
@@ -869,7 +872,7 @@ sub reconcile_trust_denies {
     $settings->{permissions}       ||= {};
     $settings->{permissions}{deny} ||= [];
     my %seen = map { $_ => 1 } grep { defined && !ref } @{ $settings->{permissions}{deny} };
-    push @{ $settings->{permissions}{deny} }, grep { !$seen{$_} } @CWF::Privacy::TRUST_FILE_DENIES;
+    push @{ $settings->{permissions}{deny} }, grep { !$seen{$_} } @CWF_FILE_DENIES;
     return;
 }
 

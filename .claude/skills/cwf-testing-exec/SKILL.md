@@ -79,7 +79,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
      - Then **STOP** and put the four routes (review / waive / defer / discuss) to the owner. Record **no** review sections: no reviewer ran, so there is no verdict to record, and writing `no findings` into any of them would state that something was reviewed. The `(Halted)` record is the phase's review evidence until a route is taken, and the closure gate reads it as such.
        If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
-   - **exit 3** (`third-round-needs-owner`: two rounds already) or **exit 4** (the rounds could not be counted): **stop**. Launch no reviewer, record no section, and put the choice to the owner — `ask-user` / owner-choice: waive the last round, or re-review (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts: it is the owner's act). On exit 4, name the failed count. Neither is an error to record, and neither is "proceed".
+   - **exit 3** (`third-round-needs-owner`: two rounds already) or **exit 4** (the rounds could not be counted): **stop**. Launch no reviewer, record no section, and put the choice to the owner — `ask-user` / owner-choice: waive the last round, or re-review ([Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice); it is the owner's act). On exit 4, name the failed count. Neither is an error to record, and neither is "proceed".
      If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
    - **exit 5** (`privacy-ask`) or **exit 6** (`privacy-stop`): the privacy step stopped the round before it opened (Task 317). Launch no reviewer and record nothing. On 5, put each finding listed on stderr to the owner (generic → `! cwf-privacy-accept`; private → fix the text, the owner adds the term to their term list), then re-run. On 6, report the listed files; a preserved report holding private text is discarded by the owner (`! cwf-review-round-discard`) and that round is redone.
    - **any other non-zero**: record `## Security Review` and `## Privacy Review` `error` (`error: changeset construction failed (<helper stderr>)`); no security or privacy agent.
@@ -219,7 +219,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 - `round-not-terminal` — a launched reviewer has no terminal verdict: the owner waives the round or re-reviews.
 - `finding-unresolved` — by its route: record the flags; or the owner (a `raised` flag); or the fix round (every open flag `applied`).
 - `third-round-needs-owner` (exit 3 from Step 8's helper) — the owner waives or re-reviews.
-- The owner's answers are `cwf-record-code-review-disposition --waive --round=<run-key> --file=… --reason=…` and `--re-review --round=<run-key> --file=…`. Each prompts, because it is the owner's act; never run either on your own judgement.
+- The owner's answers are put by [Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice); never take the owner route yourself.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 

@@ -140,14 +140,18 @@ agent-reachability caveats above apply here too.
 ## The code-review waiver: what authenticates it (nothing)
 
 The over-cap halt (`.cwf/docs/skills/security-review.md` § "The over-cap halt")
-lets a `--waive` route record that a changeset's code will not be reviewed, and
-advance the review anchor past it. This section records what that waiver is, and
-is not, because it is a security-posture statement and belongs where the rest of
-this feature's honest limits are.
+lets the owner waive a changeset's review: record that its code will not be
+reviewed, and advance the review anchor past it. The owner gives that choice
+through [Putting an owner choice](skills/security-review.md#putting-an-owner-choice).
+This section records what that waiver is, and is not, because it is a
+security-posture statement and belongs where the rest of this feature's honest
+limits are.
 
-**An agent can take the waiver.** There is no separate authority, no second
-party, and no credential. The helper refuses malformed input and nothing else;
-it cannot tell an owner's decision from an agent's.
+**An agent can still take the waiver.** There is no separate authority, no
+second party, and no credential. Since Task 319 a dialog waiver is verified from
+the session transcript, and the owner route is denied to an agent's Bash call by
+name; the residuals of both are listed in that section. Neither makes the record
+more than a self-certification.
 
 **Nothing authenticates it.** It is a self-certification bound to a digest. The
 digest covers the record's own lines, prefixed with the task number and phase

@@ -25,9 +25,8 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use B ();
 use CWF::Common qw(encode_project_dir);
-use CWF::IO qw(decode_text each_line);
+use CWF::IO qw(decode_text each_line is_str);
 use constant { ST_DEV => 0, ST_INO => 1 };    # stat() slots
 use JSON::PP ();
 use Time::Local qw(timegm);
@@ -85,15 +84,6 @@ sub list_transcripts {
         closedir $sh;
     }
     return (\@files, $unreadable);
-}
-
-# A decoded JSON string, not a number: JSON::PP gives a number an SV with no
-# string flag, so a key retyped from string to number is caught here rather
-# than read as a string. Same test JSON::PP applies when it encodes.
-sub _is_str {
-    my ($v) = @_;
-    return 0 unless defined $v && !ref $v;
-    return (B::svref_2object(\$v)->FLAGS & B::SVp_POK) ? 1 : 0;
 }
 
 # Absolute, with no `.` or `..` segment. Lexical only. Used for transcript cwd
@@ -168,17 +158,17 @@ sub read_entries {
         unless (ref $e eq 'HASH')                      { $c->{malformed}++; return 1 }
 
         my $kind = $e->{type};
-        return 1 unless _is_str($kind) && $USED_KIND{$kind};
+        return 1 unless is_str($kind) && $USED_KIND{$kind};
         $c->{entries}++;
 
         my $shape = sub { die "shape change: $_[0] on $kind ($label line $n)\n" };
         # cwd first, and confinement before the other keys: an entry from a
         # prefix-sharing sibling project is never used, so its shape must not
         # refuse the run.
-        $shape->('cwd') unless _is_str($e->{cwd});
+        $shape->('cwd') unless is_str($e->{cwd});
         unless (cwd_confined($e->{cwd}, $ctx->{root})) { $c->{cwd_excluded}++; return 1 }
         for my $k (qw(timestamp gitBranch)) {
-            $shape->($k) unless _is_str($e->{$k});
+            $shape->($k) unless is_str($e->{$k});
         }
 
         my ($prompt, $turn_end) = (0, 0);
@@ -189,18 +179,18 @@ sub read_entries {
         if ($kind eq 'user') {
             my $content = $e->{message}{content};
             $shape->('message.content')
-                unless _is_str($content) || ref $content eq 'ARRAY';
+                unless is_str($content) || ref $content eq 'ARRAY';
             $shape->('isMeta')
                 if exists $e->{isMeta} && !JSON::PP::is_bool($e->{isMeta});
             $prompt = !$file->{subagent} && !ref $content && !$e->{isMeta};
         }
         elsif ($kind eq 'assistant') {
             my $sr = $e->{message}{stop_reason};
-            $shape->('message.stop_reason') if defined $sr && !_is_str($sr);
+            $shape->('message.stop_reason') if defined $sr && !is_str($sr);
             $turn_end = $file->{subagent} && defined $sr && $sr eq 'end_turn';
         }
         elsif ($kind eq 'system') {
-            $shape->('subtype') unless _is_str($e->{subtype});
+            $shape->('subtype') unless is_str($e->{subtype});
             $turn_end = !$file->{subagent} && $e->{subtype} eq 'turn_duration';
         }
 

@@ -17,6 +17,7 @@ use Errno ();          # populates %! for the ENOENT tests below
 use Digest::SHA qw(sha256_hex);
 use File::Basename qw(dirname basename);
 use CWF::IO qw(encode_text read_bytes read_text write_bytes);
+use CWF::Common ();
 
 # Lock bounds for the run boundary's compactions, in seconds (Task 318, D5);
 # a test sets them sub-second.
@@ -161,8 +162,7 @@ $CLAUDE_TARGET_REMEDY{'cannot be created'}  = $CLAUDE_TARGET_REMEDY{'not writabl
 sub claude_targets_message {
     my (@pairs) = @_;
     my $list = join "\n", map {
-        (my $q = $_->[0]) =~ s/'/'\\''/g;
-        "  '$q' ($_->[1])";
+        "  " . CWF::Common::shell_quote($_->[0]) . " ($_->[1])";
     } @pairs;
     my %present = map { $CLAUDE_TARGET_REMEDY{$_->[1]} => 1 } @pairs;
     my @remedies = grep { $present{$_} } @CLAUDE_TARGET_REMEDY{

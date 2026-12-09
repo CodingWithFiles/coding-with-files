@@ -21,7 +21,7 @@ use Encode ();
 our @EXPORT_OK = qw(
     init_script
     read_bytes read_text read_json read_context_block each_line
-    is_content_fault is_not_object is_json_bool read_stdin_bytes read_stdin_line read_tty_line
+    is_content_fault is_not_object is_json_bool is_str is_answered read_stdin_bytes read_stdin_line read_tty_line
     confirm_typed
     write_bytes write_text write_json append_text
     with_flock
@@ -277,6 +277,27 @@ sub read_json {
 sub is_json_bool {
     my ($v) = @_;
     return ref($v) eq 'JSON::PP::Boolean' || (defined $v && !ref($v) && $v =~ /\A[01]\z/);
+}
+
+# is_str($v) — a decoded JSON string, not a number: JSON::PP gives a number an SV
+# with no string flag, so a key retyped from string to number is caught here
+# rather than read as a string. Same test JSON::PP applies when it encodes.
+sub is_str {
+    my ($v) = @_;
+    return 0 unless defined $v && !ref $v;
+    require B;
+    return (B::svref_2object(\$v)->FLAGS & B::SVp_POK()) ? 1 : 0;
+}
+
+# is_answered($result) — a question tool's result the owner answered: a hash
+# whose `answers` is a non-empty hash, with no `afkTimeoutMs` (a timed-out
+# question carries that key and no answers). The one statement of "answered",
+# shared by the question-stop hook and CWF::OwnerDialog.
+sub is_answered {
+    my ($r) = @_;
+    return 0 unless ref $r eq 'HASH' && ref $r->{answers} eq 'HASH';
+    return 0 if exists $r->{afkTimeoutMs} || !%{ $r->{answers} };
+    return 1;
 }
 
 # read_context_block($path) — the `# changeset-context:` block at the head of a

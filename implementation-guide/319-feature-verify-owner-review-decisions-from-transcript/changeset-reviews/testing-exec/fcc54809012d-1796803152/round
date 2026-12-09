@@ -1,0 +1,10 @@
+task 319 phase g
+start fcc54809012dd4b6feaef8102736fcbc10cdb751
+end 26c52e6c87f641aad977027ea26e805bdc09bc82
+lens security no findings
+lens best-practice no findings
+lens privacy no findings
+limit 3
+ignored cc3d768c64ef
+head 73d52eca2edfd2e3816688d5569cef9f34af590f
+digest b98afffa5870

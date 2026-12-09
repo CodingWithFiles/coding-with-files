@@ -58,6 +58,18 @@ JSON
 my $ROOTED   = '${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-bash-tool-check';
 my $UNROOTED = '.cwf/scripts/hooks/subagentstop-changeset-review-capture';
 
+# --- registered_matcher (moved from the hook, Task 319) ---------------------
+
+is(CWF::Validate::Hooks::registered_matcher(fixture_root(settings_with_command($ROOTED))),
+   'Bash', 'registered_matcher: the tool-check entry\'s matcher');
+is(CWF::Validate::Hooks::registered_matcher(fixture_root(settings_with_command($UNROOTED))),
+   undef, 'registered_matcher: another hook is not the tool-check');
+is(CWF::Validate::Hooks::registered_matcher(fixture_root(undef)),
+   undef, 'registered_matcher: no settings file');
+is(CWF::Validate::Hooks::registered_matcher(fixture_root(
+       qq({"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"$ROOTED"}]}]}}))),
+   '', 'registered_matcher: no matcher is the empty (all-tools) matcher');
+
 # --- unit: the pure predicate ------------------------------------------------
 
 # TC-1: a bare relative .cwf/ command is unrooted

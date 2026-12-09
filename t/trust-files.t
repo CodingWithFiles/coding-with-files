@@ -65,12 +65,36 @@ my @denied = (
     'ls "$HOME"/.cwf/"settings.json"',
     "cwf-history-scrub rewrite --reseal-\$'broken'=a/f-x.md o d",
     'cwf-history-scrub rewrite --reseal-$"broken"=a/f-x.md o d',
+    # Task 319: the transcripts, in every home and config-dir spelling.
+    'cat ~/.claude/projects/-k/s.jsonl',
+    'echo x >> $HOME/.claude/projects/-k/s.jsonl',
+    'ls ${HOME}/.claude/projects',
+    'ls "$HOME"/.claude/projects/',
+    "ls $real_home/.claude/projects/-k",
+    "ls $TMP/home/.claude/projects",
+    'ls $CLAUDE_CONFIG_DIR/projects/-k',
+    'ls "${CLAUDE_CONFIG_DIR}"/projects',
+    'ls ~/.claude/"projects"/-k',
+    'cp x ~/.claude/projects/-k/memory/../s.jsonl',
+    # Task 319: the owner route and its staged scripts.
+    'cwf-record-code-review-disposition --waive --owner-route --round=k --file=f',
+    'cwf-record-code-review-disposition -owner-route --waive',
+    'cwf-record-code-review-disposition +owner-route --waive',
+    'cwf-record-code-review-disposition --owner-"route" --waive',
+    "script -qc 'cwf-record-code-review-disposition --owner-route --waive' /dev/null",
+    'sh /tmp/claude-{uid}/x/task-1/owner-route-abc123.sh waive',
+    'chmod +x owner-route-abc.sh',
 );
 is(run_hook($_), 'deny', "denied: $_") for @denied;
 
 for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
              'ls sub/x.privgrep-allow', 'git status',
-             'cwf-history-scrub rewrite o d', 'grep -- --reseal-broken-ish x') {
+             'cwf-history-scrub rewrite o d', 'grep -- --reseal-broken-ish x',
+             # Task 319: a sibling directory, and a copied script under another
+             # name (the residual security-review.md states, asserted so its
+             # scope is exact).
+             'ls ~/.claude/projects-old', 'ls ~/.claude/settings.json',
+             'grep -- --owner-routed x', 'sh some-copy.sh waive') {
     is(run_hook($cmd), 'allow', "allowed: $cmd");
 }
 

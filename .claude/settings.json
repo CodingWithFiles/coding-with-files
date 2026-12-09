@@ -157,7 +157,9 @@
       "Bash(.cwf/scripts/hooks/posttooluse-owner-question-stop)",
       "Bash(.cwf/scripts/command-helpers/cwf-exec-size:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-laydown-prepare:*)",
-      "Bash(.cwf/scripts/command-helpers/cwf-privacy-check:*)"
+      "Bash(.cwf/scripts/command-helpers/cwf-privacy-check:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --dialog:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --question:*)"
     ],
     "deny" : [
       "Bash(.cwf/scripts/cwf-manage approve-phase-set:*)",
@@ -169,7 +171,11 @@
       "Edit(~/.cwf/settings.json)",
       "Write(~/.cwf/settings.json)",
       "Edit(**/.privgrep-allow)",
-      "Write(**/.privgrep-allow)"
+      "Write(**/.privgrep-allow)",
+      "Edit(~/.claude/projects/**/*.jsonl)",
+      "Write(~/.claude/projects/**/*.jsonl)",
+      "Edit(//tmp/claude-*/**/owner-route-*.sh)",
+      "Write(//tmp/claude-*/**/owner-route-*.sh)"
     ]
   },
   "worktree" : {

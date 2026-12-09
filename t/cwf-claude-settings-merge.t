@@ -640,7 +640,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     ok(!exists $s->{sandbox}, '(a) no sandbox key');
     # The privacy trust-file denies are written whatever the sandbox (Task 317):
     # the file tools are not sandboxed.
-    is_deeply($s->{permissions}{deny}, \@CWF::Privacy::TRUST_FILE_DENIES,
+    is_deeply($s->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES],
               '(a) only the trust-file denies');
     ok($s->{permissions}{allow} && @{ $s->{permissions}{allow} }, '(a) allow still populated');
 
@@ -651,7 +651,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     is($e2, 0, '(b) exit 0');
     my $s2 = read_settings($tmp2);
     ok(!exists $s2->{sandbox}, '(b) no sandbox key');
-    is_deeply($s2->{permissions}{deny}, \@CWF::Privacy::TRUST_FILE_DENIES,
+    is_deeply($s2->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES],
               '(b) only the trust-file denies');
     ok(!exists $s2->{env}, '(b) no env object added');
 };
@@ -739,7 +739,7 @@ subtest 'TC-6: reconcile by shape — removal, preservation, no orphan, AC1c' =>
     ok(!exists $s->{sandbox}, 'OFF: sandbox block removed');
     ok(!grep({ /^Read\(/ } @{ $s->{permissions}{deny} || [] }),
        'OFF: every CWF-shaped Read(...) removed (incl. identical user entry — AC1c)');
-    is_deeply($s->{permissions}{deny}, ['Bash(curl *)', @CWF::Privacy::TRUST_FILE_DENIES],
+    is_deeply($s->{permissions}{deny}, ['Bash(curl *)', @CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES],
               'OFF: only the non-CWF deny and the trust-file denies remain');
 };
 
@@ -1516,6 +1516,8 @@ subtest 'Task 308: dead helper grants pruned and reported, nothing else' => sub 
         "Bash($H/status-aggregator-v2.0)",          # an adopter's other shape
         "Bash(./$H/status-aggregator-v2.0:*)",      # and another
         "Bash($disp --halt:*)",                     # live, route-scoped
+        "Bash($disp --dialog:*)",                   # live, route-scoped (Task 319)
+        "Bash($disp --question:*)",                 # live, route-scoped (Task 319)
         "Bash($H/gone --waive:*)",                  # a scope the table does not name
         "Bash($H/gone helper:*)",                   # a name with a space
         "Bash($H/go\e[31mne:*)",                    # a control byte: helper grant
@@ -1544,6 +1546,18 @@ subtest 'Task 308: dead helper grants pruned and reported, nothing else' => sub 
     unlike($out, qr/removed stale/, 'a second run: nothing reported');
 };
 
+# Task 319: each route-scoped grant is pruned once the helper is gone.
+subtest 'Task 319: --halt, --dialog and --question grants pruned with the helper' => sub {
+    my $disp = '.cwf/scripts/command-helpers/cwf-record-code-review-disposition';
+    my $tmp  = build_fixture(manifest => standard_manifest());
+    my @grants = map { "Bash($disp $_:*)" } qw(--halt --dialog --question);
+    write_settings($tmp, { permissions => { allow => [@grants] } });
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'exit 0');
+    my %allow = map { $_ => 1 } @{ read_settings($tmp)->{permissions}{allow} || [] };
+    ok(!$allow{$_}, "removed: $_") for @grants;
+};
+
 # ----- TC-ROUTE-SCOPE: a helper whose routes are not equally authorised ------
 #
 # `cwf-record-code-review-disposition` records a bar with --halt and DISCHARGES
@@ -1557,7 +1571,7 @@ subtest 'Task 308: dead helper grants pruned and reported, nothing else' => sub 
 # nothing else in the suite would notice.
 subtest 'TC-ROUTE-SCOPE: the disposition helper is granted only its --halt route'
     => sub {
-    plan tests => 3;
+    plan tests => 4;
 
     my $path = '.cwf/scripts/command-helpers/cwf-record-code-review-disposition';
     my $tmp  = build_fixture(manifest => {
@@ -1570,6 +1584,8 @@ subtest 'TC-ROUTE-SCOPE: the disposition helper is granted only its --halt route
     my %allow = map { $_ => 1 } @{ read_settings($tmp)->{permissions}{allow} };
     ok($allow{"Bash($path --halt:*)"},
        'the route-scoped grant is emitted');
+    ok($allow{"Bash($path --dialog:*)"} && $allow{"Bash($path --question:*)"},
+       'and the --dialog and --question grants (Task 319)');
     ok(!$allow{"Bash($path:*)"},
        'and the wildcard that would also grant --waive/--defer/--clear is NOT');
 };
@@ -1587,8 +1603,9 @@ subtest 'TC-4.24: owner routes unseeded; the judgement helper seeded' => sub {
     my ($exit) = run_helper($tmp);
     is($exit, 0, 'merge succeeds');
     my @allow = @{ read_settings($tmp)->{permissions}{allow} };
-    is_deeply([grep { index($_, $disp) >= 0 } @allow], ["Bash($disp --halt:*)"],
-              'the disposition helper has only its --halt grant');
+    is_deeply([grep { index($_, $disp) >= 0 } @allow],
+              [map { "Bash($disp $_:*)" } qw(--halt --dialog --question)],
+              'the disposition helper has only its --halt, --dialog and --question grants');
     ok((grep { $_ eq "Bash($judge:*)" } @allow), 'cwf-record-finding-resolution is seeded');
     done_testing;
 };

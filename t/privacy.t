@@ -302,6 +302,29 @@ subtest 'TC-1.9: the acceptance ledger' => sub {
     write_file("$repo/.claude/settings.json", '{"sandbox":{"enabled":true}}');
     write_file("$repo/.claude/settings.local.json", '{"sandbox":{"enabled":true}}');
     is(CWF::Privacy::acceptance_ledger_trusted($repo), 0, 'on, but the denies are missing: not trusted');
+
+    # Task 319: denies_trusted names which condition failed.
+    my @T = @CWF::Privacy::TRANSCRIPT_DENIES;
+    my ($ok, $kind, $detail) = CWF::Privacy::denies_trusted($repo, @T);
+    is_deeply([$ok, $kind, $detail], [0, 'deny-missing', $T[0]], 'denies_trusted: names the missing deny');
+    write_file("$repo/.claude/settings.json",
+               '{"sandbox":{"enabled":true},"permissions":{"deny":["' . join('","', @T) . '"]}}');
+    is_deeply([CWF::Privacy::denies_trusted($repo, @T)], [1], 'denies_trusted: transcript denies present');
+    write_file("$repo/.claude/settings.local.json", '{"sandbox":{"enabled":false}}');
+    is((CWF::Privacy::denies_trusted($repo, @T))[1], 'sandbox-off', 'denies_trusted: sandbox off');
+    write_file("$repo/.claude/settings.local.json", '{"sandbox":[]}');
+    ($ok, $kind, $detail) = CWF::Privacy::denies_trusted($repo, @T);
+    is($kind, 'settings-unreadable', 'denies_trusted: non-object local sandbox');
+    like($detail, qr/settings\.local\.json/, 'and names the local file');
+    write_file("$repo/.claude/settings.local.json", '[]');
+    is((CWF::Privacy::denies_trusted($repo, @T))[1], 'settings-unreadable', 'denies_trusted: non-object local file');
+    write_file("$repo/.claude/settings.local.json", '{');
+    is((CWF::Privacy::denies_trusted($repo, @T))[1], 'settings-unreadable', 'denies_trusted: malformed local file');
+    unlink "$repo/.claude/settings.local.json";
+    write_file("$repo/.claude/settings.json", '[]');
+    ($ok, $kind, $detail) = CWF::Privacy::denies_trusted($repo, @T);
+    is($kind, 'settings-unreadable', 'denies_trusted: project settings not an object');
+    like($detail, qr/\A\.claude\/settings\.json/, 'and names the project file');
 };
 
 subtest 'TC-1.10 (unit): fix_clear and fix_region' => sub {

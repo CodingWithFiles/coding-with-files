@@ -556,7 +556,8 @@ sub run_check {
     # DD12: a registration change needs a fresh session, so a user who raises a
     # plugin mid-session would otherwise believe a protection is active when it
     # is absent — worse than one known to be off.
-    my $registered = registered_matcher($root);
+    require CWF::Validate::Hooks;
+    my $registered = CWF::Validate::Hooks::registered_matcher($root);
     if (defined $registered) {
         my $want = join('|', @tools);
         if ($registered ne $want) {
@@ -779,29 +780,6 @@ sub run_check {
     print "\nThis output is for a human terminal. NEVER pipe it back into agent context —\n"
         . "it includes checked-in-layer rule text, which is repo-authored and untrusted.\n";
     return $exit;
-}
-
-# The matcher this hook is CURRENTLY registered under, or undef if it cannot be
-# determined. Read-only and best-effort: an unreadable or unexpected settings
-# file yields undef ("not found"), never a false divergence report.
-sub registered_matcher {
-    my ($root) = @_;
-    return undef unless defined $root && length $root;
-    my $path = "$root/.claude/settings.json";
-    return undef unless -f $path && !-l $path;
-    my ($json) = read_json($path);
-    return undef unless ref $json eq 'HASH' && ref $json->{hooks} eq 'HASH';
-    my $pre = $json->{hooks}{PreToolUse};
-    return undef unless ref $pre eq 'ARRAY';
-    for my $entry (@$pre) {
-        next unless ref $entry eq 'HASH' && ref $entry->{hooks} eq 'ARRAY';
-        for my $h (@{ $entry->{hooks} }) {
-            next unless ref $h eq 'HASH' && defined $h->{command} && !ref $h->{command};
-            next unless $h->{command} =~ /pretooluse-bash-tool-check/;
-            return defined $entry->{matcher} ? $entry->{matcher} : '';
-        }
-    }
-    return undef;
 }
 
 # --- entry ------------------------------------------------------------------

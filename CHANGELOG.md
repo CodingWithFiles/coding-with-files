@@ -2,6 +2,53 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 319: verify owner review decisions from transcript
+
+### Status: Complete (2026-12-09)
+### Impact: An owner's review decision is a tapped answer verified from the session transcript, so the owner no longer pastes a script, and the auto-mode classifier can no longer approve one in the owner's place.
+
+### Changes
+- `cwf-record-code-review-disposition --question` prints the fixed-option question; `--dialog` verifies the owner's answer from the transcript (latest exact question on the active chain, answered with one label, nothing between the answer and the call) and records it with a sealed `path dialog session … call …` line.
+- The owner forms (`--waive`, `--re-review`, `--defer`) otherwise need `--owner-route`, which the TrustFiles hook denies to agent Bash; an unverified `--dialog` stages the owner route as a 0600 script.
+- New `CWF::OwnerDialog`; seeded Edit/Write denies on transcripts and staged owner scripts; the control checks refuse without them.
+- A window question binds its start, end and size, and the waiver seals the end shown; decoding is capped at 1000 records after the question and uses an XS JSON module when installed (107 MB worst case 0.03 s).
+- Procedure in security-review.md "Putting an owner choice"; the skills and docs point at it.
+- 2.5 active hours against 10 estimated; 1321 production edit-lines against 700 planned.
+
+### Retired Backlog Items
+#### One-click owner consent for review dispositions
+
+<!-- UID: IPqk2IgSu-rhcz4kQFifZQ -->
+
+Owner approval of a review disposition (`cwf-record-code-review-disposition --waive|--re-review`) is a deterministic operation: ask the owner, then act on the answer. Today it is clunky and improvised.
+
+##### Problem
+- CwF has no consent channel of its own. It treats the Claude Code permission prompt as proof of owner consent: the discharging routes are deliberately left off the allowlist, so "it prompts, and the prompt is the owner's act".
+- In auto mode the classifier answers the prompt, not the owner. In 303.1.3 b- it denied `--re-review` outright, so the approval had no route.
+- The command takes machine values (`--round=<run-key>`, `--file=<absolute wf path>`) that are derivable from task and phase. Being too long to paste, they pushed the agent into writing a one-off script and asking the owner to run it by a long path.
+- The owner had already answered in AskUserQuestion, but that answer is not captured anywhere, so it cannot count as the approval.
+
+##### Proposed shape
+1. When `workflow-manager control` prints `ask-user`, it also prints the question with fixed options and a round id. The agent asks it exactly as given.
+2. A `PostToolUse` hook on `AskUserQuestion` reads the answer from the harness tool response. It writes a consent record (round, choice, time) to a path the agent's Bash cannot write. Hooks run unsandboxed.
+3. The helper takes `--task-num`/`--phase`, derives the round and the wf file itself, and requires and consumes a matching consent record. Because it cannot act without one, it can be allowlisted: no permission prompt and no auto-mode block.
+
+Result: the owner clicks the option and the operation runs. No typing, no paths, no scripts.
+
+##### To verify first
+- That `PostToolUse` fires for `AskUserQuestion` and its payload carries the answers.
+- Which path the sandbox denies to Bash but a hook can write, for the consent record.
+- How this interacts with 303.2's AskUserQuestion time-out rule (stop and wait).
+
+Second instance, same session (303.1.3 b- round 4): the agent's hand-written waiver script omitted the required `--reason`, so the owner's first run failed. A one-off script is untested code standing in for a defined operation.
+
+##### Measured in Task 303.2
+- `PostToolUse` fires for `AskUserQuestion` on an answer, a decline and a timeout. On a timeout `tool_response.afkTimeoutMs` is set and `answers` is empty.
+- 303.2 ships `posttooluse-owner-question-stop` on that event. A consent-record hook would be a second `PostToolUse` entry on the same matcher.
+- Claude Code 2.1.302 arms the question timer only with no Remote Control bridge attached. With Remote Control on, a question never times out.
+
+<!-- Note: Delivered by Task 319 through the session transcript rather than a hook-written consent record: --question prints the fixed-option question, --dialog verifies the owner's tapped answer from the transcript and records it, and the owner route (--owner-route) remains for an answer the transcript cannot prove. The proposed --task-num/--phase derivation was not done; the agent still passes --file and --round, but the owner types nothing. Retired at the owner's decision. -->
+
 ## Task 318: review capture survives slow and lost rounds
 
 ### Status: Complete (2026-12-08)

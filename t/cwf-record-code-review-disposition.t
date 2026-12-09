@@ -22,6 +22,7 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use File::Spec;
+use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::IO ();
@@ -62,7 +63,16 @@ sub make_task {
     return ($root, $dir);
 }
 
+# The owner forms need --owner-route (Task 319); the cases written before it
+# test everything else about those forms, so it is added for them here. Cases of
+# the flag itself call run_bare.
 sub run_helper {
+    my (@args) = @_;
+    push @args, '--owner-route' if grep { /\A--(?:waive|re-review|defer)\z/ } @args;
+    return run_bare(@args);
+}
+
+sub run_bare {
     my (@args) = @_;
     # Fixtures' run_cmd: no shell, STDIN on /dev/null, its own capture files.
     my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({}, $HELPER, @args);
@@ -834,6 +844,267 @@ subtest 'TC-4.21: --waive / --re-review --round name the latest round' => sub {
     like(wf_text($dir), qr/^round \Q$k3\E$/m, '...with no digest');
     like(wf_text($dir), qr/^superseded waived round \Q$k2\E digest-of-round \Q$d2\E$/m,
          'and the waiver it replaced keeps its key and digest');
+};
+
+# --- Task 319: the owner route, --question and --dialog ---------------------------
+
+subtest 'Task 319: --owner-route is required on the owner forms' => sub {
+    my (undef, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k) = put_round($dir, 100);
+    for my $form (['--waive', "--round=$k", '--reason=x'], ['--re-review', "--round=$k"],
+                  ['--defer', "--window=$WIN", '--reason=x']) {
+        my ($rc, undef, $err) = run_bare(@$form, "--file=$f");
+        is($rc, 1, "$form->[0] without --owner-route: refused");
+        like($err, qr/requires --owner-route/, 'naming the flag');
+    }
+    my ($rc) = run_bare('--halt', '--owner-route', "--window=$WIN", "--file=$f");
+    is($rc, 1, '--owner-route is refused with --halt');
+    ($rc) = run_bare('--re-review', '--owner-route', "--round=$k", "--file=$f");
+    is($rc, 0, 'the owner route records');
+    like(wf_text($dir), qr/^path owner-route$/m, 'with its path line');
+};
+
+subtest 'Task 319: --question and --dialog take no route flag' => sub {
+    my (undef, $dir) = make_task();
+    my $f = f_of($dir);
+    for my $mode ('--question', '--dialog') {
+        for my $flag (qw(--halt --waive --re-review --defer --clear --owner-route)) {
+            my ($rc, undef, $err) = run_bare($mode, $flag, "--file=$f", '--round=' . ('c' x 12));
+            is($rc, 1, "$mode $flag: usage error");
+        }
+        my ($rc) = run_bare($mode, "--file=$f");
+        is($rc, 1, "$mode with no round or window: usage error");
+        ($rc) = run_bare($mode, "--file=$f", "--window=$WIN");
+        is($rc, 1, "$mode with a window but no artefact: usage error");
+    }
+    my ($rc) = run_bare('--question', '--dialog', "--file=$f", '--round=' . ('c' x 12));
+    is($rc, 1, '--question with --dialog: usage error');
+};
+
+subtest 'Task 319: --question prints the question, and writes nothing' => sub {
+    my (undef, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k) = put_round($dir, 100);
+    my $before = wf_text($dir);
+    my ($rc, $out, $err) = run_bare('--question', "--file=$f", "--round=$k");
+    is($rc, 0, 'exit 0') or diag $err;
+    my $q = JSON::PP->new->decode($out);
+    is_deeply([map { $_->{label} } @{ $q->{questions}[0]{options} }], ['Waive round', 'Re-review'],
+              'the round options');
+    ($rc, $out, $err) = run_bare('--question', "--file=$f", "--window=$WIN", "--from-changeset=$ART",
+                                 '--reason=too big');
+    is($rc, 0, 'a window question: exit 0') or diag $err;
+    $q = JSON::PP->new->decode($out);
+    is_deeply([map { $_->{label} } @{ $q->{questions}[0]{options} }], ['Waive', 'Defer'],
+              'the window options');
+    my ($start, $prod, $cap, $files) = $WIN =~ /\Awindow ([0-9a-f]{12})\S* phase \S+ production (\d+) cap (\d+) files (\d+)/;
+    like($q->{questions}[0]{question},
+         qr/from \Q$start\E to [0-9a-f]{12} \(\Q$prod\E production lines, cap \Q$cap\E, \Q$files\E files\)/,
+         'naming the window\'s start, end and size');
+    is(wf_text($dir), $before, 'the file is unchanged');
+};
+
+subtest 'Task 319: --question asks only about a decision the write would take' => sub {
+    my (undef, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k1) = put_round($dir, 100);
+    put_round($dir, 200);
+    my ($rc, undef, $err) = run_bare('--question', "--file=$f", "--round=$k1");
+    is($rc, 1, 'a round that is not the latest: refused');
+    like($err, qr/not this phase's latest review round/, 'naming why');
+    my $stray = "$dir/notes.md";
+    write_file($stray, "x\n");
+    ($rc, undef, $err) = run_bare('--question', "--file=$stray", "--round=$k1");
+    is($rc, 1, 'a file outside the phase set: refused');
+    like($err, qr/not a member of this task's phase set/, 'naming why');
+    ($rc, undef, $err) = run_bare('--question', "--file=$f", '--window=' . ($WIN =~ s/files \d+/files 1/r),
+                                  "--from-changeset=$ART");
+    is($rc, 1, 'a window that does not match its artefact: refused');
+    like($err, qr/does not match the `# breach` record/, 'naming why');
+};
+
+subtest 'Task 319: a reason may not begin with a record field name' => sub {
+    my (undef, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k) = put_round($dir, 100);
+    for my $field (qw(path round superseded)) {
+        my ($rc, undef, $err) = run_bare('--waive', '--owner-route', "--round=$k", "--file=$f",
+                                         "--reason=$field x y");
+        is($rc, 1, "$field: refused");
+        like($err, qr/`\Q$field\E `/, '...naming the field');
+    }
+};
+
+# A fixture repository, home and transcript for --dialog. The home is reached
+# through CWFTest::PrivacyHome; the git root is the child's cwd.
+my $SID = '0f0e0d0c-0b0a-4908-8706-050403020100';
+my $HOOKCMD = '${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-bash-tool-check';
+sub dialog_settings {
+    my ($root, %o) = @_;
+    require CWF::Privacy;
+    no warnings 'once';
+    my @deny = (@CWF::Privacy::TRANSCRIPT_DENIES,
+                ($o{script_denies} ? @CWF::Privacy::OWNER_SCRIPT_DENIES : ()));
+    @deny = grep { $_ ne $o{drop} } @deny if $o{drop};
+    my $entry = { hooks => [{ type => 'command', command => $HOOKCMD }],
+                  (exists $o{matcher} ? (defined $o{matcher} ? (matcher => $o{matcher}) : ())
+                                      : (matcher => 'Bash')) };
+    my %s = (sandbox => { enabled => $o{sandbox_off} ? JSON::PP::false : JSON::PP::true },
+             permissions => { deny => \@deny },
+             ($o{unregistered} ? () : (hooks => { PreToolUse => [$entry] })));
+    make_path("$root/.claude");
+    write_file("$root/.claude/settings.json", JSON::PP->new->encode(\%s));
+}
+sub transcript {
+    my ($home, $q, $answer, %o) = @_;
+    my $J = JSON::PP->new->canonical;
+    my $F = JSON::PP::false;
+    my $text = $q->{questions}[0]{question};
+    my @r = ({ type => 'user', uuid => 'u0', parentUuid => undef, isSidechain => $F,
+               message => { role => 'user', content => 'go' } },
+             { type => 'assistant', uuid => 'a1', parentUuid => 'u0', isSidechain => $F,
+               message => { role => 'assistant', content => [
+                   { type => 'tool_use', id => 'toolu_ask1', name => 'AskUserQuestion', input => $q }] } },
+             { type => 'user', uuid => 'r1', parentUuid => 'a1', isSidechain => $F,
+               message => { role => 'user', content => [
+                   { type => 'tool_result', tool_use_id => 'toolu_ask1', content => 'x' }] },
+               toolUseResult => { answers => { $text => $answer } } },
+             # With between: a call between the answer and --dialog.
+             ($o{between} ? (
+             { type => 'assistant', uuid => 'c1', parentUuid => 'r1', isSidechain => $F,
+               message => { role => 'assistant', content => [
+                   { type => 'tool_use', id => 'toolu_c', name => 'Bash', input => { command => 'y' } }] } },
+             { type => 'user', uuid => 'c2', parentUuid => 'c1', isSidechain => $F,
+               message => { role => 'user', content => [
+                   { type => 'tool_result', tool_use_id => 'toolu_c', content => 'y' }] } }) : ()),
+             { type => 'assistant', uuid => 'b1', parentUuid => ($o{between} ? 'c2' : 'r1'), isSidechain => $F,
+               message => { role => 'assistant', content => [
+                   { type => 'tool_use', id => 'toolu_b', name => 'Bash', input => { command => 'x' } }] } });
+    make_path("$home/.claude/projects/-k");
+    write_file("$home/.claude/projects/-k/$SID.jsonl", join '', map { $J->encode($_) . "\n" } @r);
+}
+sub run_dialog {
+    my ($root, $home, @args) = @_;
+    local $ENV{HOME} = $home;
+    local $ENV{CLAUDE_CODE_SESSION_ID} = $SID;
+    local $ENV{CWFTEST_PRIVACY_HOME} = $home;
+    delete local $ENV{CLAUDE_CONFIG_DIR};
+    return CWFTest::Fixtures::run_cmd({ chdir => $root }, $^X, "-I$FindBin::Bin/lib",
+                                      "-MCWFTest::PrivacyHome=$home", $HELPER, @args);
+}
+
+subtest 'Task 319: --dialog records the route the owner tapped' => sub {
+    my ($root, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k) = put_round($dir, 100);
+    my $home = tempdir(CLEANUP => 1);
+    dialog_settings($root);
+    my (undef, $qjson) = run_bare('--question', "--file=$f", "--round=$k");
+    transcript($home, JSON::PP->new->decode($qjson), 'Re-review');
+    my ($rc, $out, $err) = run_dialog($root, $home, '--dialog', "--file=$f", "--round=$k");
+    is($rc, 0, 'recorded') or diag $err;
+    my $t = wf_text($dir);
+    like($t, qr/^\*\*State\*\*: re-review$/m, 'as the tapped route');
+    like($t, qr/^path dialog session \Q$SID\E call toolu_ask1$/m, 'with the dialog path line');
+    like($t, qr/question dialog/, 'and the fixed reason, none having been given');
+};
+
+subtest 'Task 319: a dialog waiver of a window seals the end its question named' => sub {
+    my ($root, $dir) = make_task();
+    my $f = f_of($dir);
+    my $home = tempdir(CLEANUP => 1);
+    dialog_settings($root);
+    my (undef, $qjson) = run_bare('--question', "--file=$f", "--window=$WIN", "--from-changeset=$ART",
+                                  '--reason=too big');
+    my $q = JSON::PP->new->decode($qjson);
+    like($q->{questions}[0]{question}, qr/ to \Q${\ substr($END, 0, 12)}\E /, 'the question names the end');
+    transcript($home, $q, 'Waive');
+    my ($rc, undef, $err) = run_dialog($root, $home, '--dialog', "--file=$f", "--window=$WIN",
+                                       "--from-changeset=$ART", '--reason=too big');
+    is($rc, 0, 'recorded') or diag $err;
+    my $t = wf_text($dir);
+    like($t, qr/^\Q$WIN\E end \Q$END\E kind waived/m, 'with that end');
+    like($t, qr/^path dialog session \Q$SID\E call toolu_ask1$/m, 'and the dialog path line');
+};
+
+subtest 'Task 319: a dialog defer of a window, with no --reason' => sub {
+    my ($root, $dir) = make_task();
+    my $f = f_of($dir);
+    my $home = tempdir(CLEANUP => 1);
+    dialog_settings($root);
+    my (undef, $qjson) = run_bare('--question', "--file=$f", "--window=$WIN", "--from-changeset=$ART");
+    transcript($home, JSON::PP->new->decode($qjson), 'Defer');
+    my ($rc, undef, $err) = run_dialog($root, $home, '--dialog', "--file=$f", "--window=$WIN",
+                                       "--from-changeset=$ART");
+    is($rc, 0, 'recorded') or diag $err;
+    like(wf_text($dir), qr/^\*\*State\*\*: deferred$/m, 'as a deferral');
+};
+
+subtest 'Task 319: --dialog refusals name their kind' => sub {
+    my ($root, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k) = put_round($dir, 100);
+    my $home = tempdir(CLEANUP => 1);
+    my (undef, $qjson) = run_bare('--question', "--file=$f", "--round=$k");
+    my $q = JSON::PP->new->decode($qjson);
+    transcript($home, $q, 'Re-review');
+    my @args = ('--dialog', "--file=$f", "--round=$k");
+
+    my ($rc, $out, $err) = run_dialog($root, $home, @args);
+    is($rc, 5, 'no settings: not verified');
+    like($err, qr/control absent \(settings-unreadable\)/, 'settings unreadable');
+    like($err, qr/new session/, 'and says to start a new session');
+    dialog_settings($root, sandbox_off => 1);
+    (undef, undef, $err) = run_dialog($root, $home, @args);
+    like($err, qr/control absent \(sandbox-off\)/, 'sandbox off');
+    dialog_settings($root, drop => $CWF::Privacy::TRANSCRIPT_DENIES[1]);
+    (undef, undef, $err) = run_dialog($root, $home, @args);
+    like($err, qr/control absent \(deny-missing\)/, 'a deny missing');
+    # A free-text answer from here on, so a matcher that passes reaches the
+    # transcript and records nothing.
+    transcript($home, $q, 'something else');
+    for my $m ([undef, 'unregistered', 1], ['Write', 'Write', 1], ['', "''", 0],
+               ['Bash', 'Bash', 0], ['Bash|Write', 'Bash|Write', 0]) {
+        my ($matcher, $name, $refused) = @$m;
+        dialog_settings($root, (defined $matcher ? (matcher => $matcher) : (unregistered => 1)));
+        (undef, undef, $err) = run_dialog($root, $home, @args);
+        if ($refused) { like($err, qr/hook-unregistered/, "matcher $name: refused") }
+        else          { unlike($err, qr/hook-unregistered/, "matcher $name: accepted") }
+    }
+
+    dialog_settings($root);
+    transcript($home, $q, 'something else');
+    ($rc, $out, $err) = run_dialog($root, $home, @args);
+    is($rc, 5, 'free text: not verified');
+    like($err, qr/not verified \(not-answered\)/, 'naming the kind');
+    like($out, qr/! .*--owner-route --waive .*--round='\Q$k\E'/, 'and printing the owner route inline (no script denies)');
+
+    dialog_settings($root, script_denies => 1);
+    ($rc, $out, $err) = run_dialog($root, $home, @args);
+    my ($script) = $out =~ /staged in (\S+\/owner-route-\Q$k\E\.sh):/;
+    ok($script && -f $script, 'with the script denies present, a script is staged');
+    is((stat $script)[2] & 07777, 0600, 'at 0600') if $script;
+    like($out, qr/^  ! sh \Q$script\E waive$/m, 'with a run line per choice') if $script;
+    unlink $script if $script;
+
+    my $other = JSON::PP->new->decode($qjson);
+    $other->{questions}[0]{question} .= ' (changed)';
+    transcript($home, $other, 'Re-review');
+    ($rc, $out, $err) = run_dialog($root, $home, @args);
+    is($rc, 6, 'no matching question: exit 6');
+    like($err, qr/ask the question once more/, 'saying to ask again');
+    my ($s5) = $out =~ /staged in (\S+):/;
+    unlink $s5 if $s5;
+
+    transcript($home, $q, 'Re-review', between => 1);
+    ($rc, $out, $err) = run_dialog($root, $home, @args);
+    is($rc, 6, 'a call between the answer and --dialog: exit 6');
+    like($err, qr/another tool call came between/, 'naming why');
+    like($out, qr/owner-route-\Q$k\E\.sh/, 'and the owner route is printed for a second 6');
+    my ($s6) = $out =~ /staged in (\S+):/;
+    unlink $s6 if $s6;
+    unlike(wf_text($dir), qr/^\*\*State\*\*: re-review$/m, 'and nothing was recorded on any refusal');
 };
 
 done_testing();

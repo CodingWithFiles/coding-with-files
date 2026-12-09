@@ -74,8 +74,8 @@ A deterministic scan of the plan file for two defect classes the agent reviewers
 - **exit 3** (implementation only, Task 302.4): `third-round-needs-owner` — the plan has
   had two review rounds already. **Stop**: launch no reviewer, write nothing, and put the
   choice to the owner (`ask-user` / owner-choice): waive the last round, or re-review
-  (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key>`, which
-  prompts — it is the owner's act). Never read it as exit 1's "proceed with the MAP".
+  ([Putting an owner choice](security-review.md#putting-an-owner-choice); it is the
+  owner's act). Never read it as exit 1's "proceed with the MAP".
 - **exit 4** (implementation only): the rounds could not be counted. **Stop** exactly as
   for exit 3, and name the failed count to the owner.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).

@@ -15,6 +15,7 @@ use Test::More;
 use FindBin;
 use File::Spec;
 use File::Temp qw(tempdir);
+use JSON::PP ();
 use POSIX ();
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
 use lib File::Spec->rel2abs("$FindBin::Bin/lib");
@@ -421,5 +422,28 @@ subtest '318 FR14 item 6: write_bytes creates missing levels 0700, whatever the 
     ok(!eval { CWF::IO::write_bytes("$d/file/x/f", "x", mode => 0600); 1 }, 'a level that cannot be made dies');
     like($@, qr/cannot mkdir/, 'naming the directory');
 };
+
+# --- is_str, is_answered (Task 319) -----------------------------------------
+{
+    my $d = JSON::PP->new->decode(q({"s":"1","n":1,"a":[],"h":{}}));
+    ok(CWF::IO::is_str($d->{s}),  "is_str: a JSON string");
+    ok(!CWF::IO::is_str($d->{n}), "is_str: a JSON number is not");
+    ok(!CWF::IO::is_str($d->{a}), "is_str: an array is not");
+    ok(!CWF::IO::is_str(undef),    "is_str: undef is not");
+
+    my %case = (
+        q({"questions":[],"answers":{"Q?":"Waive"}})                     => 1,
+        q({"questions":[],"answers":{},"afkTimeoutMs":60000})             => 0,
+        q({"questions":[],"answers":{"Q?":"Waive"},"afkTimeoutMs":60000}) => 0,
+        q({"questions":[],"answers":{}})                                  => 0,
+        q({"questions":[],"answers":["Waive"]})                           => 0,
+        q({"questions":[]})                                               => 0,
+        q(["answers"])                                                    => 0,
+    );
+    for my $json (sort keys %case) {
+        is(CWF::IO::is_answered(JSON::PP->new->decode($json)) ? 1 : 0, $case{$json},
+           "is_answered: $json");
+    }
+}
 
 done_testing();

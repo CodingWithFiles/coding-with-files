@@ -627,6 +627,95 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 
 The task-doc **discount** is unaffected: markdown under `directory-structure.base-path` is still subtracted from the production count, because that is cap arithmetic and has nothing to do with who reviews what.
 
+### Putting an owner choice
+
+The one procedure for every choice only the owner makes on a review: waive or
+re-review a round, waive or defer an over-cap window (Task 319). The owner answers by
+tapping an option, so no command is copied or pasted. `<decision>` is the
+arguments that name it: `--file=<wf-file> --round=<run-key>`, or `--file=<wf-file>
+--window='<record>' --from-changeset=<abs .out path>`, plus `--reason=<text>` when
+there is one to show the owner.
+
+1. Run `.cwf/scripts/command-helpers/cwf-record-code-review-disposition --question <decision>`.
+   It prints the question as JSON.
+2. Call AskUserQuestion with that JSON **unchanged**: no rewording, no extra
+   question, no pre-filled answer. The options are fixed (`Waive round` /
+   `Re-review`, or `Waive` / `Defer`), and the label is the route.
+3. Run `.cwf/scripts/command-helpers/cwf-record-code-review-disposition --dialog <decision>`
+   **as the next call after the answer, and a lone one**: no other tool call
+   between them or in the same turn. It finds the owner's answer in the session
+   transcript and records the route it names.
+4. Branch on its exit:
+   - **0**: recorded. Carry on as `workflow-manager control` says.
+   - **6**: no matching question on the session's active chain (a rewind or
+     `/compact` can cause this), or another call came between the answer and
+     `--dialog`. Repeat steps 1–3 once; on a second 6, do as for 5.
+   - **5**: not verified. Its stderr line names why; its stdout is the owner
+     route for this decision, a staged `owner-route-<key>.sh` and one `!` run line
+     per choice. Relay both to the owner, then stop and wait for their reply.
+     Never run the owner route yourself.
+   - **1–3** after the answer was verified: the record was refused as the owner
+     route would refuse it (a stale artefact, an I/O fault, an existing record).
+     Report the stderr line to the owner and stop; nothing was recorded.
+
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+
+**What `--dialog` checks.** The project's settings must enable the sandbox and
+carry the transcript denies (`Edit`/`Write(~/.claude/projects/**/*.jsonl)`), and the
+Bash tool-check hook must be registered for Bash; otherwise it refuses (5) naming
+the repair, which is `cwf-claude-settings-merge` and then a new session. The
+transcript must be the session's own file under the home directory from the
+password database, reached through no symlink, a regular file the user owns. The
+answer must come from the latest bound question on the active chain (a rewound or
+pre-`/compact` answer does not count), answered with exactly one of its labels,
+with no tool call between it and `--dialog` (more than 1000 transcript records
+carrying a uuid after the latest matching question also count as not adjacent, which bounds the
+check's time on a long session). A window question names the window's
+start, end and size as the changeset artefact records them, so an answer does not
+carry over to a window the producer has since measured larger; a dialog waiver
+seals the end from the same artefact read its question was built from.
+`--question` and `--dialog` first run the recorder's file, phase-set,
+latest-round and artefact-match checks; the reason, the end tree, the `# credited`
+reason and, for `Waive round`, the round record's verification are checked only
+at the write, which refuses with 1–3 (step 4).
+Free text, a timeout and a decline are refused. A field the check relies on that
+is missing or of another type refuses too: the transcript format is the harness's
+own.
+
+**The record says how the choice arrived**, inside its sealed block: `path dialog
+session <id> call <id>` or `path owner-route`. A record with no `path` line is
+older than Task 319 and is read as before.
+
+**Residuals (owner-accepted, Task 319):**
+
+- **A model can still reach the owner route through a script.** The owner forms
+  require `--owner-route`, which the `TrustFiles` rule denies in an agent's Bash
+  call and no allowlist grants. A model that writes the command into a script file
+  under another name and runs it evades the name match, and the permission prompt
+  can be approved in auto mode. That is the `--reseal-broken` limit. The staged
+  `owner-route-*.sh` scripts are denied to the file tools and named by the rule,
+  so a copy under another name is this same residual. A sandboxed Bash command
+  that reaches a staged script without naming it (a glob, a variable) can rewrite
+  it before the owner runs it; the recorder prints the script when it stages it,
+  but nothing binds that print to what later runs.
+- **The window figures come from a scratch artefact.** A window question's start,
+  end and size are read from the changeset artefact, which sandboxed Bash and the
+  file tools can rewrite without a prompt. A model that forges smaller figures and
+  a later end gets an answer to a window it misdescribed. The owner route before
+  Task 319 showed the same artefact figures; recomputing them would be a second
+  copy of the cap arithmetic.
+- **Bash outside the sandbox** can write a transcript without naming its path in
+  a way the rule sees. The transcript denies cover the file tools, the sandbox
+  covers sandboxed Bash, and `TrustFiles` covers the names as written; an
+  approved unsandboxed command that reaches the file another way is not covered.
+- **The control checks read the settings files, not the running session.** A
+  session keeps the denies and hooks it started with, so after a settings merge a
+  dialog decision is trusted only in a new session.
+- **Hook registration is checked in the project settings file only.** A hook
+  removed or overridden in another layer is not seen.
+- **Closure does not re-read the transcript** (owner decision, b-): the record's
+  `path` line is evidence of how it was made, checked when it was written.
+
 ### The over-cap halt
 
 **The breach stops the phase.** It used to append `## Changeset Review — Code (Deferred)` automatically and carry on, and that was a loop rather than a decision: the deferral barred `ROUND_COMPLETE`, so `review_complete` stayed false, so the checkpoint **inherited** the previous phase's review anchor instead of advancing it, so the next phase's window reached further back and breached again — each time recording a deferral nobody chose. The way out of the deferral was another deferral.
@@ -638,7 +727,7 @@ So the automatic write is gone. On exit 2 the SKILL records a provisional halt a
     --halt --file=<wf-file> --window='<record>' --from-changeset=<abs .out path>
 ```
 
-**The route flag leads, and that is not cosmetic.** The seeded allowlist grants this helper only its `--halt` route — `Bash(….../cwf-record-code-review-disposition --halt:*)` — because `--halt` is the route that *records* a bar while `--waive`, `--defer` and `--clear` *discharge* one, and those three may not be taken by self-assessment (§ "The halt may not be skipped"). The permission prompt is the only **mechanical** gate on a model taking one unprompted; everything else in the mechanism is detection after the fact. Bash rules match literal command text, so writing the flags in another order simply misses the grant and prompts — the safe direction, and never a wrong result, since `GetOptions` is order-insensitive.
+**The route flag leads, and that is not cosmetic.** The seeded allowlist grants this helper only its `--halt`, `--question` and `--dialog` routes — `Bash(….../cwf-record-code-review-disposition --halt:*)` and its two siblings — because `--halt` is the route that *records* a bar while `--waive`, `--defer` and `--clear` *discharge* one, and those three may not be taken by self-assessment (§ "The halt may not be skipped"). `--question` writes nothing, and `--dialog` records only what the owner tapped, verified from the transcript ([Putting an owner choice](#putting-an-owner-choice)). Two **mechanical** gates stop a model taking one unprompted: the permission prompt on `--clear`, and the TrustFiles hook's deny on `--owner-route`, which `--waive`, `--re-review` and `--defer` require outside `--dialog`; everything else in the mechanism is detection after the fact. Bash rules match literal command text, so writing the flags in another order simply misses the grant and prompts — the safe direction, and never a wrong result, since `GetOptions` is order-insensitive.
 
 **`<record>` is copied verbatim** from the `# breach ` line of the primary `.out`'s context block — everything after `# breach `, unaltered. Never re-derive it: re-deriving is a second implementation of the cap arithmetic the helper has already performed, and the two are then one edit away from disagreeing. There is exactly one source for the **window**. The `# cap` record in the same block also names `production` and `cap`, but it is not a window and `--window` refuses it — copy the `# breach ` line only.
 
@@ -657,8 +746,8 @@ The owner picks one. Each is a single helper call; the SKILL writes no markdown.
 | Route | Command | What it records | Anchor | Choose it when |
 |---|---|---|---|---|
 | **Review** (default) | `--clear [--reason=<text>]` | `(Reviewed)` — the bar, discharged | advances | the changeset can be split, reviewed, and the code has now actually been reviewed |
-| **Waive** | `--waive --window=<record> --from-changeset=<abs .out path> --reason=<text>` | `(Waived)`; its window line ends `end <40-hex> kind waived` | **advances** | the changeset is large for a reason review would not have caught — a mechanical rename, generated fixtures — and you accept the risk once |
-| **Defer** | `--defer --reason=<text>` | `(Deferred)` | held | the work genuinely needs splitting and the code will be reviewed in a smaller changeset |
+| **Waive** | the owner taps `Waive` ([Putting an owner choice](#putting-an-owner-choice), with `--window=<record> --from-changeset=<abs .out path> --reason=<text>`) | `(Waived)`; its window line ends `end <40-hex> kind waived` | **advances** | the changeset is large for a reason review would not have caught — a mechanical rename, generated fixtures — and you accept the risk once |
+| **Defer** | the owner taps `Defer` (same procedure and arguments) | `(Deferred)` | held | the work genuinely needs splitting and the code will be reviewed in a smaller changeset |
 | **Discuss** | — | nothing | held | you do not yet know. The halt stands; that is what it is for |
 
 **A waiver records the end it accepted unread.** `--waive` requires `--from-changeset`: the end tree comes from that artefact's one `# window-record`, whose window must equal its `# breach` window, and the recorded window line is the breach window followed by `end <40-hex> kind waived`, so a waived window is told from a reviewed one by the record alone. An absent artefact, or one with no `# window-record`, is refused with its recovery: re-run `security-review-changeset` for a fresh artefact. A waiver recorded before this carries no end and still reads.
@@ -677,13 +766,13 @@ Each record carries a digest over its own lines — heading through the closing 
 
 A record that does not verify is the case for a fresh `--halt`: it is written over any record, keeps the old one as a `superseded <kind> unverified` line, and the routes proceed from there. Two disposition sections in one file cannot be superseded — remove the extra one by hand, then re-halt.
 
-**The owner's answer for a round (Task 302.4)** is the same record with a `round <run-key> [digest-of-round <12hex>]` line in place of a window: `## Changeset Review — Code (Waived|Re-review)` in `f-`/`g-`, `## Plan Review — Owner Choice (Waived|Re-review)` in `d-`. Its binding detects the same edits, and the round line adds one: the digest of the round record it answered, so a round record rewritten afterwards makes the answer unusable. A superseded waiver keeps what made it a window start — an over-cap waiver its window start and end, a round waiver its key and round digest — inside the sealed block. **The residual is the waiver's**: the digest is unkeyed, so an agent with Edit and a sha256 tool can write a verifying owner record with no permission prompt. The routes are unseeded so that the prompt marks the owner's act; the compensating control is `git log -p`, until the retrospective's audit of every owner record lands (parent design D-H). **A `raised` flag has the same limit.** The helper will not replace one, and a `resolutions` record deleted from disk while still in the index or `HEAD` refuses closure; but one removed from disk *and* index before any commit (`git rm -f`) reads as never written, and no committed history shows it. The check also trusts git's discovery of the repository from the task directory: a `.git` inside the review tree is refused, and the repository found must track the task's files, but one planted above the task directory and populated to match can still answer instead. That is detection, not prevention, and it is accepted on the same footing.
+**The owner's answer for a round (Task 302.4)** is the same record with a `round <run-key> [digest-of-round <12hex>]` line in place of a window: `## Changeset Review — Code (Waived|Re-review)` in `f-`/`g-`, `## Plan Review — Owner Choice (Waived|Re-review)` in `d-`. Its binding detects the same edits, and the round line adds one: the digest of the round record it answered, so a round record rewritten afterwards makes the answer unusable. A superseded waiver keeps what made it a window start — an over-cap waiver its window start and end, a round waiver its key and round digest — inside the sealed block. **The residual is the waiver's**: the digest is unkeyed, so an agent with Edit and a sha256 tool can write a verifying owner record with no permission prompt. The owner forms are unseeded and need `--owner-route` (Task 319), and a dialog record names the transcript call it was verified from, so the prompt and the `path` line mark the owner's act; the compensating control is `git log -p`, until the retrospective's audit of every owner record lands (parent design D-H). **A `raised` flag has the same limit.** The helper will not replace one, and a `resolutions` record deleted from disk while still in the index or `HEAD` refuses closure; but one removed from disk *and* index before any commit (`git rm -f`) reads as never written, and no committed history shows it. The check also trusts git's discovery of the repository from the task directory: a `.git` inside the review tree is refused, and the repository found must track the task's files, but one planted above the task directory and populated to match can still answer instead. That is detection, not prevention, and it is accepted on the same footing.
 
 #### The account
 
 Waive and defer each carry a `--reason` of at most 200 characters, and the SKILL's own report of the halt is at most 20 lines. Three parts, in order: what the changeset contains (the file count and the production count, both from the window record — machine facts, checkable); why it is over the cap; and which route is proposed and why. The 20-line bound is advisory for the narrative and checkable for the machine facts.
 
-The reason is rejected outright — never sanitised — if it carries a control character, is blank, exceeds 200 characters, would open a fenced block, a heading or a bold run, or begins with `window ` or `digest `. It lands at column 0 in a markdown document that fence-aware scanners read, so a reason that is *structure* rather than *data* desynchronises every scan after it.
+The reason is rejected outright — never sanitised — if it carries a control character, is blank, exceeds 200 characters, would open a fenced block, a heading or a bold run, or begins with one of the record's field names (`window `, `digest `, `path `, `round `, `superseded `). It lands at column 0 in a markdown document that fence-aware scanners read, so a reason that is *structure* rather than *data* desynchronises every scan after it.
 
 #### On resume
 
@@ -805,7 +894,13 @@ one reads more into them:
   a variable, a glob, an escape inside `$'…'` or a command substitution; a
   relative path after `cd`, or a `./` or `x/../` segment; a parent directory
   such as `ls -R ~/.cwf`; or a script file), and its script lives in the
-  repository.
+  repository. Task 319 adds three rules with the same limits: a call naming the
+  session transcripts (`~/.claude/projects`, in every home spelling, or
+  `$CLAUDE_CONFIG_DIR/projects`), one passing the disposition recorder's
+  `--owner-route`, and one naming a staged `owner-route-*.sh` script
+  ([Putting an owner choice](#putting-an-owner-choice)). The transcript rule also
+  stops a model reading a transcript through Bash; the Read tool and CwF's own
+  helpers still read it.
 - **Accepted risk** (owner decision, pending evidence to the contrary): beyond
   the rule above and the file-tool denies, keeping a session from writing those
   files relies on the model's own guardrails.

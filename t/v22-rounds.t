@@ -224,6 +224,55 @@ subtest 'v2.2: the owner heading for every round-keeping letter' => sub {
     done_testing;
 };
 
+# Task 319 (D5): the record's path line, sealed by its digest.
+subtest 'Task 319: the path line' => sub {
+    my %v22 = map { $_ => '2.2' } 'a-task-plan.md', values %FILE;
+    my $SID = '0f0e0d0c-0b0a-4908-8706-050403020100';
+    my $dialog = "dialog session $SID call toolu_01AbCdEfGhIjKlMnOpQrStUv";
+    # Rewrite the record's path line and re-seal it, as a writer bug would.
+    my $reseal = sub {
+        my ($f, $from, $to) = @_;
+        my $lines = CWF::TaskState::_disposition_read($f);
+        s/^\Q$from\E$/$to/m for @$lines;
+        CWF::TaskState::_disposition_seal($lines, $f);
+        CWF::TaskState::_write_normalised($f, $lines);
+    };
+    for my $path ('owner-route', $dialog) {
+        my (undef, $dir) = task_repo(%v22);
+        my $f = "$dir/$FILE{d}";
+        ok(eval { CWF::TaskState::code_review_disposition_set($f, kind => 're-review',
+                      round => $KEY, path => $path); 1 }, "written: path $path") or diag $@;
+        like(slurp($f), qr/^path \Q$path\E$/m, 'the line is in the block');
+        my $d = CWF::TaskState::code_review_disposition_get($f);
+        ok($d->{verified}, 'and verifies');
+        is($d->{path}{route}, (split / /, $path)[0], 'and reads back its route');
+        is($d->{path}{session}, $SID, 'and the session') if $path ne 'owner-route';
+
+        my $text = slurp($f);
+        write_file($f, $text =~ s/^path .*\n//mr);
+        ok(!CWF::TaskState::code_review_disposition_get($f)->{verified},
+           'the line stripped, digest not recomputed: unverified');
+    }
+    for my $bad ("dialog session $SID call toolu_1```", 'dialog session X call toolu_1',
+                 'owner-route extra', "dialog session $SID") {
+        my (undef, $dir) = task_repo(%v22);
+        my $f = "$dir/$FILE{d}";
+        ok(!eval { CWF::TaskState::code_review_disposition_set($f, kind => 're-review',
+                       round => $KEY, path => $bad); 1 }, "writer refuses path $bad");
+        CWF::TaskState::code_review_disposition_set($f, kind => 're-review', round => $KEY,
+                                                    path => 'owner-route');
+        $reseal->($f, 'path owner-route', "path $bad");
+        my $d = CWF::TaskState::code_review_disposition_get($f);
+        is($d->{why}, '<malformed>', "a sealed path line of neither form: malformed ($bad)");
+    }
+    my (undef, $dir) = task_repo(%v22);
+    my $f = "$dir/$FILE{d}";
+    CWF::TaskState::code_review_disposition_set($f, kind => 're-review', round => $KEY);
+    my $d = CWF::TaskState::code_review_disposition_get($f);
+    ok($d->{verified} && !defined $d->{path}, 'no path line: a pre-task record, still verified');
+    done_testing;
+};
+
 # ---- Step 4: the previous round (D4) -----------------------------------------
 
 # The empty tree, which exists in any repository once written.

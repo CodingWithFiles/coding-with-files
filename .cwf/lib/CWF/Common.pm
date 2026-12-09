@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
-our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL REVIEW_RETENTION run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path run_ledger_lock_path capture_lock_path review_state_parent is_run_id review_lock ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
+our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL REVIEW_RETENTION run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path run_ledger_lock_path capture_lock_path review_state_parent is_run_id review_lock ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $SESSION_ID_RE $TOOL_USE_ID_RE shell_quote $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
                     @REVIEW_FAMILIES @GIT_LOCATION_VARS read_free_text_file free_text_refusal_is_content $LINE_BREAKING
                     $INVISIBLE_OR_UNASSIGNED);
 
@@ -779,6 +779,20 @@ our @REVIEW_FAMILIES = qw(changeset plan);
 # turning "one home for the grammar" back into three.
 our $RUN_KEY_ATOM = qr/[0-9a-f]{12}(?:-[0-9]+)?/aa;
 our $RUN_KEY_RE   = qr/\A$RUN_KEY_ATOM\z/aa;
+
+# A Claude Code session id (a lower-case 8-4-4-4-12 UUID) and a tool-use id
+# (`toolu_` plus base62 in practice). Both are written into a sealed owner
+# record and into a transcript path, so each must match whole: no separator,
+# newline or fence character can pass (Task 319).
+our $SESSION_ID_RE  = qr/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/aa;
+our $TOOL_USE_ID_RE = qr/\A[A-Za-z0-9_]{1,128}\z/aa;
+
+# shell_quote($s) — $s single-quoted for a POSIX shell, for a command printed
+# for a person to run.
+sub shell_quote {
+    my ($s) = @_;
+    return "'" . ($s =~ s/'/'\\''/gr) . "'";
+}
 
 # The one place the PRESERVED report's path is spelled — the destination twin of
 # review_report_path, which spells the scratch-side source.

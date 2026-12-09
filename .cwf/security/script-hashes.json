@@ -171,12 +171,12 @@
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
       "permissions" : "0400",
-      "sha256" : "f5293a7e029214292896b9dbbdd59d4025725c8b4a5924380ccf6e2c24b9d4c1"
+      "sha256" : "de264cabe5cfab1d050eb1bd89184891f8e47e44a860d2af4141255bf505cbf4"
     },
     "skill-doc-checkpoint-commit" : {
       "path" : ".cwf/docs/skills/checkpoint-commit.md",
       "permissions" : "0400",
-      "sha256" : "105a366d77e138583e1c1b8cbb871f419cddae25d8057507372415810ce48fdd"
+      "sha256" : "ac6252349bd83cbe7daae34162d388eb2349138428c59d24a6c7999c702cf685"
     },
     "skill-doc-retrospective-extras" : {
       "path" : ".cwf/docs/skills/retrospective-extras.md",
@@ -186,7 +186,7 @@
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0400",
-      "sha256" : "46f6fc9ef04d627d1b37a7d374072c8acee861283fc6bc1d9e2a1f713aa0d77c"
+      "sha256" : "673fbbe6d0f5b9fc95ad9b7fe595977c7146c001047edda42d7cf1ddb1a10f20"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",
@@ -266,12 +266,12 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "835486079714f810b9229ba8efb99c1f19e06a87845dfbe49f5a09e4cae2c260"
+      "sha256" : "2ed421ebc6f0e24642d3c86dcd8cc669a147749becab8c62e2d84043998a9bec"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
       "permissions" : "0400",
-      "sha256" : "2535139e85442309a600998a3c81da2143aab752a3c88af87aa40bfe568ab42e"
+      "sha256" : "a88daa06c81b9ec5fc43d114ca65c6b1cd8972471d2f2add740bfda49692abef"
     },
     "tool-check-rules-doc" : {
       "path" : ".cwf/docs/tool-check-rules.md",
@@ -287,7 +287,7 @@
   "lib" : {
     "CWF::IO" : {
       "path" : ".cwf/lib/CWF/IO.pm",
-      "sha256" : "a717a6fc44133f31c25ae668bc2ceb6bab43981758a242b77548cc590ae51945"
+      "sha256" : "ca76738384663ee538b9711af233fbd139d515889bcb00ef1fd4792f2b99a756"
     },
     "CWF::KeptPaths" : {
       "path" : ".cwf/lib/CWF/KeptPaths.pm",
@@ -299,12 +299,12 @@
     },
     "CWF::ActiveHours" : {
       "path" : ".cwf/lib/CWF/ActiveHours.pm",
-      "sha256" : "092c9f4b4a910f36ede495861af0a10337ff1f202ff01a0dbf2bbe6b847898d8"
+      "sha256" : "e8cb2f00c0501295f4f4123b2d32c39c8ff9130492b7d919e132c7d8f41fb5e8"
     },
     "CWF::ArtefactHelpers" : {
       "path" : ".cwf/lib/CWF/ArtefactHelpers.pm",
       "permissions" : "0400",
-      "sha256" : "8e9c38fde0cf9c5e727c22f2424053354113856e1a38412e3e4b36d21c912623"
+      "sha256" : "53f755ecd652b1d1d32b16f14467181e89c4a6d5a89dbd092dbbfdadfe86139a"
     },
     "CWF::Backlog" : {
       "path" : ".cwf/lib/CWF/Backlog.pm",
@@ -312,7 +312,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "344c5f131a085922d8ac1995c8244645c11ee5eaf7a5bc67ecd7c5553ff6a010"
+      "sha256" : "578b02b3350582ace903c5c642312ef859e9505bb79b81f22e2d4a29cfbaac3f"
     },
     "CWF::CommittedStore" : {
       "path" : ".cwf/lib/CWF/CommittedStore.pm",
@@ -350,9 +350,13 @@
       "path" : ".cwf/lib/CWF/PlanningGuard.pm",
       "sha256" : "f381c85c4af67cf151b8d9645cd0bba371967b2056621ebd2ac6ef5c6f65610f"
     },
+    "CWF::OwnerDialog" : {
+      "path" : ".cwf/lib/CWF/OwnerDialog.pm",
+      "sha256" : "996133958ae00c04ef23e9420c0a1c4ce08d95708b6a797f662b004935677dad"
+    },
     "CWF::Privacy" : {
       "path" : ".cwf/lib/CWF/Privacy.pm",
-      "sha256" : "a94c0b22f4ab244225a0843262be9523cd354f68395a0f238076e8d8d7720b2a"
+      "sha256" : "407a4617928d75f3fc8c4941405e506b1c05529e44af1a437bbe64941e6e5598"
     },
     "CWF::ReportPreserve" : {
       "path" : ".cwf/lib/CWF/ReportPreserve.pm",
@@ -388,7 +392,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "d06c4c170a9eb6769594b2862953fdae137aa31f9224aca4177d9ccffd18cca0"
+      "sha256" : "8dddb970d7c27caf1b63f0fd1f4a5dc7978a7803a80863615aee91d8166da465"
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
@@ -404,7 +408,7 @@
     },
     "CWF::ToolCheck::Plugin::TrustFiles" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/TrustFiles.pm",
-      "sha256" : "86b5088b7d3f9496faeb6b1b9466a94a53b59c404c42393b8e5b31f0f81f36d0"
+      "sha256" : "cf0e9afa8e3cda03ccb5c46eada348a54df42c276547b1917eee91f7df649868"
     },
     "CWF::Upstream" : {
       "path" : ".cwf/lib/CWF/Upstream.pm",
@@ -424,7 +428,7 @@
     },
     "CWF::Validate::Hooks" : {
       "path" : ".cwf/lib/CWF/Validate/Hooks.pm",
-      "sha256" : "b0642c8ec42175736d9d1f7c7a50aa6706f07eed2a4a238ab97a941bb88d30b1"
+      "sha256" : "39cd814365815fbbb6c572e2b0c7f03e9ff6b574fe60151824eece469469e66a"
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
@@ -569,7 +573,7 @@
     "cwf-apply-artefacts" : {
       "path" : ".cwf/scripts/command-helpers/cwf-apply-artefacts",
       "permissions" : "0500",
-      "sha256" : "15882244bca1ed887591336a1e3032475d8c874602b472b53c50be9bf7fc3e67"
+      "sha256" : "eb638bbefac39e002dd0170654c5a82cdbac9b804d8230bb9ec9e2f150384785"
     },
     "cwf-git-hook-dispatch" : {
       "path" : ".cwf/scripts/command-helpers/cwf-git-hook-dispatch",
@@ -604,7 +608,7 @@
     "cwf-record-code-review-disposition" : {
       "path" : ".cwf/scripts/command-helpers/cwf-record-code-review-disposition",
       "permissions" : "0500",
-      "sha256" : "4a75deb1f254f0c9d8d30f9bd9b27dcc6702729630f23fd9cfb135cc2d5f5fac"
+      "sha256" : "d240debeb0ef1fc6919e249ac3c5001f4c5dec0bcc10b8d627318d764e629cb8"
     },
     "cwf-record-finding-resolution" : {
       "path" : ".cwf/scripts/command-helpers/cwf-record-finding-resolution",
@@ -639,7 +643,7 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "bc67c97f755b53d3cf259f51a53f30c28c51a68a7099605d30587e6eed62bd40"
+      "sha256" : "4e9f2af8e13e7387e76f9dda2a0adeef490926fa88503e3da17360d97371e927"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
@@ -694,12 +698,12 @@
     "posttooluse-owner-question-stop" : {
       "path" : ".cwf/scripts/hooks/posttooluse-owner-question-stop",
       "permissions" : "0500",
-      "sha256" : "fc34bd8d743581303d42d110b52616b9f5c1a0eb30e723505976441f968cee1b"
+      "sha256" : "dcb1626a4ff5ec03da4ca2f124d5b6593b80adc1c1e75dfbbd15a8e74c3fb362"
     },
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
       "permissions" : "0500",
-      "sha256" : "44619f9c32ded463453827eb12dfd2aeb764d9835aa87670c54c9e8194b9fb79"
+      "sha256" : "f9b7c6a65625b773c8aa145fee2cfd93a494d4945dd9bbeaba153895c26bd24f"
     },
     "pretooluse-changeset-review-capture" : {
       "path" : ".cwf/scripts/hooks/pretooluse-changeset-review-capture",

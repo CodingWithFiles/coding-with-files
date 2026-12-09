@@ -46,7 +46,7 @@ use utf8;
 use Exporter 'import';
 use CWF::IO qw(read_bytes read_json);
 
-our @EXPORT_OK = qw(validate derive_plugin_matcher);
+our @EXPORT_OK = qw(validate derive_plugin_matcher registered_matcher);
 
 my @SETTINGS_FILES = ('.claude/settings.json', '.claude/settings.local.json');
 
@@ -54,6 +54,31 @@ my @SETTINGS_FILES = ('.claude/settings.json', '.claude/settings.local.json');
 # the derivation below must never be redirectable by file content.
 my $TOOLCHECK_HOOK = '.cwf/scripts/hooks/pretooluse-bash-tool-check';
 my $PLUGIN_DIR     = '.cwf/lib/CWF/ToolCheck/Plugin';
+
+# registered_matcher($git_root) — the matcher the tool-check hook is registered
+# under in .claude/settings.json: '' when registered with none (all tools), undef
+# when it cannot be determined. Read-only and best-effort: an unreadable or
+# unexpected settings file yields undef ("not found"), never a false divergence.
+# Shared by the hook's --check and the owner-dialog control check (Task 319).
+sub registered_matcher {
+    my ($root) = @_;
+    return undef unless defined $root && length $root;
+    my $path = "$root/.claude/settings.json";
+    return undef unless -f $path && !-l $path;
+    my ($json) = read_json($path);
+    return undef unless ref $json eq 'HASH' && ref $json->{hooks} eq 'HASH';
+    my $pre = $json->{hooks}{PreToolUse};
+    return undef unless ref $pre eq 'ARRAY';
+    for my $entry (@$pre) {
+        next unless ref $entry eq 'HASH' && ref $entry->{hooks} eq 'ARRAY';
+        for my $h (@{ $entry->{hooks} }) {
+            next unless ref $h eq 'HASH' && defined $h->{command} && !ref $h->{command};
+            next unless index($h->{command}, $TOOLCHECK_HOOK) >= 0;
+            return defined $entry->{matcher} ? $entry->{matcher} : '';
+        }
+    }
+    return undef;
+}
 
 # derive_plugin_matcher($git_root) -> ($matcher_or_undef, \@plugin_files)
 #

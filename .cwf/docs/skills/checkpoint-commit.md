@@ -107,7 +107,7 @@ and names the phase, the reason and the route out:
   form) is not a change; any other edit is.
   - `post-round-change` — re-run the review step (the **fix round**, which reviews
     only what changed), or the owner waives the round
-    (`cwf-record-code-review-disposition --waive --round=<run-key>`).
+    ([Putting an owner choice](security-review.md#putting-an-owner-choice)).
   - `round-end-unusable` — the round's record is missing, edited, unstaged, or not
     the one the phase file names: re-run the review step.
   - `post-round-probe-failed` — the check itself failed. Fix a cause it names (for
@@ -127,11 +127,11 @@ and names the phase, the reason and the route out:
   round (every open flag `applied`). In `g-`, a launched lens that is not terminal
   refuses `round-not-terminal`.
 
-The owner's waiver of the round (`--waive --round=<run-key>`) clears all of these
-except `round-end-unusable`. A third review round opens only at the owner's
-choice: the run-boundary helpers stop with exit 3 (`third-round-needs-owner`) or
-exit 4 (the count failed) until a `--re-review --round=<run-key>` record names
-the latest round. `workflow-manager control` turns all of this into its two
+The owner's waiver of the round clears all of these except `round-end-unusable`.
+A third review round opens only at the owner's choice: the run-boundary helpers
+stop with exit 3 (`third-round-needs-owner`) or exit 4 (the count failed) until a
+re-review record names the latest round. The owner gives either answer through
+[Putting an owner choice](security-review.md#putting-an-owner-choice). `workflow-manager control` turns all of this into its two
 lines; follow them.
 
 ### The privacy check (Task 317)

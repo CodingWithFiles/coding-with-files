@@ -6,7 +6,9 @@ package CWF::ToolCheck::Plugin::TrustFiles;
 #   ~/.cwf/settings.json     can select an external scanner
 #   .privgrep-allow          the acceptance record, as a path component anywhere
 # and one that passes cwf-history-scrub's --reseal-broken, which seals records
-# whose seals were broken: an acknowledgement only the owner may give.
+# whose seals were broken: an acknowledgement only the owner may give. Task 319
+# adds the session transcripts (~/.claude/projects) and the disposition
+# recorder's owner route (--owner-route and its staged owner-route-*.sh scripts).
 # Any Bash call may ask for the sandbox to be bypassed, which a classifier can
 # approve, so the sandbox alone does not keep a session out of these files.
 #
@@ -50,13 +52,26 @@ my $COMP = '[A-Za-z0-9._-]';
 
 # The home spellings: ~, $HOME, ${HOME} (each optionally quoted), and the literal
 # home directories (the user database's and $HOME's).
-sub _home_re {
+sub _home_alt {
     my @lit = grep { defined && m{\A/} && length > 1 }
               ((getpwuid $>)[7], $ENV{HOME});
     my %seen;
     my $lit = join '|', map { quotemeta(s{/+\z}{}r) } grep { !$seen{$_}++ } @lit;
-    my $home = '(?:~|\$HOME|\$\{HOME\}' . (length $lit ? "|$lit" : '') . ')';
+    return '(?:~|\$HOME|\$\{HOME\}' . (length $lit ? "|$lit" : '') . ')';
+}
+
+sub _home_re {
+    my $home = _home_alt();
     return qr{(?<!$COMP)["']?$home["']?/+\.cwf/+(?:privacy(?!$COMP)|settings\.json(?!$COMP))};
+}
+
+# Task 319: the session transcripts, under ~/.claude/projects in every home
+# spelling or under $CLAUDE_CONFIG_DIR/projects. A dialog decision is verified
+# from them, so a command that names them could forge one.
+sub _transcript_re {
+    my $home = _home_alt();
+    my $cfg  = '(?:\$CLAUDE_CONFIG_DIR|\$\{CLAUDE_CONFIG_DIR\})';
+    return qr{(?<!$COMP)["']?(?:$home["']?/+\.claude|$cfg["']?)/+projects(?!$COMP)};
 }
 
 use constant RESEAL_REASON =>
@@ -70,6 +85,27 @@ my $ALLOW_RE  = qr{(?<!$COMP)\.privgrep-allow(?!$COMP)};
 # (prefix_pattern), so Getopt::Long reads one spelling of the flag; the `-` and
 # `+` prefixes it takes by default are denied too, in case that changes.
 my $RESEAL_RE = qr{(?<!$COMP)[-+]+reseal-broken(?!$COMP)};
+
+# Task 319: the owner route of cwf-record-code-review-disposition records an
+# owner's choice; the owner runs it with `!`, which is not a tool call. Same
+# shape as the reseal flag (the recorder also takes only `--`). The staged
+# owner-route scripts are named too; a copy under another name is the residual
+# security-review.md states.
+my $OWNER_ROUTE_RE  = qr{(?<!$COMP)[-+]+owner-route(?!$COMP)};
+my $OWNER_SCRIPT_RE = qr{(?<!$COMP)owner-route-[^\s/'"]*\.sh(?!$COMP)};
+
+use constant TRANSCRIPT_REASON =>
+    'This command names a Claude Code session transcript (under ~/.claude/projects). '
+  . 'CwF verifies the owner\'s answers from these, so no tool call may read or change them '
+  . 'by Bash. If the path only appears in text, reword it or pass the text in a file. '
+  . 'Otherwise, report what you needed instead.';
+
+use constant OWNER_ROUTE_REASON =>
+    'This command takes the owner route (--owner-route, or a staged owner-route script), '
+  . 'which records a choice only the owner makes. Put the choice to the owner as a question '
+  . '(see "Putting an owner choice" in .cwf/docs/skills/security-review.md), or give them '
+  . 'the command to run in their own terminal. If the name only appears in text, reword it '
+  . '(for a commit message, use git commit -F <file>). Never run the owner route from a file.';
 
 # The shell rejoins quoted or escaped pieces (--reseal-"broken", .privgrep-'allow',
 # $'…'), so every rule also matches the command with its quotes, backslashes and
@@ -92,6 +128,12 @@ sub verdict {
     }
     for my $c ($cmd, _unquoted($cmd)) {
         return verdict_deny(PLUGIN_ID, RESEAL_REASON, 'plugin') if $c =~ $RESEAL_RE;
+    }
+    my $transcript = _transcript_re();
+    for my $c ($cmd, _unquoted($cmd)) {
+        return verdict_deny(PLUGIN_ID, TRANSCRIPT_REASON, 'plugin') if $c =~ $transcript;
+        return verdict_deny(PLUGIN_ID, OWNER_ROUTE_REASON, 'plugin')
+            if $c =~ $OWNER_ROUTE_RE || $c =~ $OWNER_SCRIPT_RE;
     }
     return verdict_abstain(PLUGIN_ID);
 }

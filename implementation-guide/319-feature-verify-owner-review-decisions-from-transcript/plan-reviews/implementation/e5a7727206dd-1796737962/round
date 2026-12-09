@@ -1,0 +1,13 @@
+task 319 phase d
+start e5a7727206ddc99f6d6f891e60eb1a70e51c4fe3
+end dae879cfd6b6a9d21ed97c654ce36ec8590cdbce
+lens security findings 1 security 1 body 3955 f24be63f9dad
+lens best-practice no findings
+lens improvements findings 2 body 4797 1b8d48d5b922
+lens robustness findings 2 body 4440 f9438a953858
+lens misalignment findings 2 body 3365 1ee530d87b59
+lens privacy no findings
+limit 3
+ignored cc3d768c64ef
+head f24c8e9bc3634e84d10d0a97a270f3a76b44d75d
+digest 3fc6de610ba0

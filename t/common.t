@@ -901,4 +901,15 @@ subtest 'pinned_git() - the caller keeps its GIT_SHALLOW_FILE' => sub {
     is($ENV{GIT_SHALLOW_FILE}, "$dir/shallow", 'GIT_SHALLOW_FILE restored afterwards');
 };
 
+# --- id patterns and shell_quote (Task 319) ---------------------------------
+like('0f0e0d0c-0b0a-4908-8706-050403020100', $CWF::Common::SESSION_ID_RE, 'session id: lower-case uuid');
+unlike($_, $CWF::Common::SESSION_ID_RE, 'session id refused: ' . CWF::Common::printable($_))
+    for ('0F0E0D0C-0B0A-4908-8706-050403020100', "0f0e0d0c-0b0a-4908-8706-050403020100\n",
+         '../0f0e0d0c-0b0a-4908-8706-05040302', '', '0f0e0d0c0b0a49088706-050403020100-0');
+like('toolu_01AbCdEfGhIjKlMnOpQrStUv', $CWF::Common::TOOL_USE_ID_RE, 'tool-use id: harness form');
+unlike($_, $CWF::Common::TOOL_USE_ID_RE, 'tool-use id refused: ' . CWF::Common::printable($_))
+    for ("toolu_1\n", "toolu_1\nX", 'toolu_```', '', 'toolu 1', 'x' x 129);
+is(CWF::Common::shell_quote('a b'), q('a b'), 'shell_quote: plain');
+is(CWF::Common::shell_quote(q(it's)), q('it'\''s'), 'shell_quote: embedded quote');
+
 done_testing();

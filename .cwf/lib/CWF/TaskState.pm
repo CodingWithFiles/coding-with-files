@@ -200,6 +200,11 @@ use constant {
     REFUSAL_LIMIT_NEEDS_OWNER       => 'limit-needs-owner',
 };
 
+# Where the refusals that end with the owner's choice point (Task 319): one
+# procedure, so no refusal prints a command whose form can drift from it.
+my $OWNER_CHOICE_TEXT = "  How: \"Putting an owner choice\" in .cwf/docs/skills/security-review.md"
+                      . " (ask with --question, record with --dialog).\n";
+
 # The round limit's owner conditions (Task 305, c- D6), in glossary terms, for
 # control's line and the gate's explanation; limit_decision names them.
 our %LIMIT_OWNER_TEXT = (
@@ -4606,8 +4611,7 @@ sub closure_refusal_explain {
                  . "  Re-run the review step (Step 8): that is the fix round, and it reviews"
                  . " only what\n  changed since the last round. Or the owner waives the"
                  . " round:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --waive --round=<run-key> --file=… --reason=…\n";
+                 . $OWNER_CHOICE_TEXT;
         },
         REFUSAL_ROUND_END_UNUSABLE() => sub {
             my $why = $detail->{reason} // 'record-absent';
@@ -4627,15 +4631,13 @@ sub closure_refusal_explain {
                  . " fix (for\n"
                  . "  example a configured clean filter), fix it. Otherwise put the waiver"
                  . " to the owner\n  and wait:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --waive --round=<run-key> --file=… --reason=…\n";
+                 . $OWNER_CHOICE_TEXT;
         },
         REFUSAL_ROUND_NOT_TERMINAL() => sub {
             return "the last review round is incomplete: a launched reviewer has no"
                  . " findings / no findings verdict.\n"
                  . "  Put the choice to the owner: waive the round, or re-review it:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --waive|--re-review --round=<run-key> --file=…\n";
+                 . $OWNER_CHOICE_TEXT;
         },
         REFUSAL_FINDING_UNRESOLVED() => sub {
             my $route = $detail->{route} // 'flag';
@@ -4649,8 +4651,7 @@ sub closure_refusal_explain {
                 ? "  A finding is raised for the owner, or is not resolved by a backlog"
                 . " entry. Backlog it,\n  or put the choice to the owner — waive the"
                 . " round, or re-review it:\n"
-                . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                . " --waive|--re-review --round=<run-key> --file=…\n"
+                . $OWNER_CHOICE_TEXT
                 : $route eq 'fix'
                 ? "  Every open finding is marked applied: run the fix round (re-run the"
                 . " review step,\n  Step 8), which reviews the fixes.\n"
@@ -4677,8 +4678,7 @@ sub closure_refusal_explain {
                  . ($detail->{detail} // 'unknown') . ").\n"
                  . "  Only the owner settles this. Put the choice to the owner — waive the"
                  . " round, or re-review:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --waive|--re-review --round=<run-key> --file=…\n";
+                 . $OWNER_CHOICE_TEXT;
         },
         REFUSAL_THIRD_ROUND_NEEDS_OWNER() => sub {
             my $n = $detail->{rounds} // 'two';
@@ -4686,8 +4686,7 @@ sub closure_refusal_explain {
                  . " the owner's choice.\n"
                  . "  Launch no reviewer. Put the choice to the owner — waive the last"
                  . " round, or re-review:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --waive|--re-review --round=<run-key> --file=…\n";
+                 . $OWNER_CHOICE_TEXT;
         },
         REFUSAL_ROUND_LIMIT_REACHED() => sub {
             my $n     = $detail->{rounds} // '?';
@@ -4698,8 +4697,7 @@ sub closure_refusal_explain {
                  . " (set by $src);\n  another opens only at the owner's choice.\n"
                  . "  Launch no reviewer. Put the choice to the owner — waive the last"
                  . " round, or re-review:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --waive|--re-review --round=<run-key> --file=…\n";
+                 . $OWNER_CHOICE_TEXT;
         },
         REFUSAL_ROUND_LIMIT_INVALID() => sub {
             return 'the round limit cannot be read: ' . _round_limit_problem($detail) . ".\n"
@@ -5016,6 +5014,24 @@ my $SUPERSEDED_LINE_RE = qr/\Asuperseded (?<kind>halted|waived|deferred|reviewed
 # Re-review may name an unusable run directory, which has none.
 my $ROUND_LINE_RE = qr/\Around (?<key>$CWF::Common::RUN_KEY_ATOM)(?: digest-of-round (?<rd>[0-9a-f]{12}))?\z/a;
 
+# How the owner's choice reached the record (Task 319, D5): `path owner-route`,
+# or `path dialog session <uuid> call <tool-use-id>` for an answer verified from
+# the session transcript. Sealed by the digest. A line beginning `path ` that
+# matches neither form makes the record malformed, so a writer bug never reads
+# as a pre-task record (which has no path line at all).
+my $PATH_LINE_RE = qr/\Apath (?:(?<route>owner-route)|(?<route>dialog) session (?<session>\S+) call (?<call>\S+))\z/a;
+
+# _parse_path_line($t) -> {route[, session, call]}, or nothing for a line that
+# is not a well-formed path line.
+sub _parse_path_line {
+    my ($t) = @_;
+    return unless $t =~ $PATH_LINE_RE;
+    my ($route, $session, $call) = @+{qw(route session call)};
+    return { route => $route } if $route eq 'owner-route';
+    return unless $session =~ $CWF::Common::SESSION_ID_RE && $call =~ $CWF::Common::TOOL_USE_ID_RE;
+    return { route => $route, session => $session, call => $call };
+}
+
 # The kinds `set` writes. `reviewed` is written only by clear; `re-review` only
 # with a round.
 my %DISPOSITION_KIND = map { $_ => 1 } qw(halted waived deferred re-review);
@@ -5054,7 +5070,7 @@ my %DISPOSITION_TRANSITION = (
 # cannot be admitted by one and rejected by the other — the defect this pair of
 # subs exists to stop being possible for `phase` is not worth reintroducing one
 # level down as a regex alternation transcribed beside a `qw()`.
-my @SET_ARGS   = qw(kind window reason round round_digest);
+my @SET_ARGS   = qw(kind window reason round round_digest path);
 my @CLEAR_ARGS = qw(reason);
 
 # AN UNKNOWN ARGUMENT IS A REFUSAL, not a silent ignore. `phase` was required by
@@ -5078,15 +5094,20 @@ sub _refuse_unknown_args {
 sub code_review_disposition_set {
     my ($file_path, %args) = @_;
 
-    my ($kind, $window, $reason, $round, $round_digest) = @args{@SET_ARGS};
+    my ($kind, $window, $reason, $round, $round_digest, $path) = @args{@SET_ARGS};
     _refuse_unknown_args('code_review_disposition_set', \%args, \@SET_ARGS);
+    if (defined $path) {
+        _refuse(usage => 'a halt records no path') if defined $kind && $kind eq 'halted';
+        _refuse(usage => 'path must be `owner-route` or `dialog session <uuid> call <tool-use-id>`')
+            unless _parse_path_line("path $path");
+    }
 
     _refuse(usage => 'file path is required')
         unless defined $file_path && length $file_path;
     _refuse(usage => "kind must be one of: "
                    . join(', ', sort keys %DISPOSITION_KIND))
         unless defined $kind && $DISPOSITION_KIND{$kind};
-    return _owner_round_set($file_path, $kind, $round, $round_digest, $reason, $window)
+    return _owner_round_set($file_path, $kind, $round, $round_digest, $reason, $window, $path)
         if defined $round || $kind eq 're-review';
     _refuse(usage => 'round_digest is given only with round') if defined $round_digest;
     # THE WINDOW IS OPTIONAL FOR A HALT AND REQUIRED FOR EVERY ROUTE.
@@ -5192,6 +5213,7 @@ sub code_review_disposition_set {
     # reader cannot compute over two different extents.
     my @section = _disposition_render(kind => $kind, window => $window,
                                       reason => $reason, superseded => \@superseded,
+                                      (defined $path ? (path => $path) : ()),
                                       head => _disposition_head($file_path, 0),
                                       digest => '0' x 12);
     _disposition_splice($lines, $start, $end, \@section);
@@ -5209,7 +5231,7 @@ sub code_review_disposition_set {
 # caller's to look up (cwf-record-code-review-disposition); this checks the
 # grammar, the letter and the transition, and writes.
 sub _owner_round_set {
-    my ($file_path, $kind, $round, $round_digest, $reason, $window) = @_;
+    my ($file_path, $kind, $round, $round_digest, $reason, $window, $path) = @_;
     _refuse(usage => "a round record is waived or re-review, not '$kind'")
         unless $kind eq 'waived' || $kind eq 're-review';
     _refuse(usage => 'a round record takes no window') if defined $window;
@@ -5247,6 +5269,7 @@ sub _owner_round_set {
                                       round => "round $round"
                                              . (defined $round_digest ? " digest-of-round $round_digest" : ''),
                                       head => _disposition_head($file_path, $letter eq 'd'),
+                                      (defined $path ? (path => $path) : ()),
                                       superseded => \@superseded, digest => '0' x 12);
     _disposition_splice($lines, $start, $end, \@section);
     _disposition_seal($lines, $file_path);
@@ -5319,7 +5342,7 @@ sub code_review_disposition_get {
 
     my $state = _disposition_state(\@lines, $file_path) or return undef;
     return {map { $_ => $state->{$_} }
-            qw(kind window end end_kind end_reason round round_digest phase why verified
+            qw(kind window end end_kind end_reason round round_digest path phase why verified
                superseded)};
 }
 
@@ -5794,6 +5817,7 @@ sub _disposition_state {
     my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
 
     my ($window, $win_end, $end_kind, $end_reason, $round, $round_digest, @superseded);
+    my ($path, $path_bad);
     for my $run (@{ $block->{runs} }) {
         for my $i ($run->[0] .. $run->[1]) {
             my $t = _line_text($lines->[$i]);
@@ -5805,6 +5829,11 @@ sub _disposition_state {
                 }
                 elsif ($t =~ $WINDOW_RE)     { $window = $t }
                 elsif ($t =~ $ROUND_LINE_RE) { ($round, $round_digest) = @+{qw(key rd)} }
+            }
+            if ($t =~ /\Apath /) {
+                my $p = defined $path ? undef : _parse_path_line($t);
+                if ($p) { $path = $p } else { $path_bad = 1 }
+                next;
             }
             next unless $t =~ $SUPERSEDED_LINE_RE;
             my ($was, $tagged, @ends) = ($+{kind}, defined $+{tag}, @+{qw(from end round rd)});
@@ -5821,6 +5850,8 @@ sub _disposition_state {
     # plan heading carries only those, and only in `d-`; a superseded line's ends
     # only on an untagged waiver. The digest is unkeyed, so these are refused here
     # as well as by the writer.
+    # Task 319: a malformed or repeated `path ` line, or one on a halt.
+    $fail //= '<malformed>' if $path_bad || (defined $path && $kind eq 'halted');
     $fail //= '<malformed>'
         if (defined $round && $kind ne 'waived' && $kind ne 're-review')
         || ($kind eq 're-review' && !defined $round)
@@ -5860,6 +5891,7 @@ sub _disposition_state {
         round        => $round,
         round_digest => $round_digest,
         phase        => $phase,
+        path         => $path,
         # A superseded waiver's kept ends are reported only when they can be
         # trusted, and only those it has.
         superseded   => [map { _superseded_entry($_, $verified) } @superseded],
@@ -6004,9 +6036,9 @@ sub _validate_disposition_reason {
         if $reason =~ /\A[ ]{0,3}\#/;
     _refuse(usage => 'reason may not begin with a bold run')
         if $reason =~ /\A[ ]{0,3}\*\*/;
-    _refuse(usage => 'reason may not begin with `window ` or `digest `, the'
-                   . " record's field names")
-        if $reason =~ /\A[ ]{0,3}(?:window|digest) /a;
+    _refuse(usage => 'reason may not begin with `window `, `digest `, `path `, `round `'
+                   . " or `superseded `, the record's field names")
+        if $reason =~ /\A[ ]{0,3}(?:window|digest|path|round|superseded) /a;
     return 1;
 }
 
@@ -6031,7 +6063,7 @@ sub _disposition_head {
 sub _disposition_render {
     my (%args) = @_;
     check_named_args('_disposition_render', \%args,
-                            [qw(kind digest head)], [qw(window reason superseded round)]);
+                            [qw(kind digest head)], [qw(window reason superseded round path)]);
     my ($kind, $window, $reason) = @args{qw(kind window reason)};
     $window //= $args{round};
 
@@ -6047,6 +6079,7 @@ sub _disposition_render {
     # less and no bar at all.
     push @out, "```text\n";
     push @out, "$window\n" if defined $window;
+    push @out, "path $args{path}\n" if defined $args{path};
     push @out, "$_\n" for @{ $args{superseded} || [] };
     push @out, "digest $args{digest}\n", "```\n";
     return @out;
