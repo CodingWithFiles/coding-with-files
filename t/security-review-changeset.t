@@ -2622,9 +2622,27 @@ subtest 'TC-274: preserved reports are excluded with NO config at all' => sub {
     unlike($body, qr{plan-reviews/},      'nor a preserved plan review');
     like($body, qr{\.cwf/scripts/small},  'and the rest is still supplied');
     like(block_of($out),
-         qr{^# excluded 1 files \(\d+%\) implementation-guide/\*\*/changeset-reviews/\*\* builtin-review$}m,
+         qr{^# excluded 1 files \(\d+%\) implementation-guide/\*\*/changeset-reviews/\*/\*/\*\* builtin-review$}m,
          'and the built-in exclusion is disclosed under its OWN class, so a '
        . 'project that declared nothing is not sent looking in its config');
+};
+
+# Task 322 (D6b, e- TC-15): the phase-level run records stay in review; a run
+# directory's contents do not.
+subtest 'Task 322 TC-15: phase-level run records are reviewed, run contents are not' => sub {
+    my ($repo) = make_cap_repo(config_json => cfg_exclude());
+    my $phase = 'implementation-guide/9-feature-x/changeset-reviews/implementation-exec';
+    write_script("$repo/$phase/abcabcabcabc-1700000000/security.md", 4);
+    put("$repo/$phase/discarded", "run abcabcabcabc-1700000000\n");
+    put("$repo/$phase/blank", "b\n");
+    put("$repo/implementation-guide/9-feature-x/plan-reviews/design/migrated", "m\n");
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'exit 0') or diag $err;
+    my $body = changeset_of($out) =~ s/\A.*^# changeset-context: end\n//msr;
+    ok(touches($body, "$phase/discarded"), 'a new discarded record is in the changeset');
+    ok(touches($body, "$phase/blank"), 'and a blank record');
+    ok(touches($body, 'plan-reviews/design/migrated'), 'and a plan family run record');
+    unlike($body, qr{abcabcabcabc-1700000000/security\.md}, 'a run directory\'s report is not');
 };
 
 subtest 'TC-274b: the built-in exclusion follows a configured base-path' => sub {
@@ -2654,7 +2672,7 @@ subtest 'TC-274b: the built-in exclusion follows a configured base-path' => sub 
            'a preserved report under the CONFIGURED task tree is not handed back');
     like($body, qr{\.cwf/scripts/small}, 'and the rest is still supplied');
     like(block_of($out),
-         qr{^# excluded 1 files \(\d+%\) work-items/\*\*/changeset-reviews/\*\* builtin-review$}m,
+         qr{^# excluded 1 files \(\d+%\) work-items/\*\*/changeset-reviews/\*/\*/\*\* builtin-review$}m,
          'the derived prefix is what did it');
 };
 
@@ -4026,7 +4044,8 @@ sub put_round {
     make_path($dir);
     my ($octets, $why) = CWF::TaskState::compose_round(
         family => 'changeset', task => '1', letter => $letter, start => $r{start},
-        end => $r{end}, lenses => $r{lenses} // [[security => 'no findings']]);
+        end => $r{end}, lenses => $r{lenses} // [[security => 'no findings']],
+        (defined $r{version} ? (version => $r{version}) : ()));
     die "compose_round: $why" unless defined $octets;
     CWFTest::Fixtures::write_file("$dir/round", $octets);
     # As review-report-preserve: a `no findings` report is never kept (the same
@@ -4301,9 +4320,15 @@ sub probed_once {
     my (%o) = @_;
     my $step   = $o{step} // 'implementation-exec';
     my $letter = $step eq 'testing-exec' ? 'g' : 'f';
-    my ($repo, undef, $task_dir) = e_repo();
+    my ($repo, $base, $task_dir) = e_repo();
     my $wf = "$task_dir/$letter-$step.md";
-    put($wf, $WF_HEAD . $WF_TAIL);
+    # %o: v22 => 1, a v2.2 task with its baseline (Task 322: every round needs a record).
+    my $head = $o{v22} ? $WF_HEAD =~ s/2\.1/2.2/r : $WF_HEAD;
+    if ($o{v22}) {
+        my $plan = "$task_dir/a-task-plan.md";
+        put($plan, CWFTest::Fixtures::must_read_text($plan) =~ s/2\.1\n/2.2\n- **Baseline Commit**: $base\n/r);
+    }
+    put($wf, $head . $WF_TAIL);
     put("$repo/BACKLOG.md", $o{backlog}) if defined $o{backlog};
     commit_files($repo, 'a.txt' => "a0\n");
     git_in($repo, 'add', '-A');
@@ -4314,7 +4339,7 @@ sub probed_once {
     my $start = git_out($repo, 'rev-parse', window_start_of($out) . '^{tree}');
     my $lenses = $o{lenses} // [[security => 'no findings']];
     my $dir = put_round($task_dir, step => $step, start => $start, end => end_of($out),
-                        lenses => $lenses);
+                        lenses => $lenses, ($o{v22} ? (version => '2.2') : ()));
     my ($key) = $dir =~ m{/([^/]+)\z};
     my $roster = join ',', map { $_->[0] } @$lenses;
     my $sections = join '', map {
@@ -4322,7 +4347,14 @@ sub probed_once {
         "\n## $h Review\n\n**State**: $_->[1]\n"
       . ($_->[1] eq 'no findings' ? '' : "\nReport: `" . ($dir =~ s{\A\Q$repo\E/}{}r) . "/$_->[0].md`\n")
     } @$lenses;
-    put($wf, $WF_HEAD . "- **Reviewers launched**: $roster\n\nRun key: `$key`\n$sections$WF_TAIL");
+    if ($o{v22}) {
+        put($wf, $head . "- **Reviewers launched**: $roster\n$WF_TAIL");
+        CWF::TaskState::review_block_set($wf, phase => $step, key => $key,
+            lenses => [map { [@$_, undef, undef] } @$lenses]);
+    }
+    else {
+        put($wf, $head . "- **Reviewers launched**: $roster\n\nRun key: `$key`\n$sections$WF_TAIL");
+    }
     return ($repo, $task_dir, $wf, $key, $dir);
 }
 
@@ -4572,6 +4604,121 @@ subtest 'LC-37: an all-migrated letter stays on today\'s rule' => sub {
     is($out, "end-unusable record-absent\n", '...and so does one naming none');
 };
 
+subtest 'Task 322 TC-24/TC-29: the waiver of the latest round covers an earlier one with no record' => sub {
+    my ($repo, $task_dir, $wf, $key) = probed_once(v22 => 1);
+    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                  key => $key);
+    my $runs = "$task_dir/changeset-reviews/implementation-exec";
+    my $old = 'abcdefabcdef-50';
+    my ($out0, $err0) = probe($repo);
+    is($out0, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'the v2.2 fixture closes')
+        or diag $err0;
+    make_path("$runs/$old");
+    put("$runs/$old/security.md", "a report whose round was never recorded\n");
+    my ($out, $err) = probe($repo);
+    # The probe judges the latest chain only (LC-15); closure's round walk refuses
+    # the earlier round (t/waiver-cover.t).
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n",
+       'before the waiver: the probe does not judge the earlier round') or diag $err;
+
+    # The waiver is written to the wf file, which the probe counts; closure's
+    # owner record settles that file, not the probe.
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+                                                round_digest => $rec->{digest}, reason => 'ok');
+    ($out, $err) = probe($repo);
+    is($out, "post-round files 1 worktree 1 index 0 integrity unreadable\n",
+       'after it: only the wf file differs') or diag $err;
+
+    put("$repo/a.txt", "a2\n");
+    ($out) = probe($repo);
+    is($out, "post-round files 2 worktree 2 index 0 integrity unreadable\n",
+       'TC-29 (f): an edit after the waiver still counts');
+    put("$repo/a.txt", "a1\n");
+
+    put("$runs/$old/round", "kept by git\n");
+    git_in($repo, 'add', '--', "$runs/$old/round");
+    unlink "$runs/$old/round" or die;
+    ($out) = probe($repo);
+    is($out, "end-unusable record-deleted\n", 'a covered record git still holds: record-deleted');
+    git_in($repo, 'rm', '-q', '--cached', '--', "$runs/$old/round");
+
+    make_path("$runs/abcdefabcdef-9999999999");
+    ($out) = probe($repo);
+    like($out, qr/\Aend-unusable /, 'TC-29 (g): a later round with no record is not covered');
+};
+
+subtest 'Task 322 TC-29 (a): the sibling\'s shape closes on the existing routes' => sub {
+    # Round 1 recorded; round 2 with no record, the latest; its redo halts over the cap.
+    my ($repo, $task_dir, $wf, $k1) = probed_once(v22 => 1);
+    my $runs = "$task_dir/changeset-reviews/implementation-exec";
+    my $k2 = 'abcdefabcdef-200';
+    make_path("$runs/$k2");
+    put("$runs/$k2/security.md", "a report whose round was never recorded\n");
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/big-script", 30);
+    my $credited = sub { (CWFTest::Fixtures::must_read_text(out_path($_[0])) =~ /^# credited (.*)$/m)[0] };
+    my ($w, $err, $rc) = run_helper($repo, '--max-lines=40');
+    is($rc, 2, 'the redo halts over the cap') or diag $err;
+    is($credited->($w), 'none record-absent', 'the record-less latest round declines the credit');
+    my $wend = end_of($w);
+    my $window = waived_window_of($w);
+
+    # The exception stays off for an unverified window waiver (a round waiver: below).
+    my ($o, $e, $c);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', window => $window,
+                                                reason => 'ok');
+    my $sealed = CWFTest::Fixtures::must_read_text($wf);
+    (my $broken = $window) =~ s/ production (\d+) / ' production ' . ($1 + 1) . ' '/e or die 'fixture';
+    put($wf, $sealed =~ s/\Q$window\E/$broken/r);
+    ok(!CWF::TaskState::code_review_disposition_get($wf)->{verified}, 'fixture: the waiver no longer verifies');
+    ($o, $e, $c) = run_helper($repo, '--max-lines=40');
+    is($c, 2, 'an unverified window waiver: still halts') or diag $e;
+    is($credited->($o), 'none record-absent', '...the latest round still declines');
+
+    # The owner waives the over-cap window; the next round opens after it.
+    put($wf, $sealed);
+    ok(CWF::TaskState::code_review_disposition_get($wf)->{verified}, 'fixture: the waiver verifies');
+    put("$repo/c.txt", "c1\n");
+    my ($r3, $e3, $rc3) = run_helper($repo, '--max-lines=40');
+    is($rc3, 0, 'a small change opens a round under the cap')
+        or diag join "\n", $e3, grep { /^# (?:anchor|credited|window|breach)/ }
+                                split /\n/, CWFTest::Fixtures::must_read_text(out_path($r3));
+    is(window_start_of($r3), $wend, 'starting at the waived window\'s end');
+
+    # That round is recorded; the owner waives it, which covers round 2.
+    my $start3 = git_out($repo, 'rev-parse', window_start_of($r3) . '^{tree}');
+    my ($k3) = put_round($task_dir, start => $start3, end => end_of($r3), epoch => 300,
+                         version => '2.2') =~ m{/([^/]+)\z};
+    CWF::TaskState::review_block_set($wf, phase => 'implementation-exec', key => $k3,
+                                     lenses => [[security => 'no findings', undef, undef]]);
+    my ($rec3) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                   key => $k3);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $k3,
+                                                round_digest => $rec3->{digest}, reason => 'ok');
+    my ($all) = CWF::TaskState::phase_round_records($task_dir, family => 'changeset', letter => 'f');
+    is_deeply(CWF::TaskState::waiver_cover($wf, $all), { kind => 'cover', key => $k3, covered => [$k2] },
+              'the waiver covers the record-less round');
+    my ($out, $perr) = probe($repo);
+    like($out, qr/\Apost-round files /, 'and the gate resolves its end') or diag $perr;
+};
+
+subtest 'Task 322: a round waiver never stands for a record-less latest round' => sub {
+    my ($repo, $task_dir, $wf, $k1) = probed_once(v22 => 1);
+    my $runs = "$task_dir/changeset-reviews/implementation-exec";
+    make_path("$runs/abcdefabcdef-200");
+    put("$runs/abcdefabcdef-200/security.md", "a report whose round was never recorded\n");
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/big-script", 30);
+    my ($rec1) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                   key => $k1);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $k1,
+                                                round_digest => $rec1->{digest}, reason => 'ok');
+    my ($o, $e, $c) = run_helper($repo, '--max-lines=40');
+    is($c, 2, 'a waiver of the earlier recorded round: still halts') or diag $e;
+    like(CWFTest::Fixtures::must_read_text(out_path($o)), qr/^# credited none record-absent$/m,
+         'the latest round still declines the credit');
+};
+
 subtest 'LC-23: a change after the latest round\'s end counts, an older round beside it' => sub {
     my ($repo, $task_dir) = probed_once();
     my $head = git_out($repo, 'rev-parse', 'HEAD^{tree}');
@@ -4703,30 +4850,39 @@ sub up_lay {
 # never does, and the classifier refuses one that does.
 sub up_source {
     return $UP_SRC if $UP_SRC;
-    $UP_SRC = tempdir(CLEANUP => 1);
-    git_in($UP_SRC, 'init', '-q');
-    git_in($UP_SRC, 'config', 'user.email', 'src@example.com');
-    git_in($UP_SRC, 'config', 'user.name', 'Src');
-    for my $name ('R1', 'R2') {
-        File::Path::remove_tree("$UP_SRC/.cwf", "$UP_SRC/.claude");
-        my $files = $name eq 'R1' ? \%UP_R1 : \%UP_R2;
-        put("$UP_SRC/$_", $files->{$_}) for keys %$files;
-        git_in($UP_SRC, 'add', '-A');
-        git_in($UP_SRC, 'commit', '-q', '-m', $name);
-        $UP_REL{$name} = git_out($UP_SRC, 'rev-parse', 'HEAD');
-    }
+    $UP_SRC = up_source_of(\%UP_R2, \%UP_REL);
     return $UP_SRC;
+}
+
+# A source repository of releases R1 and R2 (R2's files given), filling $rel.
+sub up_source_of {
+    my ($r2, $rel) = @_;
+    my $src = tempdir(CLEANUP => 1);
+    git_in($src, 'init', '-q');
+    git_in($src, 'config', 'user.email', 'src@example.com');
+    git_in($src, 'config', 'user.name', 'Src');
+    for my $name ('R1', 'R2') {
+        File::Path::remove_tree("$src/.cwf", "$src/.claude");
+        my $files = $name eq 'R1' ? \%UP_R1 : $r2;
+        put("$src/$_", $files->{$_}) for keys %$files;
+        git_in($src, 'add', '-A');
+        git_in($src, 'commit', '-q', '-m', $name);
+        $rel->{$name} = git_out($src, 'rev-parse', 'HEAD');
+    }
+    return $src;
 }
 
 # (repo, task_dir). install => 0 gives a source repository: the same files,
 # with no install record at the Baseline.
 sub upstream_repo {
     my (%o) = @_;
-    my $src = up_source();
+    my $src = $o{src} // up_source();
+    my %rel = %{ $o{rel} // \%UP_REL };
+    my $r2 = $o{r2} // \%UP_R2;
     my ($repo, undef, undef, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
     seed_templates($repo, $task_dir);
     git_in($repo, 'fetch', '-q', $src, '+refs/heads/*:refs/remotes/src/*');
-    up_lay($repo, \%UP_R1, ($o{install} // 1) ? $UP_REL{R1} : undef);
+    up_lay($repo, \%UP_R1, ($o{install} // 1) ? $rel{R1} : undef);
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'install R1');
     my $c0 = git_out($repo, 'rev-parse', 'HEAD');
@@ -4738,14 +4894,22 @@ sub upstream_repo {
     set_anchor($task_dir, 'f-implementation-exec.md', git_out($repo, 'rev-parse', 'HEAD'));
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'anchor');
-    up_lay($repo, \%UP_R2, ($o{install} // 1) ? ($o{names} // $UP_REL{R2}) : undef);
+    up_lay($repo, $r2, ($o{install} // 1) ? ($o{names} // $rel{R2}) : undef);
     put("$repo/.claude/settings.json", "{}\n");
     return ($repo, $task_dir);
 }
 
+# The set-aside paths (Task 322, D1): the list frame after the terminator, whose
+# header count and the block's one aggregate record must both agree with it.
+# undef when they do not, so a caller's is_deeply fails.
 sub up_excluded {
-    my ($block) = @_;
-    return [ sort $block =~ /^# excluded 1 files \(\d+%\) (\S+) derived-upstream$/mg ];
+    my ($cs) = @_;
+    my ($n_rec) = $cs =~ /^# excluded (\d+) files \(\d+%\) derived-upstream derived-upstream$/m;
+    my ($n_hdr, $list) = $cs =~ /^# changeset-context: end\n# set-aside-list: v1 derived-upstream (\d+) paths\n((?:# set-aside \S+\n)*)# set-aside-list: end\n/m;
+    return undef unless defined $n_rec && defined $n_hdr;
+    my @paths = $list =~ /^# set-aside (\S+)$/mg;
+    return undef unless $n_rec == @paths && $n_hdr == @paths;
+    return [ sort @paths ];
 }
 
 subtest 'Task 309 TC-1/TC-7: an upgrade laydown is set aside, disclosed and uncounted' => sub {
@@ -4754,7 +4918,8 @@ subtest 'Task 309 TC-1/TC-7: an upgrade laydown is set aside, disclosed and unco
     is($rc, 0, 'exit 0: the 1500-line release file does not breach the default cap') or diag $err;
     my $block = block_of($out);
     my $cs = changeset_of($out);
-    is_deeply(up_excluded($block), ['.cwf/a', '.cwf/drop', '.cwf/new'], 'one excluded line per upstream path');
+    is_deeply(up_excluded($cs), ['.cwf/a', '.cwf/drop', '.cwf/new'], 'one aggregate record, every path listed');
+    is(scalar(() = $block =~ /derived-upstream$/mg), 1, 'one derived-upstream line in the block');
     ok(!touches($cs, $_), "$_ is not in the diff") for '.cwf/a', '.cwf/new';
     ok(!touches($cs, '.cwf/drop'), 'nor is the dropped file');
     ok(touches($cs, $_), "$_ is reviewed")
@@ -4810,7 +4975,7 @@ subtest 'Task 309 TC-9: a forged orphan release sets its file aside, and only th
     is($rc, 0, 'exit 0') or diag $err;
     my $block = block_of($out);
     my $cs = changeset_of($out);
-    ok(grep({ $_ eq '.cwf/planted' } @{ up_excluded($block) }), 'the planted CwF file is set aside: the residual');
+    ok(grep({ $_ eq '.cwf/planted' } @{ up_excluded($cs) || [] }), 'the planted CwF file is set aside: the residual');
     like($block, qr/^# note upstream-residual forged-local-commit-undetected$/m, 'and the residual is stated');
     ok(touches($cs, $_), "$_ is reviewed") for '.githooks/pre-commit', '.claude/settings.json', '.cwf/version';
 };
@@ -4850,9 +5015,107 @@ subtest 'Task 309 TC-15: a linked worktree classifies its own tree' => sub {
         git_in($wt, 'stash', 'pop', '-q');
         my ($out, $err, $rc) = run_helper($wt, '--task-num=1');
         is($rc, 0, 'exit 0') or diag $err;
-        is_deeply(up_excluded(block_of($out)), ['.cwf/a', '.cwf/drop', '.cwf/new'], 'same set aside');
+        is_deeply(up_excluded(changeset_of($out)), ['.cwf/a', '.cwf/drop', '.cwf/new'], 'same set aside');
         git_in($repo, 'worktree', 'remove', '--force', $wt);
     }
+};
+
+# ---------------------------------------------------------------------------
+# Task 322: the block stays inside the bound every reader enforces (e- TC-1 to
+# TC-4, NFR3).
+# ---------------------------------------------------------------------------
+require CWF::IO;
+
+# The count of lines strictly between header and terminator, as
+# read_context_block reads them, and its `ended` flag; (undef, why) on refusal.
+sub block_lines_read {
+    my ($stdout) = @_;
+    my ($lines, $why, $ended) = CWF::IO::read_context_block(out_path($stdout));
+    return (undef, $why) unless $lines;
+    return (scalar @$lines, $ended);
+}
+
+subtest 'Task 322 TC-1/TC-2: a laydown of many paths is one record and a list' => sub {
+    my %r2 = (%UP_R2, map { (sprintf('.cwf/many/f%03d', $_) => "m$_\n") } 1 .. 300);
+    my %rel;
+    my $src = up_source_of(\%r2, \%rel);
+    my ($repo) = upstream_repo(src => $src, rel => \%rel, r2 => \%r2);
+    my ($out, $err, $rc) = run_helper($repo, '--task-num=1');
+    is($rc, 0, 'exit 0') or diag $err;
+    my $cs = changeset_of($out);
+    my $paths = up_excluded($cs);
+    is(scalar @{ $paths || [] }, 303, 'every set-aside path is listed, and the counts agree');
+    my %seen;
+    ok(!grep({ $seen{$_}++ } @{ $paths || [] }), 'no path listed twice');
+    my ($n, $ended) = block_lines_read($out);
+    ok(defined $n && $ended, 'read_context_block reads the block') or diag "refused: $ended";
+    cmp_ok($n // 999, '<', 40, 'the block does not grow with the laydown');
+    like($cs, qr/^# set-aside-list: end\n(?:diff --git |\z)/m, 'only the diff follows the list');
+};
+
+# Declare $k review rules, each excluding its own file in the window: one
+# `# excluded` line apiece.
+sub declare_rules {
+    my ($repo, $k) = @_;
+    my $rules = join ',', map { sprintf '"x/f%03d.txt"', $_ } 1 .. $k;
+    put("$repo/implementation-guide/cwf-project.json",
+        qq({ "versioning": { "major_minor": "v1.0" },\n)
+      . qq(  "security": { "review": { "exclude-paths": { "review": [$rules] } } } }\n));
+    put(sprintf("$repo/x/f%03d.txt", $_), "x$_\n") for 1 .. $k;
+}
+
+subtest 'Task 322 TC-3/TC-4: the bound, its reserved keepalive line, and a clean refusal' => sub {
+    my $max = CWF::IO::CONTEXT_MAX_LINES();
+    my ($repo) = e_repo();
+    put("$repo/a.txt", "a\n");
+    declare_rules($repo, 1);
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'probe run: exit 0') or diag $err;
+    my ($n1) = block_lines_read($out);
+    my $fit = $max - $n1;            # rules giving a block of $max - 1 lines
+
+    declare_rules($repo, $fit);
+    ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'a block one line under the bound is written') or diag $err;
+    is((block_lines_read($out))[0], $max - 1, 'and read back whole');
+
+    my ($kept) = e_repo();
+    put("$kept/a.txt", "a\n");
+    declare_rules($kept, $fit);
+    git_in($kept, 'update-ref', 'refs/cwf/1', 'HEAD');   # force keepalive-failed
+    my ($kout, $kerr, $krc) = run_helper($kept);
+    is($krc, 0, 'with the keepalive note forced: exit 0') or diag $kerr;
+    like(changeset_of($kout), qr/^\# note keepalive-failed$/m, 'the note is written');
+    is((block_lines_read($kout))[0], $max, 'and the block reads back at the bound');
+
+    my $prev = out_path($out);
+    my $marker_before = marker_of($out);
+    declare_rules($repo, $fit + 1);
+    my ($out2, $err2, $rc2) = run_helper($repo);
+    is($rc2, 1, 'one line over: exit 1');
+    like($err2, qr/the changeset context block is \d+ lines, over the $max-line bound every reader enforces: \d+ declared exclusion rules, 0 verdicts, \d+ other records; reduce security\.review\.exclude-paths in cwf-project\.json/,
+         'the refusal gives the breakdown and the input to change');
+    unlike($out2, qr/wrote \d+ lines/, 'no confirmation line');
+    ok(!-e $prev, 'the previous .out is gone');
+    is(marker_of($out), $marker_before, 'the run marker is byte-identical');
+};
+
+# A block made large by dropped declared rules names the project's config, not a
+# CwF defect: a `dropped-rule` line carries its class third, before its reason.
+subtest 'Task 322 TC-4b: dropped declared rules count as declared in the refusal' => sub {
+    my ($repo, undef, $task_dir) = e_repo();
+    put("$repo/a.txt", "a\n");
+    (my $rel = "$task_dir/f-implementation-exec.md") =~ s{\A\Q$repo\E/}{};
+    $rel =~ s{\.md\z}{.m};
+    # Distinct rules, each matching the --phase-stem file, so each is dropped as floor.
+    my $rules = join ',', map { sprintf '"%s[d%03d]"', $rel, $_ } 1 .. CWF::IO::CONTEXT_MAX_LINES();
+    put("$repo/implementation-guide/cwf-project.json",
+        qq({ "versioning": { "major_minor": "v1.0" },\n)
+      . qq(  "security": { "review": { "exclude-paths": { "review": [$rules] } } } }\n));
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 1, 'over the bound: exit 1');
+    like($err, qr/: [1-9]\d* declared exclusion rules, .*reduce security\.review\.exclude-paths/,
+         'the dropped rules are counted as declared, and the config is named');
 };
 
 done_testing();

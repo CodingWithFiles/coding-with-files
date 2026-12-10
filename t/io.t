@@ -140,6 +140,24 @@ subtest 'read_context_block: a truncated block reads as not ended' => sub {
     is((read_context_block("$tmp/cl"))[1], 'symlink', 'symlink');
 };
 
+# Task 322 TC-14: an artefact written before Task 322, one `# excluded` line
+# per path, still reads within the bound and is refused past it.
+subtest 'Task 322 TC-14: a pre-322 per-path block' => sub {
+    my $old = sub {
+        my ($n) = @_;
+        return "# changeset-context: v1 x\n# cap 1\n"
+             . join('', map { "# excluded a/f$_.txt derived-upstream derived-upstream\n" } 1 .. $n)
+             . "# changeset-context: end\nbody\n";
+    };
+    write_file("$tmp/old-in", $old->(CWF::IO::CONTEXT_MAX_LINES() - 2));
+    my ($lines, $why, $ended) = read_context_block("$tmp/old-in");
+    is(scalar @{ $lines // [] }, CWF::IO::CONTEXT_MAX_LINES() - 1, 'within the bound: read as before')
+        or diag $why;
+    is($ended, 1, 'and ended');
+    write_file("$tmp/old-over", $old->(CWF::IO::CONTEXT_MAX_LINES()));
+    is((read_context_block("$tmp/old-over"))[1], 'oversize', 'past it: refused oversize');
+};
+
 # --- conversion ----------------------------------------------------------------
 
 subtest 'decode_text / encode_text are strict and name their source' => sub {

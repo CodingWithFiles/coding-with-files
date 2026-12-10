@@ -239,6 +239,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Content after the round also blocks (Task 302.4).** Each refusal names its route; take it:
 - `post-round-change` — re-run Step 8 (the fix round), or the owner waives the round.
 - `round-end-unusable` — the round's record is missing, edited, unstaged or not the one the file names: re-run Step 8.
+- `round <key> has an unusable record (record-absent)` (exit 1) — for the latest round, re-run Step 8; if that halts over the cap, the halt's owner choice applies, and the next round opens after a waived window. For an earlier round, put the waiver of the latest round to the owner, which covers it, and wait ([A round with no record](../../../.cwf/docs/skills/checkpoint-commit.md#the-privacy-check-task-317)).
 - `post-round-probe-failed` — fix a cause it names (a clean filter, say); otherwise put the waiver to the owner and wait. Do not retry closure.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 - The owner's waiver is put by [Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice); never take the owner route yourself.

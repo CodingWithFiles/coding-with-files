@@ -1,0 +1,10 @@
+task 322 phase g
+start 8182e7f469ad5d9849219e6a316fb688dd40eb56
+end b575981d4278bd37430b0e80ffc897aab430ba93
+lens security findings 1 security 1 body 5973 3c6979162c9f
+lens best-practice findings 4 body 4840 dded9ef55a63
+lens privacy findings 1 body 2411 4b7ff596f107
+limit 3
+ignored cc3d768c64ef
+head 315605b124ecc5be3fefdb76b6acb4c7016ff909
+digest eb3f68be6852

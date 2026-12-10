@@ -243,8 +243,13 @@ security.review.exclude-paths.cap       # not counted toward the cap
 ```
 
 **The built-in `.review` list** (`@BUILTIN_REVIEW_EXCLUDES` in
-`security-review-changeset`) holds the preserved-review prefixes,
-`<task-tree>/**/plan-reviews/**` and `<task-tree>/**/changeset-reviews/**`.
+`security-review-changeset`) holds the preserved-review run directories,
+`<task-tree>/**/plan-reviews/*/*/**` and `<task-tree>/**/changeset-reviews/*/*/**`.
+The phase-level run records beside them (`migrated`, `discarded`, `blank`) are
+**not** excluded (Task 322): each is gate-relevant and sealed only by an unkeyed
+digest, so a new or changed one reaches the next round's reviewers. The post-round
+probe (`--probe`) alone also leaves them out, so an owner's discard written after
+the latest round is not read as content that round should have reviewed.
 `<task-tree>` is **derived from `directory-structure.base-path`**, with
 `implementation-guide` as the fallback, and both are emitted when they differ —
 so a project that moves its task tree keeps the exclusion, and one that has
@@ -283,7 +288,13 @@ so configuring the key cannot switch the built-ins off.
   what the installed release lays down. `CWF::Upstream` compares each changed
   path's mode and object id, from the end tree before any exclusion, with the
   entry at its source path in the commit `.cwf/version`'s `cwf_sha` names. One
-  rule per path, disclosed as `# excluded 1 files (<pct>%) <path> derived-upstream`.
+  rule per path, disclosed in the block as **one** aggregate record,
+  `# excluded <n> files (<pct>%) derived-upstream derived-upstream`, and listed
+  path by path right after `# changeset-context: end`, before the diff (Task 322):
+  `# set-aside-list: v1 derived-upstream <n> paths`, one `# set-aside <path>` line
+  each, then `# set-aside-list: end`. Every block reader stops at the terminator, so
+  the list costs the block's bound nothing however large the laydown;
+  `alignment-resolve` reads exactly one such frame as no diff.
   - **Only an install that predates the task**: the task's Baseline Commit, read
     from `a-task-plan.md` in the window's anchor, must be a 40-hex ancestor of
     HEAD whose `.cwf/version` names a 40-hex `cwf_sha`. Otherwise the class is
@@ -900,7 +911,13 @@ one reads more into them:
   `--owner-route`, and one naming a staged `owner-route-*.sh` script
   ([Putting an owner choice](#putting-an-owner-choice)). The transcript rule also
   stops a model reading a transcript through Bash; the Read tool and CwF's own
-  helpers still read it.
+  helpers still read it. Task 322 adds one more with the same limits: a call
+  naming a phase-level review run record as written,
+  `<family>-reviews/<phase>/{migrated,discarded,blank}`. The file
+  tools get the matching Edit and Write denies (`CWF::Privacy::run_record_denies`),
+  scoped to the review layout so a same-named file elsewhere stays writable. A
+  write that does not name the path as written is still possible; it is surfaced,
+  not prevented: the records stay in review (§ Exclusions).
 - **Accepted risk** (owner decision, pending evidence to the contrary): beyond
   the rule above and the file-tool denies, keeping a session from writing those
   files relies on the model's own guardrails.
@@ -1354,6 +1371,20 @@ tokens mean to the phase:
 - **`refused (location-undetermined)`** means a private location could not be
   determined, and nothing was written. The detail names the cause, such as the
   user database being unreadable in this process. Fix it and re-run.
+
+### The context block's bound (Task 322)
+
+Every reader of the `# changeset-context:` block stops past
+the constant `CWF::IO::CONTEXT_MAX_LINES` (256) lines between header and terminator, and an
+artefact past it gives its round no record. The producer therefore renders the
+block before the run boundary, counting the `keepalive-failed` note that can only
+be added later, and **refuses** one past the bound: exit 1, no run marker, and the
+phase's previous `.out` removed, so no changeset of another window is left for a
+reviewer. The message gives the line count, the bound, and the split into
+declared exclusion rules, verdicts and other records, then names the input to
+change: `security.review.exclude-paths` in `cwf-project.json` when declared rules
+are most of it, otherwise a CwF defect to report. The skills record the five
+sections `error` (construction failed), as for any other exit 1.
 
 ### A `findings` report is preserved at hand-back
 

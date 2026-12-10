@@ -9,6 +9,7 @@ package CWF::ToolCheck::Plugin::TrustFiles;
 # whose seals were broken: an acknowledgement only the owner may give. Task 319
 # adds the session transcripts (~/.claude/projects) and the disposition
 # recorder's owner route (--owner-route and its staged owner-route-*.sh scripts).
+# Task 322 adds the review run records (migrated, discarded, blank).
 # Any Bash call may ask for the sandbox to be bypassed, which a classifier can
 # approve, so the sandbox alone does not keep a session out of these files.
 #
@@ -94,6 +95,20 @@ my $RESEAL_RE = qr{(?<!$COMP)[-+]+reseal-broken(?!$COMP)};
 my $OWNER_ROUTE_RE  = qr{(?<!$COMP)[-+]+owner-route(?!$COMP)};
 my $OWNER_SCRIPT_RE = qr{(?<!$COMP)owner-route-[^\s/'"]*\.sh(?!$COMP)};
 
+# Task 322 (D6): the phase-level run records of the review layout, each sealed
+# only by an unkeyed digest. A copy of CWF::TaskState::run_record_names(), kept in
+# step by t/trust-files.t: a hook on every Bash call does not load TaskState.
+our @RUN_RECORD_NAMES = qw(blank discarded migrated);
+my $RUN_RECORD_ALT = join '|', map { quotemeta } @RUN_RECORD_NAMES;
+my $RUN_RECORD_RE  = qr{(?<!$COMP)(?:plan|changeset)-reviews/+[^\s/'"]+/+(?:$RUN_RECORD_ALT)(?!$COMP)};
+
+use constant RUN_RECORD_REASON =>
+    'This command names a review run record (migrated, discarded or blank under a '
+  . 'plan-reviews or changeset-reviews phase directory). Only CwF\'s helpers write '
+  . 'these, and the owner\'s route (cwf-review-round-discard) runs in '
+  . 'the owner\'s own terminal. Read one with the Read tool; if the path only appears in '
+  . 'text, reword it or pass the text in a file. Otherwise, report what you needed instead.';
+
 use constant TRANSCRIPT_REASON =>
     'This command names a Claude Code session transcript (under ~/.claude/projects). '
   . 'CwF verifies the owner\'s answers from these, so no tool call may read or change them '
@@ -134,6 +149,7 @@ sub verdict {
         return verdict_deny(PLUGIN_ID, TRANSCRIPT_REASON, 'plugin') if $c =~ $transcript;
         return verdict_deny(PLUGIN_ID, OWNER_ROUTE_REASON, 'plugin')
             if $c =~ $OWNER_ROUTE_RE || $c =~ $OWNER_SCRIPT_RE;
+        return verdict_deny(PLUGIN_ID, RUN_RECORD_REASON, 'plugin') if $c =~ $RUN_RECORD_RE;
     }
     return verdict_abstain(PLUGIN_ID);
 }

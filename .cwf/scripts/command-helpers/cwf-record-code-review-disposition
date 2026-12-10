@@ -31,7 +31,8 @@ use Getopt::Long qw(GetOptions);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::TaskState qw(code_review_disposition_set code_review_disposition_clear
-                      is_decline_reason phase_round_records round_family);
+                      is_decline_reason phase_round_records round_family
+                      waiver_cover record_deleted_text);
 use CWF::TaskLayout ();
 use CWF::Common qw(capture_git context_records_of git_failed);
 use CWF::TaskPath ();
@@ -65,6 +66,9 @@ use constant {
 };
 
 my %REFUSAL_EXIT = (usage => EX_USAGE, io => EX_IO, transition => EX_ALREADY);
+
+# The phase's review rounds as latest_round read them, for waiver_cover.
+our @PHASE_RUNS;
 
 my %opt;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
@@ -317,6 +321,9 @@ if ($by_round) {
              . ' needs a usable round. Re-review it instead')
         if $route eq 'waive' && !$rec;
     $round_digest = $rec ? $rec->{digest} : undef;
+    # What the waiver also settles (Task 322, D4): refused when an earlier round
+    # it would cover has more than a missing record, or git still holds it.
+    covering_waiver() if $route eq 'waive';
 }
 
 # --- The write ---------------------------------------------------------------
@@ -392,7 +399,14 @@ sub decision {
             if defined $opt{window} || defined $opt{'from-changeset'};
         usage_exit('--round must be a run key') unless $opt{round} =~ $CWF::Common::RUN_KEY_RE;
         latest_round();
-        return { %d, kind => 'round', round => $opt{round} };
+        my %r = (%d, kind => 'round', round => $opt{round});
+        # The question names what a Waive would also cover. A waiver that cannot
+        # be recorded is refused at the write, with its reason; Re-review stays
+        # open, so the question is still asked.
+        my $cover = eval { waiver_cover($file, \@PHASE_RUNS, key => $opt{round}) };
+        $r{covered} = $cover->{covered}
+            if $cover && $cover->{kind} eq 'cover' && @{ $cover->{covered} };
+        return \%r;
     }
     usage_exit("--$modes[0] needs --round, or --window with --from-changeset")
         unless defined $opt{window} && defined $opt{'from-changeset'};
@@ -417,7 +431,26 @@ sub latest_round {
     }
     usage_exit("--round $opt{round} is not this phase's latest review round")
         unless @$runs && $runs->[-1]{key} eq $opt{round};
+    @PHASE_RUNS = @$runs;
     return $runs->[-1];
+}
+
+# What a waiver of --round would cover, by the gate's own rule (waiver_cover).
+# Exits when git cannot say (nothing recorded), when a round it would cover has
+# a reason other than a missing record, or when git still holds such a record.
+sub covering_waiver {
+    my $cover;
+    unless (eval { $cover = waiver_cover($file, \@PHASE_RUNS, key => $opt{round}); 1 }) {
+        (my $e = $@ || 'unknown error') =~ s/\s+\z//;
+        warn "$PROG: cannot tell what a waiver of round $opt{round} covers ($e); nothing"
+           . " recorded\n";
+        exit EX_IO;
+    }
+    usage_exit("a waiver of round $opt{round} cannot cover $cover->{why}: a waiver settles"
+             . ' only a missing record. Re-review instead')
+        if $cover->{kind} eq 'blocked';
+    usage_exit(record_deleted_text($cover) =~ s/\n\z//r) if $cover->{kind} eq 'deleted';
+    return $cover;
 }
 
 # The context records of --from-changeset (the `# breach` record and @tags),

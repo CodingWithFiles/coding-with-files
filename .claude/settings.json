@@ -175,7 +175,19 @@
       "Edit(~/.claude/projects/**/*.jsonl)",
       "Write(~/.claude/projects/**/*.jsonl)",
       "Edit(//tmp/claude-*/**/owner-route-*.sh)",
-      "Write(//tmp/claude-*/**/owner-route-*.sh)"
+      "Write(//tmp/claude-*/**/owner-route-*.sh)",
+      "Edit(**/plan-reviews/*/blank)",
+      "Write(**/plan-reviews/*/blank)",
+      "Edit(**/changeset-reviews/*/blank)",
+      "Write(**/changeset-reviews/*/blank)",
+      "Edit(**/plan-reviews/*/discarded)",
+      "Write(**/plan-reviews/*/discarded)",
+      "Edit(**/changeset-reviews/*/discarded)",
+      "Write(**/changeset-reviews/*/discarded)",
+      "Edit(**/plan-reviews/*/migrated)",
+      "Write(**/plan-reviews/*/migrated)",
+      "Edit(**/changeset-reviews/*/migrated)",
+      "Write(**/changeset-reviews/*/migrated)"
     ]
   },
   "worktree" : {

@@ -108,7 +108,7 @@ my $wf_file = $matches[0];
 # closure gate, so a location written after the review is refused there as
 # unreviewed content rather than committed. A configured scanner's redact runs
 # too; a broken one, or a location set that cannot be determined, refuses.
-privacy_fix($task, $letter, $wf_file);
+my $cover = privacy_fix($task, $letter, $wf_file);
 
 # Reports, not refusals (Task 318, FR11 and FR4), before the closure gate: a
 # State line the gate could not read (it then reads that lens unreviewed, the
@@ -140,6 +140,11 @@ if (defined $refusal) {
        . closure_refusal_explain($refusal, $refusal_detail);
     exit 4;
 }
+
+# Every round the owner's waiver covers, on every closure (Task 322, D4): a
+# missing record settled by the waiver is shown, never silent.
+print "round $_: no record; covered by the owner's waiver of round $cover->{key}\n"
+    for $cover ? @{ $cover->{covered} } : ();
 
 # The message, composed before anything is staged or written, so the privacy
 # check below reads the exact bytes git will commit.
@@ -291,6 +296,7 @@ sub privacy_fix {
     $refuse->("the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
     my $rel_of = sub { index($_[0], "$root/") == 0 ? substr($_[0], length($root) + 1) : undef };
     my @todo = ([$rel_of->($wf_file)]);
+    my $cover;
     # As the closure gate below: a step that throws or cannot list the rounds
     # refuses, never reads as "no reports to fix".
     my $family;
@@ -301,8 +307,34 @@ sub privacy_fix {
                                                                 family => $family, letter => $letter);
         $refuse->("the review rounds could not be listed ($rwhy)") unless $runs;
         my $phase = CWF::TaskState::round_phase($family, $letter);
+        # The owner's waiver of the latest round covers each earlier round with
+        # no record (Task 322, D4). Its reports are never rewritten, since no
+        # record approves a rewrite: they are checked whole, and private text
+        # there refuses.
+        eval { $cover = CWF::TaskState::waiver_cover($wf_file, $runs); 1 }
+            or $refuse->('what the owner\'s waiver covers cannot be told ('
+                       . printable($@ =~ s/\s+\z//r) . ')');
+        $refuse->(CWF::TaskState::record_deleted_text($cover) =~ s/\n\z//r)
+            if $cover && $cover->{kind} eq 'deleted';
+        undef $cover unless $cover && $cover->{kind} eq 'cover';
+        my %covered = map { $_ => 1 } @{ $cover ? $cover->{covered} : [] };
+        my @whole;
         for my $run (@$runs) {
-            $refuse->("round $run->{key} has an unusable record ($run->{why})") unless $run->{record};
+            if ($covered{ $run->{key} }) {
+                my $dir = $rel_of->(CWF::Common::preserved_run_path($task->{full_path},
+                              family => $family, phase => $phase, key => $run->{key}) // '');
+                $refuse->('a covered round is outside the repository') unless defined $dir;
+                my ($files, $fwhy) = CWF::Privacy::run_report_files($root, $dir);
+                $refuse->("a covered round's reports cannot be listed ($fwhy)") unless $files;
+                push @whole, [$run->{key}, $files];
+                next;
+            }
+            $refuse->("round $run->{key} has an unusable record ($run->{why})\n"
+                    . CWF::TaskState::closure_refusal_explain(
+                          CWF::TaskState::REFUSAL_ROUND_END_UNUSABLE(),
+                          { reason => $run->{why}, key => $run->{key},
+                            not_latest => $run != $runs->[-1] }) =~ s/\n\z//r)
+                unless $run->{record};
             my $rec = $run->{record};
             for my $lens (@{ $rec->{lens_order} }) {
                 my $bound = ($rec->{lens_detail}{$lens} // {})->{body} or next;
@@ -311,6 +343,21 @@ sub privacy_fix {
                 push @todo, [$rel_of->($path), $bound] if defined $path && -f $path;
             }
         }
+        my (@hits, @discard);
+        for my $w (@whole) {
+            my ($hits, $pwhy) = CWF::Privacy::private_findings($root, $w->[1]);
+            $refuse->("a covered round's reports cannot be checked ($pwhy)") unless $hits;
+            next unless @$hits;
+            push @hits, @$hits;
+            push @discard, '! .cwf/scripts/command-helpers/cwf-review-round-discard'
+                         . " --task-num=$task->{num} --family=$family --phase=$phase"
+                         . " --run-key=$w->[0]";
+        }
+        $refuse->("a round the owner's waiver covers holds private text in its reports,"
+                . " which CwF does not rewrite for a round with no record:\n  "
+                . join("\n  ", @hits) . "\n  Remove the text by hand, or the owner discards"
+                . " the round:\n  " . join("\n  ", @discard))
+            if @hits;
     }
     for my $t (@todo) {
         my ($rel, $bound) = @$t;
@@ -321,7 +368,7 @@ sub privacy_fix {
         warn "$PROG: replaced private locations in " . printable($rel) . "\n"
             if $done eq 'changed';
     }
-    return;
+    return $cover;
 }
 
 # ---------------------------------------------------------------------------

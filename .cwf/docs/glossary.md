@@ -1873,6 +1873,11 @@ survive or the rate of waivers stops being honest — and it is surfaced again a
 the retrospective. It is a **self-certification**: nothing authenticates it (see
 `.cwf/docs/sandboxing.md` § "The code-review waiver").
 
+An owner's waiver of a phase's latest round also covers every earlier round of the
+phase that has no `round` record (Task 322), findings included, and nothing after the
+round it names. It settles only a missing record: one that is present but does not
+verify, or that git still holds since the task's baseline, stays an integrity refusal.
+
 An [agent close](#agent-close) is not a waiver: it records nothing, and its fixes
 are reviewed by the next reviewed phase.
 

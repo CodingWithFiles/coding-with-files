@@ -90,6 +90,8 @@ sub question {
                         @$w{qw(production cap files)});
     }
     my $text = "Task $d->{task}, $d->{file}: what do you choose for $what?";
+    $text .= ' It also covers the rounds with no record: ' . join(', ', @{ $d->{covered} }) . '.'
+        if $d->{covered} && @{ $d->{covered} };
     $text .= " Reason: \"$d->{reason}\"" if defined $d->{reason};
     return {
         questions => [{

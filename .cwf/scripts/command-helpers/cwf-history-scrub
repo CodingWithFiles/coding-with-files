@@ -684,7 +684,7 @@ sub bindings {
                    ok => record_verifies('resolutions', blob_text($blob->{resolutions}), $p));
         }
     } elsif ($p->{kind} eq 'phase-dir') {
-        for my $kind (grep { $blob->{$_} } qw(migrated discarded)) {
+        for my $kind (grep { $blob->{$_} } CWF::TaskState::run_record_files()) {
             $add->(file => $kind, kind => 'record', what => 'its record',
                    ok => record_verifies($kind, blob_text($blob->{$kind}), $p));
         }

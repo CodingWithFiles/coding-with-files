@@ -989,7 +989,7 @@ subtest 'TC35: a block-only artefact raises no defect' => sub {
                                "--changeset=$cs");
     is($rc, 0, 'exit 0');
     my $b = out_body($out);
-    unlike($b, qr/zero-paths/, 'no zero-paths defect on a block-only artefact');
+    unlike($b, qr/\(filter\) \(/, 'no filter defect on a block-only artefact');
 
     # The converse must still hold, or this clause would have removed the guard
     # rather than narrowed it: something that is NOT the block, with no parseable
@@ -1001,6 +1001,39 @@ subtest 'TC35: a block-only artefact raises no defect' => sub {
                      "--changeset=$cs");
     like(out_body($out2), qr/\(filter\) \(/,
          'a non-block non-empty artefact with no paths still raises a filter defect');
+};
+
+# Task 322 TC-5: the derived-upstream list after the terminator is not a diff;
+# exactly one well-formed frame is accepted, and nothing else.
+subtest 'Task 322 TC-5: a block with its set-aside list is still block-only' => sub {
+    my ($repo, $cs) = changeset_repo(
+        sources => \&two_sources,
+        changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+    );
+    my $block = join("\n",
+        '# changeset-context: v1 implementation-guide/1-feature-thing',
+        '# excluded 2 files (50%) derived-upstream derived-upstream',
+        '# changeset-context: end') . "\n";
+    my $frame = join("\n", '# set-aside-list: v1 derived-upstream 2 paths',
+                     '# set-aside .cwf/a', '# set-aside .cwf/b', '# set-aside-list: end') . "\n";
+    my %case = (
+        'one frame'           => [ $block . $frame, 0 ],
+        'two frames'          => [ $block . $frame . $frame, 1 ],
+        'a stray line after'  => [ $block . $frame . "# set-aside .cwf/c\n", 1 ],
+        'an unclosed frame'   => [ $block . "# set-aside-list: v1 derived-upstream 1 paths\n# set-aside .cwf/a\n", 1 ],
+        'a count mismatch'    => [ $block . ($frame =~ s/ 2 paths/ 3 paths/r), 1 ],
+    );
+    # A block-only artefact filters nothing and raises nothing; anything else
+    # with no parseable paths still raises a filter defect.
+    for my $name (sort keys %case) {
+        write_file($cs, $case{$name}[0]);
+        my ($out) = run($repo, '--task-num=1', '--phase=implementation-exec', "--changeset=$cs");
+        if ($case{$name}[1]) {
+            like(out_body($out), qr/\(filter\) \(/, "$name: not block-only, a filter defect");
+        } else {
+            unlike(out_body($out), qr/\(filter\) \(/, "$name: block-only, no filter defect");
+        }
+    }
 };
 
 done_testing();

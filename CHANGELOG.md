@@ -2,6 +2,26 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 322: context block over 256 lines voids round record
+
+### Status: Complete (2026-12-10)
+### Impact: A large upgrade's context block can no longer outgrow its reader and void a round record, and a phase stuck on record-less rounds now closes through owner waivers without re-reviewing them.
+
+### Changes
+- Derived-upstream exclusions are disclosed as one count line and a list pointer, not one line per file; the block bound is one constant, `CWF::IO::CONTEXT_MAX_LINES`.
+- The owner's waiver of a phase's latest round covers its earlier record-less rounds (`waiver_cover`); a record git still holds refuses as `record-deleted`, with show and restore commands.
+- A record-less latest round is redone; if the redo halts over the cap, the owner's window waiver starts the next window.
+- Covered rounds' reports are privacy-scanned whole at checkpoint.
+- alignment-resolve tells a block-only changeset apart before `git apply --numstat`.
+- 6.2 active hours against 2.7 estimated.
+
+### Retired Backlog Items
+#### alignment-resolve disables its filter on every block-only changeset
+
+<!-- UID: ESAWa5FKjdFeb-M8hihy2g -->
+
+Found in Task 322 f-. An empty changeset artefact is its context block and nothing else, so `git apply --numstat` (git 2.43) refuses it ("No valid patches in input") before `changeset_is_block_only` is reached. `apply_path_filter` then records `(filter) (numstat-failed: filtering disabled)` on every empty round, the defect TC35 meant to remove. The safe direction (every convention is shown), but the block-only check is dead code under current git, and t/alignment-resolve.t TC35 asserts only the absence of `zero-paths`, so it does not see this. Fix: test block-only before the numstat call, or pass `--allow-empty`.
+
 ## Task 321: privacy path normalisation overrides acceptances
 
 ### Status: Complete (2026-12-09)

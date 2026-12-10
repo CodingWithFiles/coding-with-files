@@ -621,6 +621,16 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         is($err, undef, 'sweeping an absent file is success');
     }
 
+    # -- Task 322: a symlink is left in place and never reported removed -----
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        symlink "$leaf/elsewhere", "$leaf/linked.out" or die "symlink: $!";
+        like(CWF::ArtefactHelpers::unlink_guarded("$leaf/linked.out", 'stale changeset'),
+             qr/stale changeset .*linked\.out: it is a symlink, left in place/,
+             'unlink_guarded names a symlink it did not remove');
+        ok(-l "$leaf/linked.out", 'and the symlink is still there');
+    }
+
     # -- TC-35: the run boundary is fail-CLOSED ------------------------------
     # The capture path fails OPEN — losing a report is worse than trapping a
     # subagent. The BOUNDARY is the opposite: a marker that could not be written

@@ -60,6 +60,12 @@ subtest 'malformed names, non-directories and symlinks' => sub {
               'each named, escape sequence and all (the guard prints through printable)');
 };
 
+subtest 'Task 322 TC-30: a stray rest- record is malformed; the run records are not' => sub {
+    my $dir = task(runs => ["$CS/$A-100"], f => "Run key: `$A-100`\n");
+    write_file("$dir/$CS/$_", "x\n") for qw(rest-x blank migrated discarded);
+    is_deeply(got($dir), ["$CS/rest-x malformed"], 'rest-x is an unknown name');
+};
+
 subtest 'a symlinked level is not descended' => sub {
     my $dir = task(f => "Run key: `$A-100`\n");
     my $away = tempdir(CLEANUP => 1);

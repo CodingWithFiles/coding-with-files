@@ -312,14 +312,18 @@ sub is_answered {
 # without the second, a truncated one parses as complete and a missing record
 # reads as a genuine absence. `\A\#`, not `\A\# `: the block carries a bare `#`
 # line. Only the block is read: the rest of the file is a diff under review, and
-# a `#` line in it is content, never a record. Bounded at $CONTEXT_MAX_LINES.
+# a `#` line in it is content, never a record. Bounded at CONTEXT_MAX_LINES.
 #
 # Returns (\@lines, undef, $ended, $task): the lines between header and
 # terminator without line ends; $ended 0 when the scan stopped first (truncated
 # or malformed); $task the task path the header names. Or (undef, $why), $why in
 # {absent, symlink, not-regular, unreadable, not-artefact, oversize}. Slot 2 is
 # the "block ended" flag, not a stat.
-my $CONTEXT_MAX_LINES = 256;
+#
+# A constant, so the one writer, security-review-changeset, refuses a block at
+# the same bound every reader enforces (Task 322) and no caller can move it: a
+# block the writer emits past it voids the round's record.
+use constant CONTEXT_MAX_LINES => 256;
 
 sub read_context_block {
     my ($path) = @_;
@@ -337,7 +341,7 @@ sub read_context_block {
         $line =~ s/\r?\n\z//;
         if ($line eq '# changeset-context: end') { $ended = 1; last }
         last unless $line =~ /\A\#/;
-        if (@lines >= $CONTEXT_MAX_LINES) { close $fh; return (undef, 'oversize') }
+        if (@lines >= CONTEXT_MAX_LINES) { close $fh; return (undef, 'oversize') }
         push @lines, $line;
     }
     close $fh;

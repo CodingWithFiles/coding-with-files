@@ -51,10 +51,6 @@
         "cap" : [
           "t/**",
           "implementation-guide/**"
-        ],
-        "review" : [
-          "implementation-guide/**/plan-reviews/**",
-          "implementation-guide/**/changeset-reviews/**"
         ]
       },
       "max-lines" : 2000
@@ -79,7 +75,7 @@
     "system" : "github-issues"
   },
   "versioning" : {
-    "last_released" : "v2.0.321",
+    "last_released" : "v2.0.322",
     "major_minor" : "v2.0"
   },
   "workflow" : {

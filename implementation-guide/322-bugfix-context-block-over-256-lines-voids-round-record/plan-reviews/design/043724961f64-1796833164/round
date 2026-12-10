@@ -1,0 +1,13 @@
+task 322 phase c
+start 043724961f64127fc6012eea1dd3d57cc185cd9c
+end 1f204ca537a2a1d343de2adb2230ee87b04d3c1b
+lens security findings 2 security 1,2 body 4170 889beb7ffa90
+lens robustness findings 3 body 4257 c6580db1d883
+lens improvements no findings
+lens misalignment findings 3 body 6120 b7f1ad65b436
+lens privacy no findings
+lens best-practice findings 1 body 3619 00f477de7c1d
+limit 3
+ignored cc3d768c64ef
+head b57dcd18d3c5c187af90633c245c01506a46fb9f
+digest 7c392547e187

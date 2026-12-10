@@ -64,6 +64,9 @@ our @EXPORT_OK = qw(
     backlog_uids
     resolutions_path
     known_to_git
+    record_in_git
+    record_deleted_text
+    waiver_cover
     round_record_read
     compose_round
     phase_round_records
@@ -1980,8 +1983,11 @@ sub review_runs_unaccounted {
             }
             my ($runs, $rwhy) = _review_run_names($task_dir, $phase_rel);
             unless ($runs) { $note->($phase_rel, undef, $rwhy); next }
+            # The run records at phase level are not runs (Task 322); an entry
+            # of any other kind is still judged by its kind.
             my @keys;
             for my $r (@$runs) {
+                next if $r->{kind} eq 'other' && _is_run_record_file($r->{name});
                 my $kind = $r->{kind} eq 'dir' && $r->{name} !~ $CWF::Common::RUN_KEY_RE
                          ? 'other' : $r->{kind};
                 if ($bad_kind{$kind}) { $note->("$phase_rel/$r->{name}", undef, $bad_kind{$kind}); next }
@@ -2137,6 +2143,7 @@ our @DECLINE_REASONS = qw(
     record-absent record-unreadable record-field-invalid digest-unverified
     end-uncorroborated end-malformed end-not-a-tree tree-absent start-not-the-mark
     phase-too-new probe-failed end-ambiguous no-terminal-round reports-uncorroborated
+    record-deleted
 );
 my %DECLINE_REASON = map { $_ => 1 } @DECLINE_REASONS;
 
@@ -3454,6 +3461,12 @@ sub _post_round_refusal {
     }
     my ($class, $detail) = _probe_post_round($file_path, $letter);
     return () unless defined $class;
+    # A covered round's record git still holds (Task 322): name it, with how to
+    # show and restore it, when the cover still says so.
+    if ($class eq REFUSAL_ROUND_END_UNUSABLE && ($detail->{reason} // '') eq 'record-deleted') {
+        my $cover = eval { waiver_cover($file_path, $runs) };
+        $detail->{deleted} = $cover if $cover && $cover->{kind} eq 'deleted';
+    }
     if ($class ne REFUSAL_ROUND_END_UNUSABLE) {
         my $owner = eval { owner_round_record($file_path, $runs) };
         return () if defined $owner && $owner eq 'waived';
@@ -3764,9 +3777,9 @@ sub backlog_uids {
     return { map { $_ => 1 } CWF::Backlog::valid_uids($tree) };
 }
 
-# Whether $abs, a path below $task_dir, is known to git — in the index or in
-# HEAD — so that its absence from disk is a deletion, not "never written". Dies
-# when git cannot say.
+# Whether $abs, a path below $task_dir, is known to git — 'index', 'HEAD' or 0
+# (callers may read it as a boolean) — so that its absence from disk is a
+# deletion, not "never written". Dies when git cannot say.
 #
 # Asked from the task directory, through pinned_git (literal pathspecs, no
 # replace objects or grafts), with the inherited git location variables removed,
@@ -3800,14 +3813,132 @@ sub known_to_git {
     die "cannot list what git tracks in $task_dir\n" if $ocode;
     my @tracked = grep { length } split /\0/, $own;
     die "the repository git finds from $task_dir does not track the task\n" unless @tracked;
-    return 1 if List::Util::any { $_ eq $rel } @tracked;
+    return 'index' if List::Util::any { $_ eq $rel } @tracked;
     # CWF::CommittedStore's order: ls-tree first; only its failure asks whether
     # HEAD is unborn (nothing committed), and any other failure is no answer.
     my ($head, $hcode) = CWF::Common::pinned_git($task_dir, 'ls-tree', '-z', 'HEAD', '--', $rel);
-    return length $head ? 1 : 0 unless $hcode;
+    return length $head ? 'HEAD' : 0 unless $hcode;
     my (undef, $born) = CWF::Common::pinned_git($task_dir, 'rev-parse', '--verify', '-q', 'HEAD');
     return 0 if $born == 1;
     die "cannot read HEAD for $rel\n";
+}
+
+=head2 waiver_cover($file_path, \@runs, %opt)
+
+What the owner's waiver of the phase's latest round settles (Task 322, D4): the
+one rule every consumer reads. C<\@runs> is C<phase_round_records>' answer for the
+phase. Returns C<undef> unless the latest run has a record and a verified current
+C<waived> record names it, bound to that record's digest as in
+C<owner_round_record>. Otherwise one of:
+
+    { kind => 'cover',   key, covered => [keys] }
+    { kind => 'blocked', key, why }        # an earlier run is not record-absent
+    { kind => 'deleted', key, rel, at }    # git still holds an earlier run's record
+
+C<covered> lists every earlier run with no record; each must be C<record-absent>,
+else the answer is C<blocked>, naming the first such run, and there is no cover.
+C<deleted> names the first covered run whose C<round> file git still holds
+(C<record_in_git>), C<rel> repo-relative. A latest run with no record is never
+covered: the review step is re-run for it.
+
+With C<< key => $k >> it judges a waiver of round C<$k> not yet recorded (the
+recorder's check), reading no disposition. With C<< records_only => 1 >> it
+spawns no git and never answers C<deleted>. Dies when git cannot say.
+
+=cut
+
+sub waiver_cover {
+    my ($file_path, $runs, %opt) = @_;
+    check_named_args('waiver_cover', \%opt, [], [qw(key records_only)]);
+    return undef unless $runs && @$runs;
+    my $L = $runs->[-1];
+    my $rec = $L->{record} or return undef;
+    if (defined $opt{key}) {
+        return undef unless $opt{key} eq $L->{key};
+    }
+    else {
+        my $d = code_review_disposition_get($file_path);
+        return undef unless $d && $d->{verified} && ($d->{kind} // '') eq 'waived'
+                         && defined $d->{round} && $d->{round} eq $L->{key}
+                         && defined $d->{round_digest} && $d->{round_digest} eq $rec->{digest};
+    }
+    my @covered = grep { !$_->{record} } @$runs;
+    if (my $b = List::Util::first { $_->{why} ne 'record-absent' } @covered) {
+        return { kind => 'blocked', key => $L->{key}, why => "round $b->{key}: $b->{why}" };
+    }
+    unless ($opt{records_only}) {
+        my $abs = File::Spec->rel2abs($file_path);
+        my $task_dir = dirname($abs);
+        my $letter = phase_letter_of(basename($abs));
+        my $family = round_family($letter, $abs);
+        my $phase_rel = CWF::Common::preserved_rel(family => $family,
+                                                   phase => round_phase($family, $letter));
+        for my $run (@covered) {
+            my $in = record_in_git($task_dir, "$task_dir/$phase_rel/$run->{key}/round") or next;
+            return { kind => 'deleted', key => $run->{key}, rel => $in->{rel}, at => $in->{at} };
+        }
+    }
+    return { kind => 'cover', key => $L->{key}, covered => [map { $_->{key} } @covered] };
+}
+
+=head2 record_in_git($task_dir, $abs)
+
+Whether git still holds the record at C<$abs>, a path below C<$task_dir>:
+C<undef>, or C<< { at, rel } >> with C<at> C<index>, C<HEAD> or the last commit
+since the task's baseline that added or changed the file, and C<rel> its
+repo-relative path. A record git holds was deleted, not never written (Task 322).
+Dies when the baseline cannot be read, or git cannot say or answers outside its
+grammar.
+
+=cut
+
+sub record_in_git {
+    my ($task_dir, $abs) = @_;
+    my $known = known_to_git($task_dir, $abs);
+    delete local @ENV{@GIT_LOCATION_VARS};
+    my ($prefix, $pcode) = CWF::Common::pinned_git($task_dir, 'rev-parse', '--show-prefix');
+    die "cannot find $task_dir in its repository\n" if $pcode;
+    chomp $prefix;
+    my $below = File::Spec->abs2rel($abs, $task_dir);
+    my $rel = $prefix . $below;
+    return { at => $known, rel => $rel } if $known;
+    my ($base, $bwhy) = baseline_get("$task_dir/a-task-plan.md");
+    die "the task's baseline commit cannot be read (" . ($bwhy // 'absent') . ")\n"
+        unless defined $base;
+    # Pathspecs are literal and relative to the task directory git runs from.
+    my ($out, $code) = CWF::Common::pinned_git($task_dir, 'log', '-1', '--format=%H',
+        '--no-renames', '--diff-filter=AM', "$base..HEAD", '--', $below);
+    die "git cannot search the history for $rel\n" if $code;
+    return undef if $out eq '';
+    my ($at) = $out =~ /\A([0-9a-f]{40})\n\z/a
+        or die "git answered the history search for $rel outside its grammar\n";
+    return { at => $at, rel => $rel };
+}
+
+=head2 record_deleted_text(\%deleted)
+
+The one wording of a C<deleted> answer from C<waiver_cover>: what git holds, and
+the commands that show and restore it, run from the repository root.
+
+=cut
+
+sub record_deleted_text {
+    my ($d) = @_;
+    # Printed for a person to paste: every argument quoted, as the repo path
+    # carries whatever --show-prefix gave.
+    # A control byte would reach the terminal, so such a path is shown escaped.
+    my $q = \&CWF::Common::shell_quote;
+    my $p = $d->{rel} =~ /[[:cntrl:]]/ ? CWF::Common::printable($d->{rel}) : $d->{rel};
+    my $rel = $q->($p);
+    my ($where, $show, $restore) =
+          $d->{at} eq 'index' ? ('the index', $q->(":$p"), "git checkout -- $rel")
+        : $d->{at} eq 'HEAD'  ? ('HEAD', $q->("HEAD:$p"), "git checkout HEAD -- $rel")
+        :                       ("commit $d->{at}", $q->("$d->{at}:$p"),
+                                 'git checkout ' . $q->($d->{at}) . " -- $rel");
+    return "round $d->{key}'s record was deleted, but git still holds it in $where, so a"
+         . " waiver cannot settle it.\n"
+         . "  Show it:    git show $show\n"
+         . "  Restore it: $restore\n";
 }
 
 =head2 owner_question(\@dj, $dj_error, \&third_round)
@@ -4394,6 +4525,26 @@ my %RUN_RECORD_KIND = (
                   'reason a preserved report held a private term'],
 );
 
+# The phase-level file names of the run-record kinds (Task 322, D6).
+sub run_record_files {
+    my @n = sort map { $_->[0] } values %RUN_RECORD_KIND;
+    return @n;
+}
+
+# Every phase-level run-record file name: each kind's file and the migration's
+# `blank`. The one list the phase-directory readers, the probe exclusion and
+# the write protections are built from (Task 322, D6).
+sub run_record_names {
+    my @n = (run_record_files(), 'blank');
+    @n = sort @n;
+    return @n;
+}
+
+sub _is_run_record_file {
+    my ($name) = @_;
+    return List::Util::any { $_ eq $name } run_record_names();
+}
+
 sub _run_record_kind {
     my ($who, $kind) = @_;
     $kind //= 'migrated';
@@ -4615,10 +4766,30 @@ sub closure_refusal_explain {
         },
         REFUSAL_ROUND_END_UNUSABLE() => sub {
             my $why = $detail->{reason} // 'record-absent';
+            my $key = $detail->{key};
+            # A missing earlier record is settled by the owner's waiver of the
+            # latest round (Task 322, D4); a later round cannot rewrite it. A
+            # record git still holds is an integrity refusal, never waived.
+            if ($why eq 'record-deleted') {
+                return record_deleted_text($detail->{deleted}) if $detail->{deleted};
+                return "an earlier review round's record was deleted, but git still holds"
+                     . " it, so a waiver cannot settle it.\n  Which round, and where git"
+                     . " holds it, could not be told: restore the phase's run directories"
+                     . " from git, then retry.\n";
+            }
+            if (defined $key && $why eq 'record-absent' && $detail->{not_latest}) {
+                return "round $key has no record (record-absent), and a later round"
+                     . " exists, so re-running\n  the review step cannot write one. The"
+                     . " owner may waive the latest round, which\n  covers it:\n"
+                     . $OWNER_CHOICE_TEXT;
+            }
             return "the last review round's record cannot be used ($why), so what it"
                  . " reviewed is unknown.\n"
                  . "  Re-run the review step (Step 8); the new round writes a usable"
-                 . " record.\n";
+                 . " record.\n"
+                 . ($why eq 'record-absent'
+                    ? "  If that halts over the cap and the owner waives the window, the"
+                    . " next round opens after it.\n" : '');
         },
         # Addressed to a human through the agent, as the halt is: retrying closure
         # refuses again, so the agent is told to stop rather than to retry.
@@ -5234,11 +5405,11 @@ sub _owner_round_set {
     my ($file_path, $kind, $round, $round_digest, $reason, $window, $path) = @_;
     _refuse(usage => "a round record is waived or re-review, not '$kind'")
         unless $kind eq 'waived' || $kind eq 're-review';
-    _refuse(usage => 'a round record takes no window') if defined $window;
     _refuse(usage => 'round must be a run key')
         unless defined $round && $round =~ $CWF::Common::RUN_KEY_RE;
     _refuse(usage => 'round_digest must be 12 hex')
         if defined $round_digest && $round_digest !~ /\A[0-9a-f]{12}\z/a;
+    _refuse(usage => 'a round record takes no window') if defined $window;
     _refuse(usage => 'a round waiver needs the digest of a verifying round record')
         if $kind eq 'waived' && !defined $round_digest;
     # Required for a waiver, optional for a re-review.

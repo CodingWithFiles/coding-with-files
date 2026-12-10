@@ -11621,3 +11621,48 @@ Worth weighing (not a decision):
 The upstream-release builder (`git init`, copy `scripts`, `.cwf` and `.claude/{skills,rules,agents}`, `strip_runtime_files`, commit, tag) and the fresh-consumer builder are copied in `t/install-bash-read-tree.t`, `t/install-bash-reinstall.t`, `t/cwf-manage-update-end-to-end.t`, `t/cwf-manage-update-migrate.t` and `t/cwf-source-home-form.t`, each with its own git wrapper beside `CWFTest::Fixtures::git_must`.
 
 Move `build_upstream` (with an optional release count) and `fresh_consumer` into `CWFTest::Fixtures` and switch every copy over in one change, so the variants are reconciled together rather than one file at a time.
+
+## Task: Simplify phase review records into one disposition record
+
+### UID: 877-EO3YvEbci65lsHVo-Q
+### Task-Type: chore
+### Priority: Medium
+
+A phase's review directory keeps one sealed key-list file per owner route: `migrated` (Task 302.6) and `discarded` (Task 317), plus the migration's `blank`. Task 322 first added a third list, `rested`, in the same shape. A round could then be in two lists at once, and every reader needed its own precedence rule for the overlap. Three f- review rounds in Task 322 went on bugs in that overlap. Task 322 then removed the `rested` list, and later the whole rest route: an owner waiver of the latest round now covers the phase's record-less rounds. `migrated` and `discarded` are still separate lists.
+
+### Proposal
+One disposition record per phase, mapping each run key to exactly one of `migrated` or `discarded`. A later disposition replaces an earlier one, so "in two lists" cannot happen and the readers need no precedence rules. Costs: read-modify-write of one sealed file; a reader that still accepts the old separate files, because sibling installs have `discarded` and `migrated` files; the discard and migrate writers, `run_record_keys`, `run_record_names`, the TrustFiles names and the settings denies all change.
+
+### Why no review caught it
+The owner raised the separate-records design; none of the six reviewers did over three rounds, although the improvements and misalignment lenses exist to ask "fewer moving parts". Every finding was a local bug in the overlap, and each fix added another precedence rule. The lenses review the diff, and the diff only showed the new list as one more instance of an existing pattern. Consider, in this task or its own: a lens question that fires when a fix round's findings cluster in one interaction ("is this the same bug class as last round? what design makes it impossible?"), so that a recurring class is raised as a design question instead of being patched again.
+
+## Task: Judge precedent and solution size in design and review
+
+### UID: vhVT0xInUmoFsjwbNZTSJQ
+### Task-Type: chore
+### Priority: High
+### Identified in: 322
+
+Task 322 added a third phase run record, `rested`, beside `migrated` and `discarded`. The design's rationale was precedent ("the `discarded` precedent already does this"). Every plan review in c- and d- accepted that framing and reviewed how to fit the new kind in, never whether a third record was needed. Three f- review rounds then fixed bugs in the overlap between lists (a round in two lists at once), each fix adding a precedence rule, and the author-marked step-back line said "no" each time. The owner raised the design; Task 322 then dropped the list. The data fix is the entry "Simplify phase review records into one disposition record"; this entry is the process fix.
+
+### What failed
+- **Precedent went unchallenged.** `standing-requirements.md` § "Applying the model" says "it has always been done this way" is not a reason to keep something, but (a) it covers keeping, not adding another instance or repeating a method, and (b) it is not in the standing block copied into each task's b- file, so no designer or reviewer had it in front of them.
+- **No lens judges the data model.** The lenses judge code (reuse, errors, conventions). Shared code (`compose_run_record` with a new kind) hid duplicated data: three mutually exclusive values of one attribute stored as three files.
+- **No check compares a solution with its problem.** The problem needed one marker per round; the solution had a list, detail files, cross-list precedence rules and per-list failure causes.
+- **The step-back is self-assessed.** From round 2 the author writes `step-back: yes|no`; nothing compares a round's findings with the last round's, so one bug class arriving three times reads as three small bugs.
+
+### Proposed changes
+1. Replace the "Applying the model" bullet, and add it to the standing block, as: "**A solution no more complex than its problem.** State the problem, constraints included; a solution more complex than that is probably wrong. Precedent does not change this. We keep doing things the way we have (code, data and record shapes, conventions, and the methods we work by, CwF's own included) only while the evidence supports it. Evidence against includes code that exists only to manage a pattern's own side effects, repeated defects of one class, and cost that grows with each new instance. Consistency is a benefit weighed under Simple, never a substitute for judging the pattern." Changing the block changes every new task's b- file, so the standing-block check's expected text changes with it.
+2. In the c- and d- plan reviews (improvements, misalignment): "State the problem in a sentence, then the solution's moving parts. Is the solution more complex than the problem? If so, what is the extra for?" and "What fact does this store, where else is that fact stored, and can the copies disagree?"
+3. In the improvements lens: a copied pattern is a design choice; say whether its known costs apply here. Reused code does not make duplicated data reuse.
+4. From round 2, the misalignment reviewer gets the previous round's findings and answers the step-back: same bug class? If so, what design makes it impossible? A yes goes to the owner as a design question, not a fix.
+5. First, measure: count past fix rounds whose findings repeated one class, to size the problem before tuning the lenses.
+
+## Task: workflow-manager control prints ask-user after g- is Finished with nothing open
+
+### UID: yV07fy_lgsuiEz7u6Apw6g
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 322 retrospective (j-retrospective.md)
+
+In Task 322, after g-testing-exec was set Finished with every round terminal and every flag resolved, `workflow-manager control --current-phase=g-testing-exec` printed `ask-user` with `Next phase: /cwf-retrospective`, naming no owner condition. The closure gate then accepted the commit. An `ask-user` that names no condition gives the agent nothing to put to the owner. Find which branch emits it, and either name the condition or print `continue`.

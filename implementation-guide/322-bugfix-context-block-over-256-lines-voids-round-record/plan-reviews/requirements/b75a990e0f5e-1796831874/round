@@ -1,0 +1,13 @@
+task 322 phase b
+start b75a990e0f5ec333bbf16687c13c6fe0fd7ab8cc
+end f410bc3f31dc5e01473deea5b16117cdbd6fe197
+lens security findings 2 security 1,2 body 3903 48e133755ed2
+lens robustness findings 5 security 1,2 body 4871 927e35586c10
+lens improvements findings 1 body 3675 d4e31bf59139
+lens misalignment no findings
+lens privacy no findings
+lens best-practice findings 3 security 1 body 5499 38fdc8f15d5a
+limit 3
+ignored cc3d768c64ef
+head 6894626f8fa7e452df9a659c1e08127de024e03c
+digest f965f0fd4bf9

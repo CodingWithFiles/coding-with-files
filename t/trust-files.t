@@ -84,6 +84,12 @@ my @denied = (
     "script -qc 'cwf-record-code-review-disposition --owner-route --waive' /dev/null",
     'sh /tmp/claude-{uid}/x/task-1/owner-route-abc123.sh waive',
     'chmod +x owner-route-abc.sh',
+    # Task 322 (e- TC-15): the review run records, as written.
+    'echo x > implementation-guide/9-f-x/plan-reviews/f/discarded',
+    'rm implementation-guide/9-f-x/changeset-reviews/implementation-exec/migrated',
+    'cp x a/changeset-reviews/testing-exec/discarded',
+    'cp x "a/plan-reviews/design/blank"',
+    'git add a/changeset-reviews//implementation-exec/migrated',
 );
 is(run_hook($_), 'deny', "denied: $_") for @denied;
 
@@ -94,8 +100,32 @@ for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
              # name (the residual security-review.md states, asserted so its
              # scope is exact).
              'ls ~/.claude/projects-old', 'ls ~/.claude/settings.json',
-             'grep -- --owner-routed x', 'sh some-copy.sh waive') {
+             'grep -- --owner-routed x', 'sh some-copy.sh waive',
+             # Task 322: a same-named file outside the review layout, and a run
+             # directory's own contents.
+             'echo x > db/migrated', 'cat a/changeset-reviews/f/abcdefabcdef-1700000000/round') {
     is(run_hook($cmd), 'allow', "allowed: $cmd");
+}
+
+# Task 322 (e- TC-15): CWF::TaskState::run_record_names is the one list of
+# run-record names; the hook keeps a copy, as for the owner-route names.
+{
+    require CWF::TaskState;
+    require CWF::Privacy;
+    my @want = CWF::TaskState::run_record_names();
+    my @kinds = (CWF::TaskState::run_record_files(), 'blank');
+    is_deeply(\@want, [sort @kinds],
+              'the list is every record kind plus blank');
+    is_deeply([sort @CWF::ToolCheck::Plugin::TrustFiles::RUN_RECORD_NAMES], \@want,
+              'the Bash rule names every run record');
+    my @denies = CWF::Privacy::run_record_denies();
+    is(scalar @denies, 4 * @want, 'four denies per name, no others');
+    for my $n (@want) {
+        ok(grep({ $_ eq "Edit(**/changeset-reviews/*/$n)" } @denies)
+           && grep({ $_ eq "Write(**/plan-reviews/*/$n)" } @denies),
+           "denies cover $n in both families");
+    }
+    is(run_hook('git add a/plan-reviews/design/blank'), 'deny', 'the Bash rule covers blank');
 }
 
 is(run_hook($denied[0], 's2'), 'deny', 'a first call is denied');

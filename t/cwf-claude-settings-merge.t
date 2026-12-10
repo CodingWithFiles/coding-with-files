@@ -640,7 +640,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     ok(!exists $s->{sandbox}, '(a) no sandbox key');
     # The privacy trust-file denies are written whatever the sandbox (Task 317):
     # the file tools are not sandboxed.
-    is_deeply($s->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES],
+    is_deeply($s->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
               '(a) only the trust-file denies');
     ok($s->{permissions}{allow} && @{ $s->{permissions}{allow} }, '(a) allow still populated');
 
@@ -651,7 +651,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     is($e2, 0, '(b) exit 0');
     my $s2 = read_settings($tmp2);
     ok(!exists $s2->{sandbox}, '(b) no sandbox key');
-    is_deeply($s2->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES],
+    is_deeply($s2->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
               '(b) only the trust-file denies');
     ok(!exists $s2->{env}, '(b) no env object added');
 };
@@ -739,7 +739,7 @@ subtest 'TC-6: reconcile by shape — removal, preservation, no orphan, AC1c' =>
     ok(!exists $s->{sandbox}, 'OFF: sandbox block removed');
     ok(!grep({ /^Read\(/ } @{ $s->{permissions}{deny} || [] }),
        'OFF: every CWF-shaped Read(...) removed (incl. identical user entry — AC1c)');
-    is_deeply($s->{permissions}{deny}, ['Bash(curl *)', @CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES],
+    is_deeply($s->{permissions}{deny}, ['Bash(curl *)', @CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
               'OFF: only the non-CWF deny and the trust-file denies remain');
 };
 

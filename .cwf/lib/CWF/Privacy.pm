@@ -44,6 +44,7 @@ our @EXPORT_OK = qw(settings scanner_state scan fix_clear fix_file fix_region
                     @TRUST_FILE_DENIES @TRANSCRIPT_DENIES @OWNER_SCRIPT_DENIES denies_trusted record_acceptance acceptance_lines project_privacy
                     committed_blob $ACCEPTANCE_LINE_RE acceptance_additions acceptance_shown
                     privacy_step preserved_report_parts discard_plan discard_apply
+                    private_findings run_record_denies run_report_files
                     ledger_slug revoke_acceptance foreign_scanner scanner_probe
                     acceptance_vouch);
 
@@ -87,6 +88,16 @@ our @ACCEPTANCE_LEDGER_DENIES = @TRUST_FILE_DENIES[0, 1];
 # write ~/.claude/projects either way.
 our @TRANSCRIPT_DENIES   = map { ("Edit($_)", "Write($_)") } '~/.claude/projects/**/*.jsonl';
 our @OWNER_SCRIPT_DENIES = map { ("Edit($_)", "Write($_)") } '//tmp/claude-*/**/owner-route-*.sh';
+# Task 322 (D6): the phase-level run records, each gate-relevant and sealed only
+# by an unkeyed digest, scoped to the review layout so a same-named file
+# elsewhere in a project stays writable. A function, so the scanner's unattended
+# callers do not compile CWF::TaskState for a list only the settings merge reads.
+sub run_record_denies {
+    require CWF::TaskState;
+    return map { my $n = $_; map { ("Edit($_)", "Write($_)") }
+                     "**/plan-reviews/*/$n", "**/changeset-reviews/*/$n" }
+           CWF::TaskState::run_record_names();
+}
 
 my %SCANNERS = map { $_ => 1 } qw(none cwf external);
 # The most of a scanner's standard error a fault reason carries.
@@ -758,29 +769,56 @@ sub discard_plan {
     return (undef, "an owner decision names round $a{key}; it is kept")
         if grep { $_ eq $a{key} } @named;
     return (\%plan, undef) if $plan{resume};
-    opendir my $dh, $abs or return (undef, "$plan{dir} cannot be listed ($!)");
-    my @reports = map { "$plan{dir}/$_" } sort grep { /\A[a-z-]+\.md\z/ } readdir $dh;
+    my ($reports, $lwhy) = run_report_files($root, $plan{dir});
+    return (undef, $lwhy) unless $reports;
+    my ($private, $pwhy) = private_findings($root, $reports);
+    return (undef, $pwhy) unless $private;
+    return (undef, "no private text is found in round $a{key}'s reports; it is kept")
+        unless @$private;
+    $plan{reports} = $private;
+    return (\%plan, undef);
+}
+
+# run_report_files($root, $rel_dir) -> (\@rels, undef) or (undef, $why): the
+# preserved reports of one run directory, repo-relative and sorted. A report
+# name that is not a regular file (a symlink is never followed) refuses, so it
+# can never be passed over as clean.
+sub run_report_files {
+    my ($root, $dir) = @_;
+    opendir my $dh, "$root/$dir" or return (undef, display($dir) . " cannot be listed ($!)");
+    my @names = sort grep { /\A[a-z-]+\.md\z/ } readdir $dh;
     closedir $dh;
+    for my $n (@names) {
+        lstat "$root/$dir/$n";
+        return (undef, display("$dir/$n") . ' is not a regular file') unless -f _ && !-l _;
+    }
+    return ([map { "$dir/$_" } @names], undef);
+}
+
+# private_findings($root, \@rels) -> (\@lines, undef) or (undef, $why): check
+# only, nothing is written. One line per private location or clear scanner
+# finding in each repo-relative file, judged whole. A file that cannot be read,
+# a broken scanner or an unreadable location set refuses; none reads as clean.
+sub private_findings {
+    my ($root, $rels) = @_;
     # A private location needs no scanner to be seen.
     my ($locs, $lwhy) = locations($root);
     return (undef, "the private locations could not be determined ($lwhy)") unless $locs;
-    my @private;
-    for my $rel (@reports) {
-        my ($octets) = read_bytes("$root/$rel");
-        push @private, display($rel) . ': a private location'
-            if defined $octets && normalise_paths($octets, $locs) ne $octets;
-    }
     my $state = scanner_state($root);
     return (undef, "the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
-    if ($state->{state} eq 'configured') {
-        my $r = scan($root, $state, 'files', paths => \@reports);
+    my @private;
+    for my $rel (@$rels) {
+        my ($octets, $rwhy) = read_bytes("$root/$rel");
+        return (undef, display($rel) . " cannot be read ($rwhy)") unless defined $octets;
+        push @private, display($rel) . ': a private location'
+            if normalise_paths($octets, $locs) ne $octets;
+    }
+    if (@$rels && $state->{state} eq 'configured') {
+        my $r = scan($root, $state, 'files', paths => $rels);
         return (undef, $r->{broken}) unless $r->{ran};
         push @private, map { finding_line($_) } grep { $_->{kind} eq 'clear' } @{ $r->{findings} };
     }
-    return (undef, "no private text is found in round $a{key}'s reports; it is kept")
-        unless @private;
-    $plan{reports} = \@private;
-    return (\%plan, undef);
+    return (\@private, undef);
 }
 
 # discard_apply($root, \%plan, %a) -> (1) or (undef, $why): record the key,

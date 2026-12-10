@@ -158,6 +158,27 @@ A round discarded by the owner (`cwf-review-round-discard`) leaves the phase fil
 a run that no longer exists, which closure refuses as `round-end-unusable` until the
 round is redone.
 
+**A round with no record** (Task 322). Every round of the phase must have a record, so
+a run directory whose `round` file was never written refuses closure with exit 1,
+`round <key> has an unusable record (record-absent)`:
+- **The latest round:** re-run the review step; the new round writes a usable record.
+  If that halts over the cap, the owner waives the window as for any halt; the next
+  round then opens after it, and that round's waiver covers the one with no record.
+  A round with no record is never waived itself.
+- **Any earlier round:** no re-run can write its record. The owner's waiver of the
+  latest round covers it: a [waiver](../glossary.md#code-review-waiver) of a recorded
+  round settles every earlier round with no record, findings included, and nothing
+  after it.
+
+A waiver settles only a missing record. A record that is present but does not parse or
+verify stays an integrity refusal, and so does a missing record that git still holds in
+the index, `HEAD` or any commit since the task's baseline (`record-deleted`): the
+refusal prints the `git show` and `git checkout` commands that show and restore it.
+Every closure of a waived phase prints one line per covered round:
+`round <key>: no record; covered by the owner's waiver of round <latest key>`. The
+privacy check reads a covered round's reports whole and rewrites none; private text
+there is fixed by hand, or the owner discards that round.
+
 **At the round limit** ([round limit](../glossary.md#round-limit)), in a v2.2 task,
 one decision replaces the post-round and findings gates. When every finding is
 flagged and no owner condition holds, the commit is an [agent

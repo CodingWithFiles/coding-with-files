@@ -30,6 +30,7 @@ our @EXPORT_OK = qw(
     validate_write_path_allowlist
     compute_file_sha256
     begin_review_run
+    unlink_guarded
     record_identity
     record_digest
     claude_targets_unwritable
@@ -281,7 +282,7 @@ sub begin_review_run {
     for my $name (@{ $args{extra_sweep} || [] }) {
         # "stale report" is the wording both callers' existing diagnostics
         # already used, and t/security-review-changeset.t TC-11 pins it.
-        my $err = _unlink_guarded("$args{scratch}/$name", 'stale report');
+        my $err = unlink_guarded("$args{scratch}/$name", 'stale report');
         return (undef, $err) if defined $err;
     }
 
@@ -368,13 +369,14 @@ sub begin_review_run {
 }
 
 # Remove one path, never through a symlink, tolerating an already-absent file.
-# Returns undef on success or a message on any other errno — "already gone" is
-# the desired end state, anything else means the sweep did not happen and the
-# caller must not proceed as though it had.
-sub _unlink_guarded {
+# Returns undef when the path is gone, or a message otherwise — "already gone"
+# is the desired end state; a symlink left in place, or any other errno, means
+# the sweep did not happen and the caller must not proceed as though it had.
+sub unlink_guarded {
     my ($path, $what) = @_;
     $what = defined $what ? "$what " : '';
-    return undef if -l $path;               # never unlink through a planted symlink
+    # Never unlink through a planted symlink, and never report it removed.
+    return "cannot remove $what$path: it is a symlink, left in place" if -l $path;
     return undef if unlink $path;
     return undef if $!{ENOENT};
     return "cannot remove $what$path: $!";
@@ -409,11 +411,11 @@ sub _compact_ledger {
         # (fail-open) for as long as it survives. Remove it — guarded, since
         # this is the scratch PARENT, where scratch_parent() has done pure
         # string arithmetic and no filesystem checking. read_ledger has already
-        # refused to FOLLOW a symlink; _unlink_guarded refuses to delete
+        # refused to FOLLOW a symlink; unlink_guarded refuses to delete
         # through one.
         $log->("the launch ledger was unreadable ($rerr) — deleted; reviewers "
              . 'launched before this boundary read as unledgered');
-        return _unlink_guarded($path, 'ledger');
+        return unlink_guarded($path, 'ledger');
     }
     return _compact_lines($path, $now, $log, 'ledger');
 }
@@ -455,7 +457,7 @@ sub _compact_lines {
     # Nothing to drop: leave the file, and its inode, alone.
     return undef if $kept eq $current && -e $path && !$repair;
     # An emptied ledger goes, as before; the record stays, empty.
-    return _unlink_guarded($path, $what) if $kept eq '' && !$opt{create};
+    return unlink_guarded($path, $what) if $kept eq '' && !$opt{create};
     unless (eval { write_bytes($path, $kept, mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;

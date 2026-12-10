@@ -856,8 +856,9 @@ sub read_tool_check_config {
 # Bash(curl *)) are user-owned and preserved. No sidecar, no persisted
 # provenance — removal touches only what CWF can itself re-derive.
 # Task 319 adds the transcript and owner-route script denies to the same set.
+# Task 322 adds the run-record denies (D6).
 my @CWF_FILE_DENIES = (@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
-                       @CWF::Privacy::OWNER_SCRIPT_DENIES);
+                       @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies());
 my %TRUST_FILE_DENY = map { $_ => 1 } @CWF_FILE_DENIES;
 sub is_cwf_owned_deny {
     my ($e) = @_;

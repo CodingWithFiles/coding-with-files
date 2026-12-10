@@ -167,7 +167,7 @@ use CWF::TaskState qw(anchor_get latest_end phase_round_records round_shape roun
                       round_record_of_wf code_review_disposition_get resolutions_read
                       third_round_refusal closure_refusal_explain review_record_masked_hash
                       stem_round resolves_findings round_family previous_round
-                      shared_rounds records_windows latest_run run_record_keys);
+                      shared_rounds records_windows latest_run run_record_keys waiver_cover);
 use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
 use CWF::TaskLayout ();
 use CWF::PhaseBaseline ();
@@ -175,7 +175,7 @@ use CWF::PhaseSetHistory ();
 use CWF::Upstream ();
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use File::Basename qw(basename);
-use CWF::ArtefactHelpers qw(begin_review_run);
+use CWF::ArtefactHelpers qw(begin_review_run unlink_guarded);
 init_script();
 
 
@@ -273,7 +273,7 @@ my $DEFAULT_TASK_TREE = 'implementation-guide';
 # $cfg is PASSED THROUGH to base_path_checked, whose third parameter exists for
 # exactly this and had no production caller. One config read, not two.
 sub _builtin_review_excludes {
-    my ($cfg, $class) = @_;
+    my ($cfg, $class, %o) = @_;
     my %prefix = ($DEFAULT_TASK_TREE => 1);
     # base_path_checked applies the positive charset allowlist that blocks git
     # pathspec magic, so an accepted value is safe to interpolate into a rule.
@@ -289,17 +289,29 @@ sub _builtin_review_excludes {
     my @out;
     for my $p (sort keys %prefix) {
         for my $family (qw(plan changeset)) {
-            my $rule = "$p/**/$family-reviews/**";
-            # Re-checked against $SAFE_RULE even though every component is
-            # already constrained: this is the one place a config-derived string
-            # reaches a pathspec, and the check costs nothing.
-            next unless $rule =~ $SAFE_RULE;
-            push @out, {
-                class => $class,
-                rule  => $rule,
-                spec  => ":(top,glob,exclude)$rule",
-                count => 0,
-            };
+            # Run-directory contents only (Task 322, D6b): the phase-level run
+            # records (CWF::TaskState::run_record_names) stay in review, so a
+            # new or changed one shows in the next changeset.
+            # The post-round probe also leaves out the phase-level run records:
+            # an owner's discard, or the migration's record, written
+            # after the round is not content the round should have reviewed,
+            # and reading it as such would refuse the phase it unblocks. The
+            # next changeset still carries them.
+            my @rules = ("$p/**/$family-reviews/*/*/**",
+                         $o{probe} ? (map { "$p/**/$family-reviews/*/$_" }
+                                      CWF::TaskState::run_record_names()) : ());
+            for my $rule (@rules) {
+                # Re-checked against $SAFE_RULE even though every component is
+                # already constrained: this is the one place a config-derived
+                # string reaches a pathspec, and the check costs nothing.
+                next unless $rule =~ $SAFE_RULE;
+                push @out, {
+                    class => $class,
+                    rule  => $rule,
+                    spec  => ":(top,glob,exclude)$rule",
+                    count => 0,
+                };
+            }
         }
     }
     return @out;
@@ -853,50 +865,10 @@ if ($opt{probe}) {
 #
 # AFTER `write-tree`, so the marker can carry `end`. A run killed while E is
 # being built therefore leaves no new marker and no keepalive ref.
-my $keepalive_failed = 0;
-{
-    # The round's own family and phase (Task 302.6, D1): a v2.2 plan step's
-    # marker is the plan family's, named by its round phase. A step this
-    # producer owns no round for writes no marker, as before.
-    my ($run, $err, $marker) = begin_review_run(
-        family      => $owns_round ? $round_family : 'changeset',
-        task        => $task_num,
-        phase       => $owns_round ? $round_token : $opt{phase_stem},
-        scratch     => $scratch,
-        # The identity of the bytes this MAP is about to review: the resolved
-        # anchor, recorded so review-report-preserve can name the round's
-        # directory without re-deriving it.
-        #
-        # The guard is belt-and-braces, not a live branch: all three anchor
-        # resolvers already establish 40 hex. It stays because the alternative
-        # failure is disproportionate — an anchor that ever stopped being a full
-        # sha would fail the whole run boundary, taking down a MAP over a field
-        # the MAP does not use. $REV_RE is IMPORTED rather than respelled: the
-        # same argument the run key's relocation makes.
-        ($anchor =~ $REV_RE ? (rev => $anchor) : ()),
-        # The reviewed end tree: what this round's reviewers are handed, so a
-        # later round can diff from it rather than from the anchor.
-        end         => $end,
-        # HEAD read before E was built (above): the round records this, so a
-        # commit made while E is built or the reviewers run is a commit since.
-        # None (an unborn branch) records none: that phase goes to the owner.
-        head        => $round_head,
-        extra_sweep => ["security-review-changeset-$opt{phase_stem}-docs.out"],
-    );
-    if (defined $err) {
-        warn "$PROG: run boundary failed: $err\n";
-        exit 1;      # fail CLOSED here: a missing marker silently disables
-                     # capture for the whole MAP
-    }
-    warn "$PROG: --phase-stem '$opt{phase_stem}' launches no changeset-review MAP; "
-       . "no run marker written\n"
-        if !defined $run && $opt{verbose};
-    $keepalive_failed = keep_end_alive($marker, $task_num, $end) if defined $run;
-    warn "$PROG: warning: HEAD cannot be read (unborn, or git refused); this round "
-       . "records no HEAD commit, so at the round limit the phase goes to the owner\n"
-        if defined $run && !defined $marker->{head};
-}
-
+#
+# AFTER THE SIZE CHECK too (Task 322): a block past the bound every reader
+# enforces is refused before any marker is written, so no round opens whose
+# record could never be written.
 my $out = "$scratch/security-review-changeset-$opt{phase_stem}.out";
 
 # Production-weighted count: added+deleted lines over the included files,
@@ -951,31 +923,81 @@ my $window = defined $phase_letter
     : undef;
 my $breach = $over_cap ? $window : undef;
 
+# Every input of the block but the keepalive note, which only the run boundary
+# below can know.
+my %block_args = defined $rel_task_dir
+    ? (task_dir   => $rel_task_dir,
+       anchor     => $anchor,
+       step       => $anchor_step,
+       note       => \@anchor_note,
+       credited   => credited_text($credit, $credit_why),
+       verdicts   => \@verdicts,
+       rules      => \@rules,
+       total      => $candidate_total,
+       withheld   => $withheld,
+       window     => $window,
+       breach     => $breach,
+       production => $production,
+       cap        => $opt{max_lines},
+       over_cap   => $over_cap,
+       masked     => \%masked)
+    : ();
+my @base_notes = (@$verdict_notes, upstream_notes($upstream, \@rules));
+refuse_oversize_block(\%block_args, \@base_notes, $out) if %block_args;
+
+my $keepalive_failed = 0;
+{
+    # The round's own family and phase (Task 302.6, D1): a v2.2 plan step's
+    # marker is the plan family's, named by its round phase. A step this
+    # producer owns no round for writes no marker, as before.
+    my ($run, $err, $marker) = begin_review_run(
+        family      => $owns_round ? $round_family : 'changeset',
+        task        => $task_num,
+        phase       => $owns_round ? $round_token : $opt{phase_stem},
+        scratch     => $scratch,
+        # The identity of the bytes this MAP is about to review: the resolved
+        # anchor, recorded so review-report-preserve can name the round's
+        # directory without re-deriving it.
+        #
+        # The guard is belt-and-braces, not a live branch: all three anchor
+        # resolvers already establish 40 hex. It stays because the alternative
+        # failure is disproportionate — an anchor that ever stopped being a full
+        # sha would fail the whole run boundary, taking down a MAP over a field
+        # the MAP does not use. $REV_RE is IMPORTED rather than respelled: the
+        # same argument the run key's relocation makes.
+        ($anchor =~ $REV_RE ? (rev => $anchor) : ()),
+        # The reviewed end tree: what this round's reviewers are handed, so a
+        # later round can diff from it rather than from the anchor.
+        end         => $end,
+        # HEAD read before E was built (above): the round records this, so a
+        # commit made while E is built or the reviewers run is a commit since.
+        # None (an unborn branch) records none: that phase goes to the owner.
+        head        => $round_head,
+        extra_sweep => ["security-review-changeset-$opt{phase_stem}-docs.out"],
+    );
+    if (defined $err) {
+        warn "$PROG: run boundary failed: $err\n";
+        exit 1;      # fail CLOSED here: a missing marker silently disables
+                     # capture for the whole MAP
+    }
+    warn "$PROG: --phase-stem '$opt{phase_stem}' launches no changeset-review MAP; "
+       . "no run marker written\n"
+        if !defined $run && $opt{verbose};
+    $keepalive_failed = keep_end_alive($marker, $task_num, $end) if defined $run;
+    warn "$PROG: warning: HEAD cannot be read (unborn, or git refused); this round "
+       . "records no HEAD commit, so at the round limit the phase goes to the owner\n"
+        if defined $run && !defined $marker->{head};
+}
+
 # The block is emitted ALWAYS, including on an empty body. Suppressing it would
 # lose disclosure in exactly the case where it matters most: an all-excluded
 # changeset with no record of why is the review-evasion outcome the floor exists
 # to bound. It is skipped only when the task directory could not be resolved,
 # which IS the degraded run the absent-block detector exists to report.
-my $block = defined $rel_task_dir
-    ? render_context_block(
-          task_dir   => $rel_task_dir,
-          anchor     => $anchor,
-          step       => $anchor_step,
-          note       => \@anchor_note,
-          credited   => credited_text($credit, $credit_why),
-          verdicts   => \@verdicts,
-          rules      => \@rules,
-          total      => $candidate_total,
-          withheld   => $withheld,
-          window     => $window,
-          breach     => $breach,
-          production => $production,
-          cap        => $opt{max_lines},
-          over_cap   => $over_cap,
-          masked     => \%masked,
-          notes      => [ @$verdict_notes, $keepalive_failed ? ('keepalive-failed') : (),
-                          upstream_notes($upstream, \@rules) ],
-      )
+my $block = %block_args
+    ? render_context_block(%block_args,
+          notes => [ @$verdict_notes, $keepalive_failed ? ('keepalive-failed') : (),
+                     upstream_notes($upstream, \@rules) ])
     : '';
 
 # Tree to tree: the anchor against E. The excluded paths are already absent
@@ -1497,8 +1519,12 @@ sub resolve_anchor_end {
     # v2.2 (Task 302.6, D4): the current phase's previous round is the one
     # previous_round names. An unusable one is never skipped for an older run:
     # the credit declines with its reason, as the reviewers' inputs do.
+    # A record-less one whose redo the owner waived over the cap gives way to
+    # that waiver (round_records, Task 322).
     return (undef, $prev_round->{reason})
-        if $accept eq 'mark' && $prev_round && $prev_round->{kind} eq 'unusable';
+        if $accept eq 'mark' && $prev_round && $prev_round->{kind} eq 'unusable'
+        && !($prev_round->{reason} eq 'record-absent'
+             && window_waived("$task_dir/" . basename($phase_file)));
 
     my (@records, %ladder, $tracked);
     for my $name (@{ $before->{names} }, basename($phase_file)) {
@@ -1580,6 +1606,21 @@ sub round_records {
     return $whole->('record-field-invalid') if @unordered;
     my $latest = latest_run($runs, $migrated);
     my $latest_key = $latest ? $latest->{key} : undef;
+    # The owner's waiver of the latest round settles every earlier round with
+    # no record (Task 322, D4); a record git still holds is an integrity
+    # refusal, and git failing to say is no answer.
+    my $cover;
+    return $whole->('record-unreadable') unless eval { $cover = waiver_cover($abs, $runs); 1 };
+    return $whole->('record-deleted') if $cover && $cover->{kind} eq 'deleted';
+    my %covered = map { $_ => 1 }
+                  @{ $cover && $cover->{kind} eq 'cover' ? $cover->{covered} : [] };
+    # A latest round with no record whose redo halted over the cap, and whose
+    # window the owner waived (Task 322): that waiver stands for the letter's
+    # rounds, so the next round opens after it. Its window started no later than
+    # the rounds' mark, so dropping them can only widen the next window.
+    return ([], undef)
+        if $latest && !$latest->{record} && $latest->{why} eq 'record-absent'
+        && window_waived($abs);
 
     # The round the wf file names, and whether the file agrees with it, from one
     # read. A file or key line that cannot be read leaves no round checkable
@@ -1597,6 +1638,7 @@ sub round_records {
     my $phase = round_phase($family, $letter);
     my @out;
     for my $run (@$runs) {
+        next if $covered{ $run->{key} };
         my $rec = $run->{record};
         my %r = (letter => $letter, kind => 'reviewed', decline => $run->{why});
         $r{latest} = 1 if defined $latest_key && $run->{key} eq $latest_key;
@@ -1630,6 +1672,13 @@ sub round_records {
         push @out, \%r;
     }
     return (\@out, $latest_key);
+}
+
+# Whether $abs's current owner record is a verified over-cap window waiver.
+sub window_waived {
+    my $d = code_review_disposition_get($_[0]);
+    return $d && $d->{verified} && ($d->{kind} // '') eq 'waived'
+        && !defined $d->{round} && defined $d->{end};
 }
 
 # What the index holds under the task's changeset reviews — round files and
@@ -1997,7 +2046,7 @@ sub declared_rules {
     # and this doc section separates "declared in cwf-project.json" from "shipped
     # built in" precisely so a reader can tell them apart.
     my @builtin = $which eq 'review'
-        ? _builtin_review_excludes($cfg, 'builtin-review')
+        ? _builtin_review_excludes($cfg, 'builtin-review', probe => $opt{probe})
         : ();
     # Every early exit yields the built-ins, not the empty list: an absent,
     # unreadable or partial config is exactly the case the built-in default
@@ -2045,8 +2094,8 @@ sub declared_rules {
             count => 0,
         };
     }
-    # Union, not concatenation. This repo's own config declares both built-ins,
-    # and a duplicated rule would be counted twice in the changeset-context
+    # Union, not concatenation. A project may declare a built-in rule too, and a
+    # duplicated rule would be counted twice in the changeset-context
     # block's exclusion record — a disclosure that overstates what was removed.
     my %seen = map { $_->{rule} => 1 } @builtin;
     return @builtin, grep { !$seen{ $_->{rule} }++ } @out;
@@ -2418,6 +2467,55 @@ sub read_verdicts {
 # narrowing is the forbidden direction.
 # ---------------------------------------------------------------------------
 sub render_context_block {
+    my ($block, $aside) = context_block_records(@_);
+    # THE SET-ASIDE LIST (Task 322, D1), after the terminator: every reader of
+    # the block stops there, so the list costs the bound nothing however many
+    # paths an upgrade lays down. Every path has passed $SAFE_RULE
+    # (upstream_rules), so the rule-class scrub never alters one.
+    my @frame = @$aside
+        ? (sprintf('# set-aside-list: v1 derived-upstream %d paths', scalar @$aside),
+           (map { '# set-aside ' . scrub_rule_token($_) } @$aside),
+           '# set-aside-list: end')
+        : ();
+    # Encoded to UTF-8 BYTES on the way out: the summaries are characters and
+    # the diff body is bytes, and concatenating the two unencoded is what
+    # produces a mojibake artefact the reviewer then reads.
+    return encode_text(join("\n", @$block, @frame) . "\n", 'the context block');
+}
+
+# Refuse, before the run boundary, a block longer than every reader accepts
+# (Task 322, D2). Rendered for real with the late `keepalive-failed` note
+# counted, so the check and the writer cannot disagree on what a line is: the
+# effective limit is one under the bound, the last line reserved for that note.
+# The phase's previous .out is removed (a symlink there is left and warned
+# about), so no changeset of another window is left for a reviewer to be
+# handed; the run marker is untouched.
+sub refuse_oversize_block {
+    my ($args, $notes, $out) = @_;
+    my ($block) = context_block_records(%$args, notes => [ @$notes, 'keepalive-failed' ]);
+    my @body = @$block[1 .. $#$block - 1];      # strictly between header and terminator
+    my $max = CWF::IO::CONTEXT_MAX_LINES();
+    return if @body <= $max;
+    # The class is the last field of an `excluded` line and the third of a
+    # `dropped-rule` line, which ends with why it was dropped.
+    my $declared = grep { /\A# (?:excluded .* declared-\S+|dropped-rule \S+ declared-\S+ \S+)\z/ }
+                   @body;
+    my $verdicts = grep { /\A# verdict / } @body;
+    my $other = @body - $declared - $verdicts;
+    my $err = unlink_guarded($out, 'stale changeset');
+    warn "$PROG: $err\n" if defined $err;
+    warn sprintf("%s: the changeset context block is %d lines, over the %d-line bound "
+               . "every reader enforces: %d declared exclusion rules, %d verdicts, %d other "
+               . "records; %s\n", $PROG, scalar @body, $max, $declared, $verdicts, $other,
+                 $declared * 2 > @body
+                     ? 'reduce security.review.exclude-paths in cwf-project.json'
+                     : 'this is a CwF defect, please report it');
+    exit 1;
+}
+
+# (\@lines, \@set_aside): the block's lines, header to terminator, and the
+# derived-upstream paths disclosed by its one aggregate record.
+sub context_block_records {
     # Named, because two adjacent integers (production, cap) are a silent swap
     # positionally. `withheld` and `breach` may be undef; the rest are required.
     my (%a) = @_;
@@ -2430,19 +2528,7 @@ sub render_context_block {
         = @a{qw(task_dir anchor step note credited verdicts rules total withheld
                 window breach production cap over_cap masked notes)};
     my $scrub = \&scrub_token;
-
-    # A RULE is a pattern, not a path, so it is scrubbed to $SAFE_RULE's class
-    # rather than $SAFE_PATH's. Using the path scrub here would render every
-    # glob as `??` — `t/**` as `t/??` and `**` as `??` — which is disclosure
-    # that names no rule, i.e. not disclosure. Every declared rule has already
-    # passed $SAFE_RULE, so this only has to hold for the derived class, whose
-    # members are repo-relative paths from a closed set.
-    my $scrub_rule = sub {
-        my ($s) = @_;
-        $s = 'unknown' unless defined $s && length $s;
-        $s =~ s{[^A-Za-z0-9._/*?\[\]-]}{?}g;
-        return $s;
-    };
+    my $scrub_rule = \&scrub_rule_token;
 
     my @out = (
         '# changeset-context: v1 ' . $scrub->($task_dir),
@@ -2454,6 +2540,7 @@ sub render_context_block {
         '#   window <sha>..worktree <n> files in scope, <n> withheld by anchor',
         '#   verdict <phase> <lens> <state> <report-path> <summary>',
         '#   excluded <n> files (<pct>%) <rule> <class>',
+        '#   (an aggregate excluded record lists its files after the end line)',
         '#   dropped-rule <rule> <class> <why>',
         '#   breach window <sha> phase <a-j> production <n> cap <n> files <n>',
         '#   window-record window <sha> phase <a-j> production <n> cap <n> files <n> end <tree>',
@@ -2515,6 +2602,8 @@ sub render_context_block {
         push @out, $line;
     }
 
+    my $pct = sub { $total ? int(100 * $_[0] / $total + 0.5) : 0 };
+    my @aside;
     for my $r (@$rules) {
         next unless $r->{active};
         # A rule that matched nothing removed nothing, so disclosing it would
@@ -2524,10 +2613,17 @@ sub render_context_block {
         # files` line on every one of them is a disclosure that says nothing and
         # trains a reader to skip the ones that do.
         next unless $r->{count};
-        my $pct = $total ? int(100 * $r->{count} / $total + 0.5) : 0;
+        # One record for the whole derived-upstream class, the class name in
+        # the rule slot (Task 322, D1): one line per path grew the block with
+        # the laydown until no reader accepted it.
+        if ($r->{class} eq 'derived-upstream') { push @aside, $r->{rule}; next }
         push @out, sprintf('# excluded %d files (%d%%) %s %s',
-                           $r->{count}, $pct, $scrub_rule->($r->{rule}), $scrub->($r->{class}));
+                           $r->{count}, $pct->($r->{count}), $scrub_rule->($r->{rule}),
+                           $scrub->($r->{class}));
     }
+    push @out, sprintf('# excluded %d files (%d%%) derived-upstream derived-upstream',
+                       scalar @aside, $pct->(scalar @aside))
+        if @aside;
     for my $r (@$rules) {
         next unless $r->{dropped};
         push @out, sprintf('# dropped-rule %s %s %s',
@@ -2586,10 +2682,7 @@ sub render_context_block {
                        $production, $cap, $scrub->($over_cap ? 'yes' : 'no'));
 
     push @out, '# changeset-context: end';
-    # Encoded to UTF-8 BYTES on the way out: the summaries are characters and
-    # the diff body is bytes, and concatenating the two unencoded is what
-    # produces a mojibake artefact the reviewer then reads.
-    return encode_text(join("\n", @out) . "\n", 'the context block');
+    return (\@out, \@aside);
 }
 
 # One record field, scrubbed to the SAME closed set $SAFE_PATH enforces, not
@@ -2602,6 +2695,19 @@ sub scrub_token {
     my ($s) = @_;
     $s = 'unknown' unless defined $s && length $s;
     $s =~ s{[^A-Za-z0-9._/-]}{?}g;
+    return $s;
+}
+
+# A RULE is a pattern, not a path, so it is scrubbed to $SAFE_RULE's class
+# rather than $SAFE_PATH's. Using the path scrub would render every glob as
+# `??` (`t/**` as `t/??`), which is disclosure that names no rule. Every
+# declared rule, and every set-aside path, has already passed $SAFE_RULE, so
+# this only has to hold for the derived class, whose members are repo-relative
+# paths from a closed set.
+sub scrub_rule_token {
+    my ($s) = @_;
+    $s = 'unknown' unless defined $s && length $s;
+    $s =~ s{[^A-Za-z0-9._/*?\[\]-]}{?}g;
     return $s;
 }
 

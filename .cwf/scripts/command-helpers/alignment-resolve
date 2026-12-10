@@ -530,6 +530,14 @@ sub apply_path_filter {
         return @$all;
     }
 
+    # A block-only artefact is an empty changeset, not a fault, and git apply
+    # refuses a file holding no patch: so it is told apart before git runs.
+    # BLOCK-ONLY IS NOT A FAULT because every changeset artefact opens with a
+    # `# changeset-context:` block, unconditionally, so "no diff at all" is a
+    # file of several hundred bytes rather than one of zero. The block is the
+    # artefact saying what it excluded; it is not a broken path list.
+    return @$all if changeset_is_block_only($cs);
+
     my ($numstat, $rc) = capture_git({ stderr => 'inherit' }, 'apply', '--numstat', '-z', '--', $cs);
     if ($rc != 0) {
         push @defects, '(filter) (numstat-failed: filtering disabled)';
@@ -560,16 +568,8 @@ sub apply_path_filter {
     unless (%changed) {
         # An empty changeset file has nothing to filter against and is not a
         # fault; a NON-empty one yielding no paths is, and it is the case that
-        # would otherwise withhold everything.
-        #
-        # BLOCK-ONLY IS ALSO NOT A FAULT. Every changeset artefact now opens with
-        # a `# changeset-context:` block, unconditionally — so "no diff at all"
-        # is a file of several hundred bytes rather than a file of zero, and the
-        # `-s` test alone would raise a defect on every clean empty run. The
-        # block is the artefact saying what it excluded; it is not a broken path
-        # list.
-        push @defects, '(filter) (zero-paths: filtering disabled)'
-            if -s $cs && !changeset_is_block_only($cs);
+        # would otherwise withhold everything. Block-only was handled above.
+        push @defects, '(filter) (zero-paths: filtering disabled)' if -s $cs;
         return @$all;
     }
 
@@ -607,15 +607,31 @@ sub changeset_is_block_only {
     return 0 unless defined $bytes;
     my ($first, @rest) = split /^/, $bytes;
     return 0 unless defined $first && $first =~ /\A# changeset-context: v\d+ /a;
-    my $seen_end = 0;
+    my ($seen_end, $list, $want, $got) = (0, 'none', 0, 0);
     for my $line (@rest) {
         if ($seen_end) {
+            # The derived-upstream set-aside list (Task 322, D1): exactly one
+            # well-formed frame, directly after the terminator, holding as many
+            # paths as its header says, is still no diff.
+            if ($list eq 'none' && $line =~ /\A# set-aside-list: v1 derived-upstream ([0-9]+) paths\n?\z/a) {
+                ($list, $want) = ('open', $1);
+                next;
+            }
+            if ($list eq 'open') {
+                if ($line =~ /\A# set-aside \S+\n?\z/) { $got++; next }
+                return 0 unless $line =~ /\A# set-aside-list: end\n?\z/ && $got == $want;
+                $list = 'closed';
+                next;
+            }
             next if $line =~ /\A\s*\z/;     # trailing blank lines are not content
             return 0;
         }
-        $seen_end = 1 if $line =~ /\A# changeset-context: end\s*\z/;
+        if ($line =~ /\A# changeset-context: end\s*\z/) {
+            $seen_end = 1;
+            $list = 'none';
+        }
     }
-    return $seen_end;
+    return $seen_end && $list ne 'open' ? 1 : 0;
 }
 
 # The changeset lives in the shared /tmp scratch tree, OUTSIDE the git root by
