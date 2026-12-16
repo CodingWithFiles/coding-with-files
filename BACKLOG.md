@@ -11661,3 +11661,27 @@ Shape agreed in conversation: a general verification shim, not a check inside on
 - `cwf-seal waive` keeps one mode; the owner's own `!` line stays as the fallback (the hook judges only the agent's commands). Signing still adds proof on top.
 
 Reuse the removed `CWF::OwnerDialog` (at the Task 324 Baseline, 94381391), a working transcript reader. Reverses Task 324 c- D5 (waiver from the owner's own terminal).
+
+## Task: Seal chain trusts the working-tree Baseline Commit
+
+### UID: kpp4LJz8FjTrywvxhTrhyg
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 325 c-
+
+`CWF::Seal::task_context` reads a task's Baseline Commit from the working-tree `a-task-plan.md` (`baseline_get`), with no ancestry check and no rule against the line changing. `records` walks `baseline..HEAD`, so moving the line forward to a later commit drops earlier seals off the walk and narrows every closure comparison, the squash included, to work after the new baseline. The squash pathspec excludes every phase file, so the edit itself is never seen.
+
+Found by the Task 325 design review (security, round 3). Task 325 removes the one new gate that would have depended on the line (its j cutover reads the working-tree config instead) and makes a Baseline Commit change uncreditable by a j seal, but the existing exposure remains.
+
+Fix options: read the baseline from a sealed commit (plan-chain tip) and refuse when the working-tree value differs; or require the baseline to be an ancestor of HEAD and refuse any change to the line after a-'s checkpoint.
+
+## Task: Dead cutover keys and cache after Task 324
+
+### UID: GEvcbdYx8Na3ZCOL6UUPYw
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 325 d-
+
+Task 324 removed the only readers of `preserve-cutover-task` and `round-binding-cutover-task` (`_cutover` / `_preserve_cutover`). What is left: `%CUTOVER_DEFAULT`, `_configured_cutover`, `cutover_unconfigured`, an unread `%_cutover_cache` (TaskState.pm ~238–271), the `cwf-manage validate` CONFIG note (~1477–1498) that tells adopters to set keys that switch nothing on, and the security-review.md text about them.
+
+Found by the Task 325 implementation-plan review (best-practice, misalignment, improvements). Fix: delete the keys, the cache, the note and the doc text, or give the note a gate it describes.

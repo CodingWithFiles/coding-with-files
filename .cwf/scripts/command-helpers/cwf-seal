@@ -47,7 +47,7 @@ if ($cmd eq 'waive') {
 CWF::Common::attribution_ok($attr)
     or do { warn "$PROG: --co-developed-by is required, as $CWF::Common::ATTR_FORM\n"; exit 1 };
 my $ctx = eval { CWF::Seal::task_context($task) } or do { warn "$PROG: $@"; exit 1 };
-my @specs = CWF::Seal::chain_specs($ctx->{rel}, $chain);
+my @specs = CWF::Seal::work_specs($ctx->{rel}, $letter);
 chdir $ctx->{root} or do { warn "$PROG: cannot change to the repository root\n"; exit 1 };
 system('git', 'add', '-u', '--', @specs) == 0 or do { warn "$PROG: git add -u failed\n"; exit 1 };
 if (@add) {

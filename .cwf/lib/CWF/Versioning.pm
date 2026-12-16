@@ -29,6 +29,7 @@ our @EXPORT_OK = qw(
     base_path_status
     main_branch
     trunk_ref
+    differs_beyond_version
 );
 
 our $VERSION = '1.0.0';
@@ -80,6 +81,48 @@ my %CONFIG_PHRASE = (
     'symlink'      => 'is a symlink',
     'not-regular'  => 'is not a regular file',
 );
+
+# differs_beyond_version($octets_a, $octets_b) -> boolean (Task 325, c- D4):
+# whether two config blobs (undef: absent, read as {} as project_config_at
+# does) differ in anything but versioning.last_released. Unusable at either
+# end differs. Compared decoded: every reader of the config uses JSON::PP,
+# which keeps the last of duplicate keys, so this is what every reader sees.
+sub differs_beyond_version {
+    my @in = @_;
+    require JSON::PP;
+    return 0 if defined $in[0] && defined $in[1] && $in[0] eq $in[1];
+    my @d;
+    for my $o (@in) {
+        my $d = defined $o ? eval { JSON::PP->new->decode(CWF::IO::decode_text($o, 'config')) } : {};
+        return 1 unless ref $d eq 'HASH';
+        if (ref $d->{versioning} eq 'HASH') {
+            delete $d->{versioning}{last_released};
+            delete $d->{versioning} unless %{ $d->{versioning} };
+        }
+        push @d, $d;
+    }
+    return _json_same(@d) ? 0 : 1;
+}
+
+# Two decoded JSON values equal: same type, same keys, same scalars; a string
+# and a number that print alike differ, as the config's validators tell them apart.
+sub _json_same {
+    my ($x, $y) = @_;
+    return 0 if ref $x ne ref $y;
+    if (ref $x eq 'HASH') {
+        return 0 unless keys %$x == keys %$y;
+        for (keys %$x) { return 0 unless exists $y->{$_} && _json_same($x->{$_}, $y->{$_}) }
+        return 1;
+    }
+    if (ref $x eq 'ARRAY') {
+        return 0 unless @$x == @$y;
+        for (0 .. $#$x) { return 0 unless _json_same($x->[$_], $y->[$_]) }
+        return 1;
+    }
+    return !defined $x && !defined $y if !defined $x || !defined $y;
+    return 0 if !CWF::IO::is_str($x) != !CWF::IO::is_str($y);
+    return "$x" eq "$y";
+}
 
 sub config_problem_phrase {
     my ($token) = @_;

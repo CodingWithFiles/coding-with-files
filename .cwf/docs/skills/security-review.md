@@ -7,7 +7,9 @@ This doc owns the CWF threat model and the prompts for the security-review subag
 Two callers:
 
 1. **Plan phase** — row 4 of the criteria-lookup table in `.cwf/docs/skills/plan-review.md`. The plan SKILLs (`cwf-{requirements,design,implementation}-plan`) inherit it automatically by following the plan-review procedure.
-2. **Exec phase** — Step 8 (Security Review) of `cwf-implementation-exec/SKILL.md` and `cwf-testing-exec/SKILL.md`. Each invokes one Agent call with the prompt template in §"Exec-phase prompt template" below.
+2. **Exec phase** — Step 8 (Security Review) of `cwf-implementation-exec/SKILL.md` and `cwf-testing-exec/SKILL.md`, and the
+   retrospective's privacy round ([retrospective-extras.md](retrospective-extras.md#privacy-round-step-9a)),
+   which launches the privacy reviewer alone. Each invokes one Agent call with the prompt template in §"Exec-phase prompt template" below.
 
 Both callers grant the subagent `Read`, `Grep`, `Glob`, `LSP`, and `Bash` per `.cwf/docs/conventions/subagent-tool-selection.md`. `Bash` is retained as a **guided last resort** — for running `.cwf/scripts/command-helpers/cwf-markdown-reader` (a Bash-run Perl script) or `rg` when the Grep tool can't express a search — not because the review needs to mutate state. Task 247 changed the premise here but not the conclusion: the reader is now CwF's own signed helper rather than a personally-installed skill, so it is guaranteed present — but it is still a Perl script run through Bash, so the grant is still what makes it reachable. The tool-tier guidance steers reviewers to `Read`/`Grep`/`Glob`/`LSP` and skills first; raw Bash is the bottom tier. No `Edit`, no `Write` is granted, so the subagent forms judgements but does not write files; state-mutation avoidance now rests on guidance plus the absence of `Edit`/`Write` rather than on the absence of `Bash`.
 
@@ -30,9 +32,10 @@ The exec-phase subagent reviews the changeset constructed by:
 .cwf/scripts/command-helpers/security-review-changeset --phase-stem=<stem>
 ```
 
-where `<stem>` is the calling phase's stem (`implementation-exec` or `testing-exec`). The helper is **agent-invoked**: run it exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep` boilerplate. It writes the full changeset to a per-task `.out` file and prints the confirmation line `security-review-changeset: wrote <N> lines to <abs-path>` on stdout — the agent Reads that file rather than capturing a diff from stdout. There is exactly **one** confirmation line on every exit. An over-cap breach (exit 2) adds no second line and no second artefact — it stops the phase and runs no reviewer (see § "Over-cap: the phase stops, and no reviewer runs").
+where `<stem>` is the calling phase's stem (`implementation-exec`, `testing-exec` or
+`retrospective`). The helper is **agent-invoked**: run it exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep` boilerplate. It writes the full changeset to a per-task `.out` file and prints the confirmation line `security-review-changeset: wrote <N> lines to <abs-path>` on stdout — the agent Reads that file rather than capturing a diff from stdout. There is exactly **one** confirmation line on every exit. An over-cap breach (exit 2) adds no second line and no second artefact — it stops the phase and runs no reviewer (see § "Over-cap: the phase stops, and no reviewer runs").
 
-This helper is the **single source of truth** for changeset construction (the diff anchor, the output file, and the review cap) in CWF. Both exec SKILLs invoke the helper rather than inlining a pathspec or anchor.
+This helper is the **single source of truth** for changeset construction (the diff anchor, the output file, and the review cap) in CWF. Its callers invoke the helper rather than inlining a pathspec or anchor.
 
 ### The rule
 
@@ -64,7 +67,10 @@ commits; the chain, its tip rule and what makes a seal pass are defined once in 
 glossary ([seal](../glossary.md#seal)). For the exec chain the work under review is
 every tracked path except the task's `f-`…`j-` phase files, round output
 (`plan-reviews/`, `changeset-reviews/`) and `BACKLOG.md`, so `f-`'s first round also
-reviews the `e-` test plan.
+reviews the `e-` test plan. `j-`'s window (`--phase-stem=retrospective`) is the
+bookkeeping only: the task's phase files, `CHANGELOG.md`, `BACKLOG.md` and the project
+config, read by the privacy reviewer alone
+([retrospective-extras.md](retrospective-extras.md#privacy-round-step-9a)).
 
 - **Committed work only.** The producer refuses `uncommitted` when the working tree
   or index differs from `HEAD` in the work under review. Commit it first:
@@ -1124,13 +1130,14 @@ failure.
 
 ### Closure, and what counts as a change after the round
 
-Closing a phase that keeps rounds (`b`, `c`, `d`, `f`, `g`) refuses when the chain's
+Closing a phase that keeps rounds (`b`, `c`, `d`, `f`, `g`, `j`) refuses when the chain's
 tip review seal has unresolved findings, or when any work under review differs
 from the tip, in the working tree, the index, or as an untracked file below the
 top level ([The closure gate](checkpoint-commit.md#the-closure-gate)). For the exec chain the
 task's `f-`…`j-` phase files, round output and `BACKLOG.md` are not work under
-review, so recording the round's outcome in the phase file is not a change. Any
-other edit after the seal is: commit it with `cwf-seal work` and run a review
+review, so recording the round's outcome in the phase file is not a change; `j-`
+is the exception, where after its seal only its masked lines may change
+([seal](../glossary.md#seal)). Any other edit after the seal is: commit it with `cwf-seal work` and run a review
 round, or the owner waives. Filling a kept report's `# Author Response` region is
 not a change either; the [body bound](../glossary.md#body-bound) keeps the
 reviewer's bytes fixed.

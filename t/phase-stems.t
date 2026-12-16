@@ -71,12 +71,12 @@ subtest 'TC-2: pure pairing' => sub {
         is(CWF::TaskLayout::phase_group_of("$type-plan"), 'plan', "$type-plan group");
         is(CWF::TaskState::round_stem_of($letter), "$type-plan", "round_stem_of($letter)");
     }
-    for my $stem (qw(implementation-exec testing-exec)) {
+    for my $stem (qw(implementation-exec testing-exec retrospective)) {
         is(CWF::TaskLayout::review_token_of($stem), $stem, "$stem token");
         is(CWF::TaskLayout::phase_group_of($stem), $stem, "$stem group");
         is(CWF::TaskState::round_stem_of($table->{changeset}{$stem}), $stem, "round_stem_of $stem");
     }
-    for my $stem (qw(task-plan testing-plan rollout maintenance retrospective nope)) {
+    for my $stem (qw(task-plan testing-plan rollout maintenance nope)) {
         is(CWF::TaskLayout::review_token_of($stem), undef, "$stem: no token");
         is(CWF::TaskLayout::phase_group_of($stem), undef, "$stem: no group");
     }
@@ -90,7 +90,7 @@ subtest 'TC-2: pure pairing' => sub {
     my %known = map { $_ => 1 } @TEN;
     my @limit = grep { $_ ne 'review' } CWF::TaskState::_round_limit_stems();
     is(scalar(grep { !$known{$_} } @limit), 0, 'round-limit stems are known stems');
-    is(scalar @limit, 5, 'one per round-keeping phase');
+    is(scalar @limit, 6, 'one per round-keeping phase');
 
     $table->{plan}{design} = 'x';
     is(CWF::WorkflowFiles::round_table()->{plan}{design}, 'c', 'round_table returns a copy');
@@ -101,7 +101,7 @@ subtest 'TC-3: resolve_phase_selector' => sub {
     my %ok = (
         'plan' => 'plan', 'implementation-exec' => 'implementation-exec',
         'testing-exec' => 'testing-exec', 'design-plan' => 'plan', 'c' => 'plan',
-        'd' => 'plan', 'f' => 'implementation-exec', 'g' => 'testing-exec',
+        'd' => 'plan', 'f' => 'implementation-exec', 'g' => 'testing-exec', 'j' => 'retrospective',
         'implementation-ex*' => 'implementation-exec', 'd*-plan' => 'plan',
         '?esign-plan' => 'plan', 'r*-plan' => 'plan',
     );
@@ -109,7 +109,7 @@ subtest 'TC-3: resolve_phase_selector' => sub {
         my ($g, $why) = CWF::TaskLayout::resolve_phase_selector($v, $dir);
         is($g, $ok{$v}, "'$v' -> $ok{$v}") or diag($why);
     }
-    for my $v ('*-exec', '*-plan', '*', 'task-plan', 'testing-plan', 'a', 'e', 'h', 'i', 'j',
+    for my $v ('*-exec', '*-plan', '*', 'task-plan', 'testing-plan', 'a', 'e', 'h', 'i',
                'nope', '.*', '[a-z]*', '(plan)', 'plan|x', '../x', 'plan/../../x', '') {
         my ($g, $why) = CWF::TaskLayout::resolve_phase_selector($v, $dir);
         is($g, undef, "'$v' refused");

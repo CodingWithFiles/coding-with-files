@@ -816,10 +816,11 @@ sub _roster_key {
 #   .claude/skills/cwf-implementation-exec/SKILL.md   (five)
 #   .claude/skills/cwf-testing-exec/SKILL.md          (two — this override)
 #   .cwf/docs/skills/plan-review.md                   (five, fifth conditional)
+#   .cwf/docs/skills/retrospective-extras.md          (privacy only, Task 325)
 # `our` for the same reason as @REVIEW_LENSES: unexported and outside the
 # documented interface, but t/checkpoint-anchor.t must be able to `local` an
 # empty entry to prove the empty-set guard actually fires.
-our %PHASE_LENS_OVERRIDE = ( g => ['Security', 'Best-Practice', 'Privacy'] );
+our %PHASE_LENS_OVERRIDE = ( g => ['Security', 'Best-Practice', 'Privacy'], j => ['Privacy'] );
 
 # The privacy lens (Task 317) is expected from the first task created after it
 # shipped. A phase of an earlier task was reviewed before the lens existed, so
@@ -834,7 +835,8 @@ use constant PRIVACY_LENS_CUTOVER => 318;
 sub expected_lenses {
     my ($letter, $vintage) = @_;
     my $set = $PHASE_LENS_OVERRIDE{$letter} // \@REVIEW_LENSES;
-    return $set if defined $vintage && $vintage >= PRIVACY_LENS_CUTOVER;
+    # j's only lens is Privacy: an adopter's task numbers may sit below the cutover.
+    return $set if $letter eq 'j' || (defined $vintage && $vintage >= PRIVACY_LENS_CUTOVER);
     return [grep { $_ ne 'Privacy' } @$set];
 }
 
@@ -1083,7 +1085,7 @@ my %ROUND_LETTER = %{ CWF::WorkflowFiles::round_table() };
 my %KEEPS_ROUNDS = (
     '1.0' => {}, '2.0' => {},
     '2.1' => { map { $_ => 1 } qw(d f g) },
-    '2.2' => { map { $_ => 1 } qw(b c d f g) },
+    '2.2' => { map { $_ => 1 } qw(b c d f g j) },
 );
 
 # D13 (Task 302.6): the v2.1 path is deprecated. Once per process, on stderr
@@ -2755,6 +2757,9 @@ sub finding_resolution_refusal {
     return (REFUSAL_ROUND_NOT_TERMINAL, {}) if $every_terminal && round_shape($rec) ne ROUND_TERMINAL;
     my @findings = _flags_owed_round($letter, [$latest], $every_terminal);
     return () unless @findings;
+    # Every j finding is the owner's (Task 325, c- D6): j's text is the one
+    # read for private data, so no agent flag closes it.
+    return (REFUSAL_FINDING_UNRESOLVED, {route => 'owner'}) if $letter eq 'j';
 
     my $task_dir = dirname(File::Spec->rel2abs($file_path));
     my ($res, $rwhy) = resolutions_read($task_dir, family => round_family($letter, $task_dir),
@@ -3483,6 +3488,7 @@ sub _limit_decision {
         or return $owner->('unreadable', "round $latest->{key}: " . ($latest->{why} // 'unusable'));
     my @findings = sort grep { $rec->{lenses}{$_} eq 'findings' } keys %{ $rec->{lenses} };
     return ('not-at-limit') unless @findings;
+    return $owner->('raised', "a retrospective finding is the owner's: @findings") if $letter eq 'j';
 
     # Step 1: every record the decision reads.
     my ($first) = @{ $c->{counted_runs} };

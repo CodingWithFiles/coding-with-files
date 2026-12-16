@@ -161,12 +161,12 @@ sub create_gates {
     my @blocked = nonterminal_children($num, $base);
     die format_blocked($num, 'j', \@blocked) if @blocked;
     my $dir = refuse_task_record_gaps($num, $top, $rel);
-    # b- FR4 (Task 324): no code after the exec chain's tip; j-'s phase-file
-    # prose is not code, so it does not count.
+    # b- FR4 (Task 324): no work after the exec chain's tip; since Task 325
+    # j-'s prose counts too, unless a j seal covers it.
     require CWF::Seal;
     # The success flag, never $@, tells a refusal from a die (an empty list is "may close").
     my ($cause, $route);
-    eval { ($cause, $route) = CWF::Seal::closure({ full_path => $dir, num => $num }, 'g', squash => 1); 1 }
+    eval { ($cause, $route) = CWF::Seal::closure({ full_path => $dir, num => $num }, 'j', squash => 1); 1 }
         or ($cause, $route) = ('the seal chain cannot be read: ' . (($@ // '') =~ s/\s+\z//r || 'unknown error'),
                                'fix the cause and re-run');
     if (defined $cause) {

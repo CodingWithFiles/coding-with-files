@@ -1725,7 +1725,7 @@ subtest 'TC-2.22 (302.2, 302.6): the step-letter table agrees with the wf file n
 };
 
 subtest 'TC-2.22a (302.6): which letters keep rounds, by format version' => sub {
-    my %want = ('1.0' => '', '2.0' => '', '2.1' => 'dfg', '2.2' => 'bcdfg');
+    my %want = ('1.0' => '', '2.0' => '', '2.1' => 'dfg', '2.2' => 'bcdfgj');
     my %dir = ('2.1' => versioned_task('2.1'), '2.2' => versioned_task('2.2'),
                '2.0' => versioned_task('2.0', qw(a-plan.md d-implementation.md)),
                '1.0' => versioned_task(undef, 'plan.md'));

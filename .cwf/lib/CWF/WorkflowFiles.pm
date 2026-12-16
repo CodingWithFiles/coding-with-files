@@ -133,7 +133,7 @@ sub is_supported_type {
 # readers get copies, so no importer can change them (Task 306, D2).
 my %PLAN_SHAPED = (b => 'requirements', c => 'design', d => 'implementation');
 my %ROUND_LETTER = (
-    changeset => { 'implementation-exec' => 'f', 'testing-exec' => 'g' },
+    changeset => { 'implementation-exec' => 'f', 'testing-exec' => 'g', 'retrospective' => 'j' },
     plan      => { reverse %PLAN_SHAPED },
 );
 

@@ -689,7 +689,7 @@ our %RUN_MARKER = (
         basename => 'changeset-review-run',
         record   => 'review-capture-record-changeset',
         lock     => 'review-capture-changeset.lock',
-        phases   => { map { $_ => 1 } qw(implementation-exec testing-exec) },
+        phases   => { map { $_ => 1 } qw(implementation-exec testing-exec retrospective) },
     },
     plan => {
         basename => 'plan-review-run',

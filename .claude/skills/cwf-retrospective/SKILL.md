@@ -53,7 +53,9 @@ allowed-tools:
 
 **Step 8**: Update CHANGELOG.md and BACKLOG.md. Read `.cwf/docs/skills/retrospective-extras.md#changelogmd-and-backlogmd-update-step-8` for the full workflow.
 
-**Step 9**: Bump version. Run `.cwf/scripts/command-helpers/cwf-version-bump --task-num={current_task_num}`. Honours `phase_config.retrospective.bump_version` in `cwf-project.json` (default: true). On `bumped: v{X}`, the resulting `cwf-project.json` change is staged together with `j-retrospective.md` for the j-phase checkpoint. On `skipped` or `already at v{X}`, nothing further to stage. For a subtask (decimal `current_task_num`) the helper is a deterministic no-op reporting `skipped: ...` — version actions apply to top-level tasks only. See `.cwf/docs/workflow/versioning-standard.md`.
+**Step 9**: Bump version. Run `.cwf/scripts/command-helpers/cwf-version-bump --task-num={current_task_num}`. Honours `phase_config.retrospective.bump_version` in `cwf-project.json` (default: true). On `bumped: v{X}`, the resulting `cwf-project.json` change is committed by the privacy round (Step 9a). For a subtask (decimal `current_task_num`) the helper is a deterministic no-op reporting `skipped: ...` — version actions apply to top-level tasks only. See `.cwf/docs/workflow/versioning-standard.md`.
+
+**Step 9a**: Privacy round. Read `.cwf/docs/skills/retrospective-extras.md#privacy-round-step-9a` and follow it: one privacy reviewer signs off j-'s work, and every j finding goes to the owner. Then the retrospective checkpoint commit (`.cwf/docs/skills/retrospective-extras.md#retrospective-checkpoint-commit`).
 
 **Step 10**: Create checkpoints branch and squash. Read `.cwf/docs/skills/retrospective-extras.md#checkpoints-branch-and-squash-step-10` for the full workflow.
 
@@ -70,5 +72,6 @@ allowed-tools:
 - [ ] Task verified at 100% via `/cwf-status`
 - [ ] CHANGELOG.md and BACKLOG.md updated
 - [ ] `cwf-version-bump` invoked (Step 9); outcome reported
+- [ ] Privacy round sealed, or the owner's waiver recorded; each j finding put to the owner (Step 9a)
 - [ ] Checkpoints branch created, commits squashed
 - [ ] `cwf-version-tag` invoked (Step 11); outcome reported

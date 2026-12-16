@@ -819,7 +819,7 @@ exec SKILLs, and a second name for it in any one of them is how a contract drift
 
 The refusal that stands between a review round and a **phase** being marked Finished:
 `cwf-checkpoint-commit` and `cwf-set-status` both exit 4, before writing the status, for a
-phase that keeps rounds (`b`, `c`, `d`, `f`, `g`) when the chain's tip review
+phase that keeps rounds (`b`, `c`, `d`, `f`, `g`, `j`) when the chain's tip review
 [seal](#seal) has unresolved findings, or when any work under review (working tree,
 index, or an untracked file below the top level) differs from the tip. Each refusal prints its cause and
 one route: commit with `cwf-seal work` and run a review round, or the owner's
@@ -1329,7 +1329,7 @@ A task's **format version** is the `- **Template Version**:` its phase files car
 (`2.1`, or `2.2` for tasks created since Task 302.6), read by one function,
 `CWF::TaskPath::detect_format`: phase files that disagree, or none it can
 recognise, are refused, never guessed. It decides which review rules apply: in
-v2.2 every reviewed phase (`b-`, `c-`, `d-`, `f-`, `g-`) keeps rounds with the same
+v2.2 every reviewed phase (`b-`, `c-`, `d-`, `f-`, `g-`, `j-`) keeps rounds with the same
 mechanics. Its **layout version** is what its file names and phase set follow,
 `CWF::WorkflowFiles::layout_version_of` of the format version; v2.2 keeps v2.1's.
 New tasks take the pool's format version, and a subtask's parent must be at it.
@@ -1354,7 +1354,8 @@ close](#agent-close)) once every [finding](#finding) of the latest round has a
 finding](#security-finding), is `applied` on one in `g-`, or a security finding is
 flagged `backlog` (it is not [settled](#settled-finding)); then `control` sends the
 phase to the owner. At the limit the owner's route is a waiver ([code-review
-waiver](#code-review-waiver)), which restarts the count.
+waiver](#code-review-waiver)), which restarts the count. The closure gate reads the
+same decision, so an agent close commits. Every `j-` finding goes to the owner.
 
 ## at the limit
 
@@ -1727,8 +1728,9 @@ reviewed by the next reviewed phase.
 
 The range a single [seal](#seal) covers: from its `CwF-Start` (the previous tip, or
 the task's Baseline Commit) to its `CwF-End` (its parent). The producer's window is
-the chain's current tip to `HEAD`, limited to the chain's work under review. A
-broken seal's range falls into the next window.
+the chain's current tip to `HEAD`, limited to the chain's work under review; `j-`'s
+window is the bookkeeping only (see [seal](#seal)). A broken seal's range falls into
+the next window.
 
 ---
 
@@ -1748,11 +1750,18 @@ key](#run-key) is that directory's name. A waiver seal changes no files. An unkn
 or repeated `CwF-*` trailer fails the seal; other trailers are ignored.
 
 **Chains.** The plan chain is phases `b`–`e`, and its work under review is the
-task's `a-`…`e-` phase files. The exec chain is `f`, `g`; its work under review is
+task's `a-`…`e-` phase files. The exec chain is `f`, `g`, `j`; its work under review is
 every tracked path except the task's `f-`…`j-` phase files, round output
 (`plan-reviews/`, `changeset-reviews/`) and `BACKLOG.md`, so `f-`'s first round
-also reviews the `e-` test plan. The squash checks the exec chain with all `a`–`j`
-phase files left out, so `j-`'s prose does not reopen it.
+also reviews the `e-` test plan.
+
+**The retrospective's sign-off** (Task 325). `j-` keeps one-lens rounds: the privacy
+reviewer reads the bookkeeping (the task's phase files, `CHANGELOG.md`, `BACKLOG.md`
+and the project config) from the exec tip. A `j` seal passes only when its range
+changes nothing else: no other path, no config key but the released version, no moved
+Baseline Commit. After it, only `j-`'s masked Status and Next Action lines, its review
+records and its round's own directory may change; `closure(j)` and the squash both
+check that. With no `j` seal, both refuse while any bookkeeping is unread.
 
 **The tip** of a chain is the newest passing seal whose `CwF-Start` walk, through
 passing seals, reaches the task's Baseline Commit; else the baseline. A seal

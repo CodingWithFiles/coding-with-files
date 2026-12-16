@@ -51,7 +51,11 @@ This is the normative statement, and it lives here because closure is what this
 document owns. Everywhere else cites it.
 
 The gate applies to the phases that keep rounds: `b`, `c`, `d` (the plan chain) and
-`f`, `g` (the exec chain). It reads the chain's tip [seal](../glossary.md#seal) — git
+`f`, `g`, `j` (the exec chain). For `j` it also refuses unread bookkeeping and any change
+after the `j` seal but `j-`'s masked lines, and every `j` finding goes to the owner
+([seal](../glossary.md#seal)). At the [round limit](../glossary.md#round-limit) the
+gate takes `control`'s limit decision: an agent close commits, an owner condition
+refuses with its text and the waiver line. It reads the chain's tip [seal](../glossary.md#seal) — git
 commits, not phase-file records. Both `cwf-checkpoint-commit` and `cwf-set-status`
 refuse with **exit 4**, *before* writing the status, and neither commits anything.
 

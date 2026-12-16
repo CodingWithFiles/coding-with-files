@@ -2,6 +2,28 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 325: retrospective sign off by privacy reviewer
+
+### Status: Complete (2026-12-16)
+### Impact: The retrospective was never reviewed; now one privacy reviewer signs off j-, and closure and the squash refuse until a j seal or the owner's waiver covers it. The closure gate also accepts an agent close at the round limit.
+
+### Changes
+- j- has a review chain: one privacy lens, a bookkeeping-only window, every finding to the owner.
+- A j seal fails on any non-bookkeeping path, an inexact name, or a non-plain-file mode.
+- Closure takes an agent close at the round limit when the tip is the newest seal.
+- 1.8 active hours against 5.7 estimated; 189 net production lines against a 150 cap.
+
+### Retired Backlog Items
+#### Closure refuses an agent close at the round limit
+
+<!-- UID: T8Ubn0YjpkW6MnTgvTSVTA -->
+
+At the round limit, `workflow-manager control` answers `continue` / `agent close: every finding is flagged; commit the phase`, but `cwf-checkpoint-commit` refuses the same phase with `finding-unresolved, route fix`. The closure gate (`CWF::Seal::closure` → `CWF::TaskState::finding_resolution_refusal`) has no at-limit branch: an `applied` flag on the tip review seal's round always reads as route `fix`, though no further round may open. So any reviewed phase whose last-allowed round has applied findings cannot close without an owner waiver, contrary to the documented agent close (glossary `agent close`, `round limit`).
+
+Reproduced in Task 325 b-: round 3 of 3 (run d8ce173f9f50-1797421336), five findings flagged `applied`; control said agent close; checkpoint commit refused.
+
+Fix: the closure gate should take the same limit decision `control` takes (`limit_decision`), so an at-limit round with every finding flagged closes.
+
 ## Task 324: git native sealed review change management
 
 ### Status: Complete (2026-12-16)

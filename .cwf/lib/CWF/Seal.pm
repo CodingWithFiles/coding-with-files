@@ -6,19 +6,20 @@ use strict;
 use warnings;
 use utf8;
 use CWF::Common ();
+use List::Util ();
 use Exporter 'import';
 our @EXPORT_OK = qw(parse tip_of chain_of chain_specs);
 
 my $SHA = qr/\A[0-9a-f]{40}\z/a;
 my %TRAILER = (Seal => qr/\A(?:review|waiver)\z/, Phase => qr/\A[a-j]\z/, Start => $SHA, End => $SHA);
 # A chain's letters are the round table's: plan = the plan family, exec = changeset.
-my %FAMILY = (plan => 'plan', exec => 'changeset', squash => 'changeset');
+my %FAMILY = (plan => 'plan', exec => 'changeset');
 sub _letters {
     require CWF::WorkflowFiles;
     return values %{ CWF::WorkflowFiles::round_table()->{ $FAMILY{ $_[0] } } };
 }
 
-# The chain a phase letter belongs to, or undef (a, h, i, j).
+# The chain a phase letter belongs to, or undef (a, e, h, i).
 sub chain_of {
     my ($letter) = @_;
     for my $c (qw(plan exec)) { return $c if grep { $_ eq ($letter // '') } _letters($c) }
@@ -33,15 +34,46 @@ sub waive_line {
 
 # Pathspecs of the work under review (c- D1, as amended at f-): plan = the
 # task's a-e phase files; exec = every path but the f-j phase files, round
-# output and BACKLOG.md, so f- reviews the test plan with the code; squash =
-# exec without any phase file, so j-'s prose does not reopen it.
+# output and BACKLOG.md, so f- reviews the test plan with the code.
+# bookkeeping = what a j seal may sign off (Task 325, c- D2): the phase files,
+# CHANGELOG, BACKLOG and the project config; non-bookkeeping = the rest, less
+# round output; all = every path but round output (exec plus bookkeeping: what
+# j- and the squash judge when no j seal covers them, and what a j waiver shows).
 sub chain_specs {
     my ($task_rel, $chain) = @_;
     return (":(top,glob)$task_rel/[a-e]-*.md") if $chain eq 'plan';
-    my @out = (':(top)', map({ ":(top,glob,exclude)$task_rel/**/$_-reviews/**" } qw(plan changeset)),
-               ':(top,literal,exclude)BACKLOG.md',
-               ":(top,glob,exclude)$task_rel/[" . ($chain eq 'squash' ? 'a' : 'f') . '-j]-*.md');
-    return @out;
+    require CWF::Versioning;
+    my @book = (":(top,glob)$task_rel/[a-j]-*.md", map { ":(top,literal)$_" } _book_names());
+    return @book if $chain eq 'bookkeeping';
+    my @rounds = map { ":(top,glob,exclude)$task_rel/**/$_-reviews/**" } qw(plan changeset);
+    return (':(top)', @rounds) if $chain eq 'all';
+    return (':(top)', @rounds, map { s/\A:\(top,/:(top,exclude,/r } @book) if $chain eq 'non-bookkeeping';
+    return (':(top)', @rounds, ':(top,literal,exclude)BACKLOG.md', ":(top,glob,exclude)$task_rel/[f-j]-*.md");
+}
+
+# The bookkeeping files outside the task directory, by exact name: the one list
+# chain_specs and _is_bookkeeping both build from.
+sub _book_names {
+    require CWF::Versioning;
+    return ('CHANGELOG.md', 'BACKLOG.md', CWF::Versioning::config_shown());
+}
+
+# Whether $path is exactly a bookkeeping name: the specs above over-match, as a
+# literal pathspec also matches files below a same-named directory.
+sub _is_bookkeeping {
+    my ($task_rel, $path) = @_;
+    return 1 if List::Util::any { $path eq $_ } _book_names();
+    return $path =~ m{\A\Q$task_rel\E/[a-j]-[^/]*\.md\z} ? 1 : 0;
+}
+
+# The specs work at $letter commits and its window reads: j's bookkeeping, else
+# its chain's. One choice for cwf-seal work and the producer.
+sub work_specs {
+    my ($task_rel, $letter) = @_;
+    return chain_specs($task_rel, 'bookkeeping') if ($letter // '') eq 'j';
+    # An empty list would be every path to git: refuse instead.
+    my $chain = chain_of($letter) // die "phase " . ($letter // '') . " has no review chain\n";
+    return chain_specs($task_rel, $chain);
 }
 
 # parse({sha, parents => [..], message, paths => [[status, path], ..]}, $task_rel)
@@ -219,6 +251,15 @@ sub records {
                         message => $msg, paths => \@p }, $ctx->{rel});
         next unless defined $s->{phase} && $letters{ $s->{phase} };
         $s->{problem} //= _round_problem($ctx, $s, \@p) if $s->{kind} eq 'review';
+        # A j seal signs off bookkeeping only (c- D4); a failure fails this seal alone.
+        if ($s->{kind} eq 'review' && $s->{phase} eq 'j' && !defined $s->{problem}) {
+            my @off;
+            if (eval { @off = bookkeeping_offenders($ctx, $s->{start}, $s->{end}); 1 }) {
+                $s->{problem} = 'a j seal covers what it cannot sign off (code, a config change beyond'
+                    . ' the version, a moved baseline, or a file that is not plain text): ' . _show(\@off) if @off;
+            }
+            else { my $err = $@; $s->{problem} = 'the j range cannot be read: ' . ($err =~ s/\s+\z//r) }
+        }
         $s->{problem} //= 'signature does not verify' if $level eq 'required' && !verify($ctx->{root}, $sha);
         $s->{pass} = !defined $s->{problem};
         push @out, $s;
@@ -249,7 +290,52 @@ sub _round_problem {
         return "lens $lens is $st" if $st eq 'missing' || $st eq 'error' || $st eq 'capture-absent';
         return "lens $lens has findings but no report" if $st =~ /\Afindings/ && !$in{"$s->{dir}/$lens.md"};
     }
+    # A lens outside the phase's full set (any vintage) is not this phase's round.
+    my %full = map { lc($_) => 1 }
+        @{ CWF::TaskState::expected_lenses($s->{phase}, CWF::TaskState::PRIVACY_LENS_CUTOVER()) };
+    for my $lens (sort keys %state) {
+        return 'lens ' . CWF::Common::printable($lens) . ' is not in the phase\'s set' unless $full{$lens};
+    }
     return undef;
+}
+
+# The paths in $from..$to a j seal cannot sign off (c- D3/D4): any path but the
+# bookkeeping; the config when it changed beyond its version; a-task-plan.md
+# when its Baseline Commit moved, or is unreadable at either end. Dies when
+# the range cannot be read.
+sub bookkeeping_offenders {
+    my ($ctx, $from, $to) = @_;
+    my $root = $ctx->{root};
+    my @off = grep { length } split /\0/, _git($root, 'diff', '--name-only', '-z', '--no-renames',
+        $from, $to, '--', chain_specs($ctx->{rel}, 'non-bookkeeping'));
+    # A bookkeeping match must be exactly a bookkeeping name (a literal
+    # pathspec also matches files below a same-named directory), and must not
+    # become anything but a plain file: a symlink, a gitlink or a new mode is
+    # not text j- wrote.
+    my $cfg = CWF::Versioning::config_shown();
+    my @raw = split /\0/, _git($root, 'diff', '--raw', '-z', '--no-renames', $from, $to, '--',
+                               chain_specs($ctx->{rel}, 'bookkeeping'));
+    while (my ($meta, $path) = splice @raw, 0, 2) {
+        my ($old, $new) = $meta =~ /\A:([0-7]{6}) ([0-7]{6}) /a or die "git diff --raw output unreadable\n";
+        push @off, $path unless _is_bookkeeping($ctx->{rel}, $path);
+        push @off, $path unless $new eq '100644' || $new eq '000000';
+    }
+    push @off, $cfg if CWF::Versioning::differs_beyond_version(map { _blob($root, $_, $cfg) } $from, $to);
+    my $plan = "$ctx->{rel}/a-task-plan.md";
+    my @base = map {
+        my $o = _blob($root, $_, $plan);
+        defined $o ? (CWF::TaskState::baseline_from_lines([split /^/, $o]))[0] : undef
+    } $from, $to;
+    push @off, $plan unless defined $base[0] && defined $base[1] && $base[0] eq $base[1];
+    my %seen;
+    return sort grep { !$seen{$_}++ } @off;
+}
+
+# The octets of $path at $commit, or undef when the commit has no such file.
+sub _blob {
+    my ($root, $commit, $path) = @_;
+    return undef unless length _git($root, 'ls-tree', '-z', '--full-tree', $commit, '--', $path);
+    return _git($root, 'cat-file', 'blob', "$commit:$path");
 }
 
 # ($tip_sha, $tip_seal|undef, \@walk) for $chain.
@@ -266,7 +352,7 @@ sub tip {
 # device files are the sandbox's placeholders, never work.
 sub changed_since {
     my ($ctx, $tip, $chain) = @_;
-    my @specs = chain_specs($ctx->{rel}, $chain);
+    my @specs = ref $chain ? @$chain : chain_specs($ctx->{rel}, $chain);
     my $root = $ctx->{root};
     my %p;
     $p{$_} = 1 for grep { length } map { split /\0/ }
@@ -281,37 +367,91 @@ sub changed_since {
 # ($cause, $route). Dies (callers refuse) when history cannot be read.
 sub closure {
     my ($task, $letter, %o) = @_;
-    my $chain = $o{squash} ? 'squash' : chain_of($letter);
+    my $chain = $o{squash} ? 'exec' : chain_of($letter);
     require CWF::TaskState;
     return () unless $o{squash} || (defined $chain
         && CWF::TaskState::keeps_rounds(CWF::TaskPath::detect_format($task->{full_path}), $letter));
     my $ctx = task_context($task);
     my $level = level($ctx->{root});
-    my ($tip, $seal) = tip($ctx, $chain, $level);
+    my ($tip, $seal, undef, $recs) = tip($ctx, $chain, $level);
     my $waive = waive_line($ctx->{num}, $letter, CWF::Common::head_commit($ctx->{root}));
     # Only this phase's own review seal: another phase's tip resolved its
-    # findings at its own closure.
-    if (!$o{squash} && $seal && $seal->{kind} eq 'review' && $seal->{phase} eq $letter
+    # findings at its own closure. The squash asks for j, the last phase, so a
+    # j round's findings hold it too.
+    if ($seal && $seal->{kind} eq 'review' && $seal->{phase} eq $letter
         && CWF::TaskState::resolves_findings($letter, $task->{full_path})) {
         my $family = CWF::TaskState::letter_family($letter);
         my ($wf, $why) = CWF::TaskState::review_wf_file($ctx->{dir}, family => $family,
             phase => CWF::TaskState::round_phase($family, $letter));
         die "the phase file of $letter cannot be found ($why)\n" unless defined $wf;
-        my @r = CWF::TaskState::finding_resolution_refusal($wf, $letter,
-                                                           seal => $seal, root => $ctx->{root});
+        # At the round limit the limit decision answers, as control does (c- D6, FR8).
+        my ($ans, $d) = CWF::TaskState::limit_decision($ctx->{dir}, $family, $letter, $wf);
+        # The decision reads the newest round, passing or not: it may close only
+        # when that round is the tip's.
+        my $newest = List::Util::first { $_->{kind} eq 'review' && $_->{phase} eq $letter } @$recs;
+        $ans = 'not-at-limit' if $ans eq 'agent-close' && $newest->{sha} ne $seal->{sha};
+        if ($ans eq 'owner') {
+            my $q = CWF::TaskState::owner_question(undef, undef, undef, [$ans, $d]);
+            return ("the round limit is reached: $q->[1]", "the owner runs: $waive");
+        }
+        return ('the last round has unflagged findings at the round limit',
+                'record a flag for each finding (cwf-record-finding-resolution)')
+            if $ans eq 'flags-pending';
+        my @r = $ans eq 'agent-close' ? ()
+              : CWF::TaskState::finding_resolution_refusal($wf, $letter, seal => $seal, root => $ctx->{root});
         return ("the last round has unresolved findings ($r[0]"
                 . (ref $r[1] && $r[1]{route} ? ", route $r[1]{route}" : '') . ')',
                 'record a flag for each finding (cwf-record-finding-resolution), or the owner waives: '
                 . $waive) if @r;
     }
-    my ($changed, $untracked) = changed_since($ctx, $tip, $chain);
+    my $is_j = $o{squash} || $letter eq 'j';
+    my $j_tip = $is_j && $seal && $seal->{phase} eq 'j';
+    my ($changed, $untracked);
+    if ($j_tip) {
+        # After the j seal (c- D5): every tracked path, less the j round's own
+        # directory; j-retrospective.md passes when only its masked lines moved.
+        my @specs = (':(top)', $seal->{kind} eq 'review' ? (":(top,glob,exclude)$seal->{dir}/**") : ());
+        ($changed, $untracked) = changed_since($ctx, $tip, \@specs);
+        my $jf = "$ctx->{rel}/j-retrospective.md";
+        @$changed = grep { $_ ne $jf } @$changed
+            if grep({ $_ eq $jf } @$changed) && _j_masked_same($ctx, $tip, $jf);
+    }
+    else {
+        # With no j seal, j's bookkeeping is unread too (c- D3), whichever skill ran.
+        ($changed, $untracked) = changed_since($ctx, $tip, $is_j ? 'all' : $chain);
+    }
     # Untracked first: no waiver clears it, as the file still differs from HEAD.
     return ('untracked files under review (' . _show($untracked) . ')',
             'commit each with cwf-seal work --add=<path> and run a review round, or remove'
             . ' or ignore it') if @$untracked;
     return () unless @$changed;
-    return ('work changed since the last review or waiver (' . _show($changed) . ')',
-            "commit it (cwf-seal work) and run a review round, or the owner runs: $waive");
+    my $cause = 'work changed since the last review or waiver (' . _show($changed) . ')';
+    my $newest = $recs->[0];
+    $cause .= '; the newest j seal does not pass: ' . $newest->{problem}
+        if $is_j && $newest && $newest->{phase} eq 'j' && !$newest->{pass};
+    if ($is_j) {
+        # Code is never signed off at j-: no round or cwf-seal work there covers it.
+        return ($cause, "work outside the bookkeeping cannot be signed off at j-: revert it, or the owner runs: $waive")
+            if List::Util::any { !_is_bookkeeping($ctx->{rel}, $_) } @$changed;
+    }
+    return ($cause, 'run the privacy round (.cwf/docs/skills/retrospective-extras.md § "Privacy round'
+            . " (Step 9a)\"), or the owner runs: $waive") if $is_j && !$j_tip;
+    return ($cause, "commit it (cwf-seal work) and run a review round, or the owner runs: $waive");
+}
+
+# Whether j-retrospective.md, in the working tree and the index, differs from
+# the seal's end in masked lines only.
+sub _j_masked_same {
+    my ($ctx, $end, $jf) = @_;
+    my $then = _blob($ctx->{root}, $end, $jf) // return 0;
+    require CWF::IO;
+    my ($now) = CWF::IO::read_bytes("$ctx->{root}/$jf");
+    my $staged = eval { _git($ctx->{root}, 'cat-file', 'blob', ":$jf") };
+    return 0 unless defined $now && defined $staged;
+    my @k = ('j', $ctx->{num}, $ctx->{version});
+    my $want = CWF::TaskState::review_record_masked_hash($then, @k);
+    return $want eq CWF::TaskState::review_record_masked_hash($now, @k)
+        && $want eq CWF::TaskState::review_record_masked_hash($staged, @k);
 }
 
 sub _show {
@@ -376,7 +516,9 @@ sub seal_waiver {
     my $root = $ctx->{root};
     my $subject = _git($root, 'log', '-1', '--format=%s', $ctx->{baseline});
     my $count = _git($root, 'rev-list', '--count', "$tip..$end");
-    my $paths = _git($root, 'diff', '--name-only', '-z', $tip, $end, '--', chain_specs($ctx->{rel}, $chain));
+    # j shows everything but round output, its prose included: that is what is waived.
+    my @specs = chain_specs($ctx->{rel}, $letter eq 'j' ? 'all' : $chain);
+    my $paths = _git($root, 'diff', '--name-only', '-z', '--no-renames', $tip, $end, '--', @specs);
     # The subject and paths are the agent's to write: shown escaped to the owner.
     chomp $subject;
     my $range = "start $tip\nbaseline $ctx->{baseline} " . CWF::Common::printable($subject)

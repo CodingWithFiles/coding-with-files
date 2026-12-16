@@ -494,7 +494,7 @@ my (@anchor_note, $anchor, $anchor_step);
 # and reviews committed work only.
 require CWF::Seal;
 my $chain = defined $round_letter ? CWF::Seal::chain_of($round_letter) : undef;
-my $seal_ctx;
+my ($seal_ctx, @CHAIN);
 if ($owns_round && defined $chain) {
     $seal_ctx = eval { CWF::Seal::task_context($task_info) };
     ($anchor) = eval { CWF::Seal::tip($seal_ctx, $chain) } if $seal_ctx;
@@ -502,8 +502,11 @@ if ($owns_round && defined $chain) {
         warn "$PROG: the seal chain cannot be read: " . ($@ =~ s/\s+\z//r) . "\n";
         exit 1;
     }
+    # j's window is the bookkeeping only (Task 325, c- D2): the exec chain's
+    # tip, read over what a j seal may sign off.
+    @CHAIN = CWF::Seal::work_specs($seal_ctx->{rel}, $round_letter);
     # Inside an eval: a bare die would exit with $!, which can read as exit 2 (over the cap).
-    my ($dirty, $untracked) = eval { CWF::Seal::changed_since($seal_ctx, 'HEAD', $chain) };
+    my ($dirty, $untracked) = eval { CWF::Seal::changed_since($seal_ctx, 'HEAD', [@CHAIN]) };
     unless ($dirty) {
         warn "$PROG: the work under review cannot be read: " . ($@ =~ s/\s+\z//r) . "\n";
         exit 1;
@@ -524,7 +527,7 @@ if ($owns_round && defined $chain) {
 }
 else { ($anchor, $anchor_step) = resolve_anchor_recorded($phase_file, \@anchor_note) }
 # The work under review (c- D1): every diff below is limited to it.
-my @CHAIN = $seal_ctx ? CWF::Seal::chain_specs($seal_ctx->{rel}, $chain) : (':(top)');
+@CHAIN = (':(top)') unless $seal_ctx;
 unless (defined $anchor) {
     $anchor = resolve_anchor_from_baseline($task_dir);
     $anchor_step = 2 if defined $anchor;

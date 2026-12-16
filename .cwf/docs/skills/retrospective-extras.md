@@ -67,17 +67,51 @@ The `review round` lines (Task 302.5) report what the rounds left:
 practical purpose, not been recorded, and the rate of them is the only measure
 of whether the cap is being respected or worked around.
 
+## Privacy round (Step 9a)
+
+j- is signed off by one reviewer, the privacy reviewer (Task 325): it reads every
+word j- adds for private data, and its seal is the sign-off. Closure of j and the
+squash refuse until the round, or the owner's waiver, covers j-'s work. Run it after
+Steps 7–9: j-'s prose, every phase file's Actual Results and Lessons Learned, j-'s
+final `**Next Action**:`, CHANGELOG, BACKLOG and the version bump. After the seal only
+j-'s Status and Next Action lines and its round's own records may change.
+
+1. Commit the work: `.cwf/scripts/command-helpers/cwf-seal work {N} j
+   --co-developed-by='<Model> <model-id>'` (`--add=<path>` for a new file).
+2. Build the window: `.cwf/scripts/command-helpers/security-review-changeset
+   --phase-stem=retrospective`. It holds the bookkeeping only (phase files, CHANGELOG,
+   BACKLOG, the project config) from the exec chain's tip. Act on its exit code as
+   `/cwf-testing-exec` Step 8 does. Code committed since that tip is not in the
+   window: the seal that covers it fails, and closure says so, so commit no code at j-.
+3. Launch one agent, `subagent_type="cwf-privacy-reviewer-changeset"`, with
+   `{phase_stem}` = `"retrospective"`, `{changeset_file}` and its
+   `{prior_round_lens_review}` line, using the
+   [Exec-phase prompt template](security-review.md#exec-phase-prompt-template).
+4. Preserve, which seals the round: `.cwf/scripts/command-helpers/review-report-preserve
+   --family=changeset --task-num={N} --phase-stem=retrospective --expect=privacy`.
+   Then classify: `.cwf/scripts/command-helpers/security-review-classify --dir
+   <scratch-dir> --phase-stem retrospective --expect privacy`.
+5. Every j finding is the owner's: no agent flag closes j. Put each to the owner
+   ([Putting an owner choice](security-review.md#putting-an-owner-choice)). Either the
+   owner has the text fixed, and a fix round runs (steps 1–4 again), or the owner
+   waives. The round limit is as at g-.
+6. Run `.cwf/scripts/command-helpers/workflow-manager control
+   --current-phase=j-retrospective --task-num={N}` and do what it says.
+
 ## Retrospective Checkpoint Commit
 
-After completing j-retrospective.md, stamp its own terminal status, then stage the
-**entire task directory** and commit. This overrides the single-file staging in
-`checkpoint-commit.md` (which applies to all other phases) — status corrections from
-Step 7 must be included in this commit.
+**No j seal yet?** Run § [Privacy round (Step 9a)](#privacy-round-step-9a) first:
+`cwf-set-status … Finished` refuses until it, or the owner's waiver, covers j-.
+
+After the privacy round, stamp j-'s terminal status, then stage `j-retrospective.md`
+and commit; everything else was committed by the round's `cwf-seal work`, the round
+directory by its seal, and its later records are staged by the helpers that write
+them. A stray edit after the round is refused at the squash, never swept in
+unread.
 
 The subtask gate and the `cwf-set-status … Finished` stamp are **hard preconditions**,
 `&&`-chained before `git add`: the other phases (a–i) reach a terminal status via
-`cwf-checkpoint-commit`, which gates itself, but `j` makes its own whole-directory
-commit, so it must gate and stamp itself the same way. If either exits non-zero the
+`cwf-checkpoint-commit`, which gates itself, but `j` makes its own commit, so it must gate and stamp itself the same way. If either exits non-zero the
 chain stops and **no commit is made** — a blocked retrospective must never record the
 parent as Finished while a child is open, and a failed stamp must never be papered over
 by a green commit (the Step-6 sweep runs *before* this and cannot backstop it; the
@@ -99,7 +133,7 @@ Co-developed-by: <AI-Model-Name> <model-id>
 .cwf/scripts/command-helpers/workflow-manager gate --task-num={N} --phase=j \
   && .cwf/scripts/command-helpers/cwf-set-status \
        implementation-guide/{task-dir}/j-retrospective.md Finished \
-  && git add implementation-guide/{task-dir}/ \
+  && git add implementation-guide/{task-dir}/j-retrospective.md \
   && git commit -F <scratch>/task-{N}/commit-msg.txt \
   && rm -f <scratch>/task-{N}/commit-msg.txt
 ```
@@ -173,6 +207,9 @@ git add CHANGELOG.md BACKLOG.md
 ```
 
 ## Checkpoints Branch and Squash (Step 10)
+
+**No j seal yet?** Run § [Privacy round (Step 9a)](#privacy-round-step-9a) first:
+the squash refuses until it, or the owner's waiver, covers j-.
 
 (Step 9 — `cwf-version-bump` — runs before this; see SKILL.md)
 
