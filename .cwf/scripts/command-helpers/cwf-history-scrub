@@ -688,20 +688,9 @@ sub bindings {
             $add->(file => $kind, kind => 'record', what => 'its record',
                    ok => record_verifies($kind, blob_text($blob->{$kind}), $p));
         }
-    } elsif ($p->{kind} eq 'dir') {
-        for my $name (sort grep { /\.md\z/ } keys %$blob) {
-            my $letter = CWF::WorkflowFiles::phase_letter_of($name) // next;
-            my $identity = CWF::ArtefactHelpers::record_identity($p->{num}, $letter) // next;
-            my @l = split /^/, blob_text($blob->{$name});
-            my $d = CWF::TaskState::disposition_seal_verifies(\@l, $identity);
-            $add->(file => $name, kind => 'disposition', what => 'its disposition', ok => $d->{verified},
-                   why => $d->{why})
-                if $d;
-            my $m = CWF::TaskState::off_record_evidence_verify(\@l);
-            $add->(file => $name, kind => 'marker', what => 'its off-record evidence marker', ok => $m)
-                if defined $m;
-        }
     }
+    # Task 324: phase files carry no disposition or marker; a rewritten seal
+    # fails by itself (c- D7) and the owner waives once.
     return \@c;
 }
 

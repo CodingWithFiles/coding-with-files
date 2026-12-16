@@ -739,12 +739,13 @@ use strict;
 use warnings;
 use utf8;
 my ($anchor, $end) = @ARGV;
+my @CHAIN = (':(top)');
 my $exclude = [];
 my $body = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
-                       '--no-textconv', $anchor, $end);
+                       '--no-textconv', $anchor, $end, '--', @CHAIN);
 my $numstat = capture_git('diff', '--numstat', $anchor, '--', @$exclude);
 my $names = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
-                        '--no-textconv', '--name-only', $anchor, $end);
+                        '--no-textconv', '--name-only', $anchor, $end, '--', @CHAIN);
 PERL
     my @v = grep { $_->{field} eq 'git_z' } validate($root);
     is(scalar @v, 2, 'the exempted body call is silent; numstat and the flag copy are not');

@@ -12,11 +12,9 @@
 # the privacy step stops a round because a report holds a private term, the way
 # out is to discard that round and redo it. This shows the private findings the
 # scanner sees in the round's reports (never the text itself), asks you to type
-# a confirmation at the terminal, then records the round as discarded (it still
-# counts towards the round limit), deletes its keepalive ref, removes its run
-# directory and stages the change. Interrupted, run it again: it finishes the
-# removal. A round an owner decision names is kept. For a round already
-# committed, the text stays in history until the history rewrite.
+# a confirmation at the terminal, then deletes its keepalive ref, removes its run
+# directory and stages the change. Only an unsealed round is discarded (Task
+# 324): a sealed one is committed history.
 #
 # Exit: 0 discarded, 1 refused or declined, 2 a usage error.
 #
@@ -55,22 +53,15 @@ sub main {
              phase => $o{phase}, key => $o{'run-key'});
     my ($plan, $why) = CWF::Privacy::discard_plan($root, %a);
     return refuse($why) unless $plan;
-    # A gone round may still have its ref or its staging to finish (an earlier
-    # run stopped after the removal); finishing needs no new confirmation.
-    unless ($plan->{gone}) {
-        my $shown = $plan->{resume}
-            ? "Round $a{key} is recorded as discarded; its removal did not finish.\n"
-            : "Round $a{key} ($plan->{dir}) holds private text:\n"
+    my $shown = "Round $a{key} ($plan->{dir}) holds private text:\n"
               . join('', map { "  $_\n" } @{ $plan->{reports} });
-        return refuse('the owner confirms this by typing at a terminal, and stdin is not one: run '
-                    . "$PROG yourself, in your own terminal") unless -t STDIN;
-        my ($no, $phrase) = confirm_typed("${shown}Type 'discard $a{key}' to discard the round: ",
-                                          "discard $a{key}");
-        return refuse("$phrase; nothing was changed") if defined $no;
-    }
+    return refuse('the owner confirms this by typing at a terminal, and stdin is not one: run '
+                . "$PROG yourself, in your own terminal") unless -t STDIN;
+    my ($no, $phrase) = confirm_typed("${shown}Type 'discard $a{key}' to discard the round: ",
+                                      "discard $a{key}");
+    return refuse("$phrase; nothing was changed") if defined $no;
     my ($ok, $awhy) = CWF::Privacy::discard_apply($root, $plan, %a);
-    return refuse("the discard did not finish ($awhy); run this again to finish it") unless $ok;
-    print "$PROG: round $a{key} discarded and staged; it still counts towards the round limit. "
-        . "Redo the round.\n";
+    return refuse("the discard did not finish ($awhy)") unless $ok;
+    print "$PROG: round $a{key} discarded and staged. Redo the round.\n";
     return 0;
 }

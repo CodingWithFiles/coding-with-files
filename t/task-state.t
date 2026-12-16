@@ -671,9 +671,9 @@ sub refusal_kind {
 
 subtest '_disposition_state() - one judgement names every kind, and a fence hides one'
     => sub {
-    plan tests => 5;
+    plan tests => 4;
 
-    for my $kind (qw(halted waived deferred reviewed)) {
+    for my $kind (qw(halted waived deferred)) {
         my $f = sealed_disposition(disposition_file(), $kind);
         my $d = CWF::TaskState::_disposition_state([split /^/, slurp_utf8($f)], $f);
         is($d && $d->{kind}, $kind, "a sealed $kind record reads as $kind");
@@ -682,45 +682,6 @@ subtest '_disposition_state() - one judgement names every kind, and a fence hide
     my $f = disposition_file("\n```\n## Changeset Review — Code (Halted)\n```\n");
     is(CWF::TaskState::_disposition_state([split /^/, slurp_utf8($f)], $f), undef,
        'and a heading inside a fence is documentation, not a record');
-};
-
-subtest 'code_review_disposition_set() - the halt, and what it refuses' => sub {
-    plan tests => 9;
-
-    my $f = disposition_file();
-    ok(CWF::TaskState::code_review_disposition_set(
-           $f, kind => 'halted', window => $WIN),
-       'a halt is recorded');
-
-    my $text = slurp_utf8($f);
-    like($text, qr/^\#\# Changeset Review — Code \(Halted\)$/m, 'with its heading');
-    like($text, qr/^\*\*State\*\*: halted$/m, 'and its state line');
-    like($text, qr/^\Q$WIN\E$/m, 'carrying the window verbatim');
-    like($text, qr/^digest [0-9a-f]{12}$/m, 'and a digest computed here');
-
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $f, kind => 'halted', window => $WIN,
-           reason => 'why') }), 'usage',
-       'a reason passed to a halt is refused, not silently dropped');
-
-    # `phase` was required here until it was found to be validated and never
-    # read. A caller still passing it was built against the contract where it
-    # meant something, so it is refused rather than dropped — a silent ignore
-    # would let that caller believe a reconciliation is still happening.
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           disposition_file(), phase => 'f', kind => 'halted', window => $WIN) }),
-       'usage', 'the retired `phase` argument is refused, not ignored');
-
-    # `clear` takes %args too, and reads only `reason`. Without the same guard it
-    # is the one member of the family where `resaon => …` records no reason and
-    # an old-contract `phase => 'f'` is quietly accepted.
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear(
-           disposition_file(), resaon => 'typo') }),
-       'usage', 'and clear refuses an unknown argument for the same reason');
-
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           disposition_file(), kind => 'reviewed',
-           window => $WIN) }), 'usage', 'and so is an unknown kind');
 };
 
 subtest 'code_review_disposition_set() - the window grammar is anchored' => sub {
@@ -786,7 +747,7 @@ subtest 'code_review_disposition_set() - the reason may not be structure' => sub
 };
 
 subtest 'code_review_disposition_set() - transitions' => sub {
-    plan tests => 11;
+    plan tests => 10;
 
     my %start = (halted   => {},
                  waived   => {reason => 'accepted: generated fixtures'},
@@ -835,10 +796,6 @@ subtest 'code_review_disposition_set() - transitions' => sub {
                $mk->($from), kind => 'halted', window => $WIN) }),
            undef, "$from -> halted is allowed");
     }
-    my $rv = sealed_disposition(disposition_file(), 'reviewed');
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $rv, kind => 'halted', window => $WIN) }),
-       undef, 'reviewed -> halted is allowed');
 };
 
 subtest 'code_review_disposition_set() - the section is replaced whole' => sub {
@@ -886,30 +843,6 @@ subtest 'code_review_disposition_set() - the file states it refuses to act on'
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
            '/nonexistent/nowhere.md', kind => 'halted',
            window => $WIN) }), 'io', 'an unreadable target is io, not usage');
-};
-
-subtest 'the disposition digest covers the record itself, not just the document'
-    => sub {
-    plan tests => 2;
-
-    # The first shape of this digest excluded the whole section, and the section
-    # runs to EOF — so an edited WINDOW, the field the whole identity check keys
-    # on, was invisible to the binding it was supposed to be bound by.
-    for my $case (['production 1200', 'production 12',        'the window record'],
-                  ['accepted: generated', 'accepted: checked', 'the reason']) {
-        my ($from, $to, $what) = @$case;
-        my $f = disposition_file();
-        CWF::TaskState::code_review_disposition_set(
-            $f, kind => 'waived', window => $WWIN,
-            reason => 'accepted: generated fixtures');
-
-        my $text = slurp_utf8($f);
-        $text =~ s/\Q$from\E/$to/ or die "fixture did not carry '$from'";
-        CWFTest::Fixtures::write_file($f, $text);
-
-        is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear($f) }),
-           'io', "an edit to $what is detected");
-    }
 };
 
 subtest 'code_review_disposition_get() - a surfacing reader never skips' => sub {
@@ -1049,44 +982,6 @@ subtest 'the ROUTES still require a measured window' => sub {
     }
 };
 
-subtest 'code_review_disposition_clear() - the review route (TC-15, TC-16, TC-17)'
-    => sub {
-    plan tests => 13;
-
-    # A discharge LEAVES A RECORD. Removing the section left nothing to say the
-    # phase was ever halted; `(Reviewed)` says it was, and that it was discharged.
-    for my $kind (qw(halted deferred)) {
-        my $f = sealed_disposition(disposition_file(), $kind);
-        is(CWF::TaskState::code_review_disposition_clear($f), 1, "$kind is discharged");
-        my $text = slurp_utf8($f);
-        is(scalar(() = $text =~ /^\#\# Changeset Review — Code \((\w+)\)$/mg), 1,
-           '...leaving exactly one section');
-        like($text, qr/^\#\# Changeset Review — Code \(Reviewed\)$/m, '...headed (Reviewed)');
-        is(CWF::TaskState::code_review_disposition_get($f)->{verified}, 1,
-           '...which verifies');
-    }
-
-    my $w = sealed_disposition(disposition_file(), 'waived');
-    my $before = slurp_utf8($w);
-    is(CWF::TaskState::code_review_disposition_clear($w), 0,
-       'a WAIVER survives the review recorded alongside it (FR6)');
-    is(slurp_utf8($w), $before, '...byte-identical');
-
-    # VERIFY BEFORE THE WAIVER SHORT-CIRCUIT. An edited `(Halted)` -> `(Waived)`
-    # honoured as a waiver would remove the bar by editing a word.
-    my $edited = edit_file(sealed_disposition(disposition_file(), 'halted'),
-                           '(Halted)', '(Waived)');
-    $before = slurp_utf8($edited);
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear($edited) }),
-       'io', 'an edited halt passing as a waiver is refused, not returned 0');
-    is(slurp_utf8($edited), $before, '...and the file is unchanged');
-
-    my $twice = sealed_disposition(disposition_file(), 'halted');
-    CWF::TaskState::code_review_disposition_clear($twice);
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear($twice) }),
-       'transition', 'a second discharge is refused');
-};
-
 #==============================================================================
 # THE DISPOSITION BINDING (Task 275.1)
 #==============================================================================
@@ -1145,64 +1040,6 @@ sub round_file {
 
 my $WF_HEAD = "# Exec\n\n## Task Reference\n- **Task ID**: internal-275\n\n"
             . "## Status\n**Status**: In Progress\n";
-
-subtest 'TC-5: an absent or truncated integrity line does not verify' => sub {
-    plan tests => 7;
-
-    my $f = sealed_disposition(round_file(), 'waived');
-    ok(CWF::TaskState::review_complete($f, undef, 'f'),
-       'control: a verified waiver over a complete round is complete');
-
-    edit_file($f, qr/^digest [0-9a-f]{12}\n/m, '');
-    is(CWF::TaskState::code_review_disposition_get($f)->{why}, '<no digest>',
-       'a deleted digest line reads <no digest>');
-    is(scalar CWF::TaskState::closure_refusal($f, 'f'), 'disposition-unverified',
-       '...and closure is refused for it');
-    ok(!CWF::TaskState::review_complete($f, undef, 'f'),
-       '...and the round is not complete');
-
-    my $t = sealed_disposition(round_file(), 'waived');
-    edit_file($t, qr/^```\n?\z/m, '');
-    is(CWF::TaskState::code_review_disposition_get($t)->{why}, '<no digest>',
-       'a deleted closing fence reads <no digest>');
-    ok(defined scalar CWF::TaskState::closure_refusal($t, 'f'),
-       '...and closure is refused (the unclosed fence is the floor that answers)');
-    ok(!CWF::TaskState::review_complete($t, undef, 'f'), '...and it is not complete');
-};
-
-# Task 275.3, FR4. The disposition section's extent is section_bounds', so a
-# heading that ends it before its fenced block — or a fence that never closes —
-# leaves the block outside the section. Guards: each must read not verified, and
-# nothing thrown on the way may turn into a pass. Resealed where the sealer will
-# take the file, so a stale digest is not the only thing wrong with it.
-subtest 'FR4 guards: a heading or an open fence between a disposition and its block' => sub {
-    my %insert = (
-        '# x'                         => "# x\n\n",
-        'an unclosed opener'          => "~~~\n\n",
-        'a second level-2 heading'    => "## Interloper\n\n",
-    );
-    plan tests => 3 * keys %insert;
-    for my $name (sort keys %insert) {
-        my $f = sealed_disposition(round_file(), 'waived');
-        # The insert goes AFTER the state line, and the state line is respelled
-        # literally rather than recovered through `$1`. `edit_file` substitutes a
-        # plain string with no /e, so a `$1` written here interpolates at THIS
-        # call site — from whatever matched last, anywhere — and not from the
-        # match `edit_file` is about to make. It silently held the right text
-        # only while some earlier match happened to leave it there.
-        edit_file($f, qr/^\*\*State\*\*: waived\n/m,
-                  "**State**: waived\n$insert{$name}");
-        eval { reseal($f); 1 };
-
-        my $state = eval { state_of($f) };
-        ok(!($state && $state->{verified} && $state->{kind} eq 'waived'),
-           "$name: the record does not read as a verified waiver");
-        my $refusal = eval { scalar CWF::TaskState::closure_refusal($f, 'f') };
-        ok($@ || defined $refusal, "$name: closure is refused (or throws), never passes");
-        my $complete = eval { CWF::TaskState::review_complete($f, undef, 'f') };
-        ok($@ || !$complete, "$name: and the round is not complete");
-    }
-};
 
 subtest 'TC-28: window counts are ASCII digits (writer)' => sub {
     plan tests => 2;
@@ -1265,28 +1102,6 @@ subtest 'TC-2: a record copied into another file is detected' => sub {
     }
 };
 
-subtest 'TC-3: edits outside the record leave it verifying' => sub {
-    plan tests => 4;
-
-    my $f = sealed_disposition(disposition_file(), 'waived');
-    edit_file($f, '**Status**: In Progress', '**Status**: Finished');
-    spew_utf8($f, slurp_utf8($f)
-        . "\n" . join('', map { "## $_ Review\n\n**State**: no findings\n\n" } @LENS)
-        . "## Actual Results\n\nDone.\n");
-    is(CWF::TaskState::code_review_disposition_get($f)->{verified}, 1,
-       'status changed and a review round and results written below: verifies');
-
-    CWF::TaskState::anchor_set($f, 'b' x 40);
-    CWF::TaskState::anchor_set($f, 'c' x 40);
-    is(CWF::TaskState::code_review_disposition_get($f)->{verified}, 1,
-       'the review anchor written and rewritten: verifies');
-
-    edit_file($f, "# Exec\n", "# Exec\n\nSome prose added above.\n");
-    is(CWF::TaskState::code_review_disposition_get($f)->{verified}, 1,
-       'prose added above the record: verifies');
-    is(state_of($f)->{verified}, 1, 'and the decoded read agrees with the byte read');
-};
-
 subtest 'the digest does not depend on how the file or the path was decoded' => sub {
     plan tests => 3;
 
@@ -1342,46 +1157,6 @@ subtest 'TC-6: a second block or a second digest line is malformed' => sub {
     is($d->{superseded}[0]{verified}, 0, '...as unverified');
 };
 
-subtest 'TC-7: an identity that cannot be derived' => sub {
-    plan tests => 9;
-
-    my $bare = spew_utf8(tempdir(CLEANUP => 1) . '/f-implementation-exec.md',
-        $WF_HEAD . "\n## Changeset Review — Code (Halted)\n\n**State**: halted\n\n"
-      . "```text\ndigest 000000000000\n```\n");
-    is(state_of($bare)->{why}, '<no identity>', 'a bare tempdir reads <no identity>');
-
-    my $before = slurp_utf8($bare);
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $bare, kind => 'halted') }), 'usage', 'set halted is refused');
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $bare, kind => 'waived', window => $WWIN,
-           reason => 'accepted') }), 'usage', 'set waived is refused');
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear($bare) }),
-       'usage', 'clear is refused');
-    is(slurp_utf8($bare), $before, '...and the file is byte-identical');
-
-    my $empty = spew_utf8(tempdir(CLEANUP => 1) . '/f-implementation-exec.md', $WF_HEAD);
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $empty, kind => 'halted') }), 'usage',
-       'a record that could never verify is never written');
-
-    # A RELATIVE path must not yield `.` as its task directory.
-    my $f = disposition_file();
-    my $orig = Cwd::getcwd();
-    chdir dirname($f) or die $!;
-    my $ok = eval {
-        CWF::TaskState::code_review_disposition_set(
-            './f-implementation-exec.md', kind => 'halted');
-        1;
-    };
-    my $rel  = CWF::TaskState::code_review_disposition_get('f-implementation-exec.md');
-    chdir $orig or die $!;
-    ok($ok, 'a relative path is written');
-    is($rel->{verified}, 1, '...and reads back verified by another relative spelling');
-    is(CWF::TaskState::code_review_disposition_get($f)->{verified}, 1,
-       '...and by its absolute path');
-};
-
 subtest 'TC-8: failure classes have a precedence' => sub {
     plan tests => 2;
 
@@ -1412,27 +1187,6 @@ subtest 'TC-9: the digest and render subs check their named arguments' => sub {
        'a render with an unknown key croaks');
 };
 
-subtest 'TC-10: a reason cannot impersonate a record field' => sub {
-    plan tests => 5;
-
-    for my $r ('window ' . ('a' x 40), 'digest 0123456789ab') {
-        is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-               disposition_file(), kind => 'waived', window => $WWIN,
-               reason => $r) }), 'usage', "set refuses a reason beginning '"
-                                         . substr($r, 0, 7) . "'");
-    }
-
-    my $h = sealed_disposition(disposition_file(), 'halted');
-    my $before = slurp_utf8($h);
-    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear(
-           $h, reason => 'digest 0123456789ab') }), 'usage',
-       'clear refuses one too');
-    is(slurp_utf8($h), $before, '...and writes nothing');
-
-    ok(CWF::TaskState::off_record_evidence_set(disposition_file(), 'window closed early'),
-       'the off-record marker, a different sink, is unaffected');
-};
-
 subtest 'TC-11: the heading match does not case-fold non-ASCII onto ASCII' => sub {
     plan tests => 1;
     # U+017F LATIN SMALL LETTER LONG S folds to `s` under a Unicode /i.
@@ -1441,9 +1195,8 @@ subtest 'TC-11: the heading match does not case-fold non-ASCII onto ASCII' => su
 };
 
 subtest 'TC-21: a route may not become another route' => sub {
-    plan tests => 5;
-    for my $case (['deferred', 'waived'], ['waived', 'deferred'], ['waived', 'waived'],
-                  ['reviewed', 'waived'], ['reviewed', 'deferred']) {
+    plan tests => 3;
+    for my $case (['deferred', 'waived'], ['waived', 'deferred'], ['waived', 'waived']) {
         my ($from, $to) = @$case;
         is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
                sealed_disposition(disposition_file(), $from), kind => $to,
@@ -1518,24 +1271,6 @@ subtest 'TC-L6 (302.4): owner round records — grammar, headings and transition
     done_testing;
 };
 
-subtest 'TC-22: a superseded waiver survives a chain' => sub {
-    plan tests => 3;
-    my $f = sealed_disposition(disposition_file(), 'waived');
-    CWF::TaskState::code_review_disposition_set($f, kind => 'halted');
-    CWF::TaskState::code_review_disposition_clear($f);
-    CWF::TaskState::code_review_disposition_set($f, kind => 'halted');
-
-    # Task 302.4 Decision 4: the superseded waiver keeps its window's start and its end.
-    my $ends = 'from ' . ('a' x 40) . ' end ' . ('e' x 40);
-    is(scalar(() = slurp_utf8($f) =~ /^superseded waived \Q$ends\E$/mg), 1,
-       'waive -> halt -> clear -> halt carries exactly one `superseded waived`, with its ends');
-    my $d = CWF::TaskState::code_review_disposition_get($f);
-    is($d->{verified}, 1, '...in a record that verifies');
-    is_deeply($d->{superseded},
-              [{kind => 'waived', verified => 1, from => 'a' x 40, end => 'e' x 40}],
-              '...and the reader reports it as verified history');
-};
-
 subtest 'TC-23: supersession over an edited record' => sub {
     plan tests => 4;
 
@@ -1578,53 +1313,6 @@ subtest 'TC-25: a duplicated section cannot be superseded' => sub {
                          $two, kind => 'halted'); 1 } ? undef : $@;
     is(ref $err ? $err->kind : $err, 'io', 'a re-halt is refused');
     like("$err", qr/by hand/, '...naming the hand-edit route');
-};
-
-subtest "TC-26: a record sealed by the pre-change recipe has a route out" => sub {
-    plan tests => 5;
-
-    # The whole-document recipe this task replaces, computed here rather than
-    # copied from Task 275's file: sha256 over every line but the digest line.
-    my $f = round_file();
-    spew_utf8($f, slurp_utf8($f)
-        . "\n## Changeset Review — Code (Halted)\n\n**State**: halted\n\n"
-        . "```text\n$WIN\ndigest 000000000000\n```\n");
-    my @lines = split /^/, slurp_utf8($f);
-    my $buf = CWF::IO::encode_text(join '', grep { !/\Adigest / } @lines);
-    my $old = substr(Digest::SHA::sha256_hex($buf), 0, 12);
-    edit_file($f, 'digest 000000000000', "digest $old");
-
-    is(CWF::TaskState::code_review_disposition_get($f)->{why}, '<digest mismatch>',
-       'it reads <digest mismatch>');
-    my $moved = 'window ' . ('c' x 40) . ' phase f production 2500 cap 1000 files 40';
-    ok(eval { CWF::TaskState::code_review_disposition_set(
-                  $f, kind => 'halted', window => $moved); 1 },
-       'a fresh halt is written over it');
-    like(slurp_utf8($f), qr/^superseded halted unverified$/m, '...keeping it as history');
-    ok(eval { CWF::TaskState::code_review_disposition_set(
-                  $f, kind => 'waived', window => "$moved end " . ('e' x 40) . ' kind waived',
-                  reason => 'accepted: reviewed in the subtask'); 1 },
-       'and a route can then be taken');
-    is(scalar CWF::TaskState::closure_refusal($f, 'f'), undef, 'after which the phase closes');
-};
-
-subtest 'TC-27: the two ACCEPTED residual risks, pinned' => sub {
-    plan tests => 2;
-
-    # ACCEPTED RISK (b- NFR4): deleting the whole section leaves nothing to
-    # verify. Visible only in history. A change here must be deliberate.
-    my $f = sealed_disposition(round_file(Security => 'capture-absent'), 'halted');
-    edit_file($f, qr/\n\#\# Changeset Review — Code .*\z/s, "\n");
-    is(scalar CWF::TaskState::closure_refusal($f, 'f'), undef,
-       'accepted: a partial round with its halt deleted closes');
-
-    # ACCEPTED RISK (b- NFR4): replaying an earlier honest record from the same
-    # file's history. No in-file control can tell it from the current one.
-    my $g = sealed_disposition(disposition_file(), 'waived');
-    my $earlier = record_text($g);
-    CWF::TaskState::code_review_disposition_set($g, kind => 'halted');
-    edit_file($g, qr/\#\# Changeset Review — Code .*\z/s, $earlier);
-    is(state_of($g)->{verified}, 1, 'accepted: a replayed earlier waiver verifies');
 };
 
 subtest 'TC-2.11 (302.2): the lifted digest and identity are unchanged' => sub {
@@ -1712,20 +1400,6 @@ subtest 'TC-2.9/2.10 (302.2): a waiver records its end; nothing else may' => sub
             or diag(explain($d));
         ok(!defined $d->{end} && !defined $d->{end_kind}, '...and carries no end');
     }
-    done_testing;
-};
-
-subtest 'TC-2.7 (302.2): a breached round with no lens evidence reads as waived' => sub {
-    my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
-    make_path($dir);
-    my $f = spew_utf8("$dir/f-implementation-exec.md",
-        "# Exec\n\n## Task Reference\n- **Task ID**: internal-1\n"
-      . "- **Reviewers launched**: security,best-practice\n\n## Status\n**Status**: In Progress\n");
-    sealed_disposition($f, 'waived');
-    my ($round, undef, undef, $d) = CWF::TaskState::_judge_round($f, undef, 'f');
-    is($round, CWF::TaskState::ROUND_COMPLETE(), '$members == 0 with a waiver: complete');
-    is($d->{kind}, 'waived', 'the disposition is the waiver');
-    is($d->{end_kind}, 'waived', 'and the record itself says waived, never reviewed');
     done_testing;
 };
 
@@ -2276,118 +1950,6 @@ subtest 'TC-2.5/2.12 (302.2): a skipped lens is masked, and only the round vouch
     done_testing;
 };
 
-subtest 'TC-2.5 (302.2): the skipped-reviewers line is written and read by one grammar' => sub {
-    my $dir = round_task();
-    my $f = exec_wf($dir);
-    my $get = sub { [CWF::TaskState::reviewers_skipped_get([split /^/, slurp_utf8($f)])] };
-    is_deeply($get->(), [[], undef], 'absent: none skipped');
-    is(CWF::TaskState::reviewers_skipped_set($f, [['best-practice', 'no-applicable']]), 1, 'written');
-    like(slurp_utf8($f), qr/^- \*\*Reviewers launched\*\*: [^\n]*\n- \*\*Reviewers skipped\*\*: best-practice:no-applicable\n/m,
-         'beside the roster');
-    is_deeply($get->(), [[['Best-Practice', 'no-applicable']], undef],
-              'read back as canonical headings, as the roster reader returns');
-    is(CWF::TaskState::reviewers_skipped_set($f, [['best-practice', 'no-applicable']]), 0, 'idempotent');
-    is(CWF::TaskState::reviewers_skipped_set($f, []), 1, 'an empty list removes it');
-    unlike(slurp_utf8($f), qr/Reviewers skipped/, '...gone');
-    for my $bad ([['best-practice', 'bored']], [['nobody', 'no-applicable']],
-                 [['security', 'no-applicable'], ['security', 'resolve-failed']]) {
-        ok(!eval { CWF::TaskState::reviewers_skipped_set($f, $bad); 1 }, 'an invalid pair croaks');
-    }
-    edit_file($f, "\n## Status", "\n## Notes\n- **Reviewers skipped**: best-practice:no-applicable\n\n## Status");
-    is($get->()->[1], '<outside Task Reference>', 'a line outside the section is not absent');
-
-    # One overlap check for every writer of the two sets, case-blind.
-    is(CWF::TaskState::reviewers_overlap([' Best-Practice', 'security'],
-                                         [['best-practice', 'no-applicable']]),
-       'best-practice', 'reviewers_overlap: names the lens in both, canonical');
-    is(CWF::TaskState::reviewers_overlap(['security'], [['Misalignment', 'resolve-failed']]),
-       undef, 'reviewers_overlap: undef when disjoint');
-    my ($octets, $cwhy) = CWF::TaskState::compose_round(
-        family => 'changeset', task => '274', letter => 'f', start => 'a' x 40, end => 'b' x 40,
-        lenses => [['best-practice', 'findings']], skipped => [['best-practice', 'no-applicable']]);
-    ok(!defined $octets, 'compose_round: refuses a lens both launched and skipped');
-    is($cwhy, 'a lens both launched and skipped', '...by the shared check');
-
-    # wf_lens_set: the one sequence both readers of the lens set take.
-    my $set = sub { [CWF::TaskState::wf_lens_set([split /^/, slurp_utf8($_[0])])] };
-    my $ls = exec_wf(round_task(), roster => 'security', skipped => 'best-practice:no-applicable');
-    is_deeply($set->($ls), [['Security'], [['Best-Practice', 'no-applicable']], undef],
-              'wf_lens_set: roster and skipped set, canonical headings');
-    is_deeply($set->(exec_wf(round_task(), roster => 'security,best-practice',
-                             skipped => 'best-practice:no-applicable')),
-              [undef, undef, "'best-practice' is both launched and skipped"], 'wf_lens_set: overlap');
-    is_deeply($set->(exec_wf(round_task(), skipped => 'best-practice:bored')),
-              [undef, undef, 'the Reviewers skipped line is <unknown-reason>'],
-              'wf_lens_set: an unusable skipped line, by class');
-
-    # The CLI: both lines from one call, refusing overlap before writing anything.
-    my $cli = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-reviewers";
-    my $g = exec_wf(round_task());
-    my $run = sub { scalar CWF::IO::run_quiet($cli, "--file=$g", @_) };
-    is($run->('--reviewers=security', '--skipped=best-practice:resolve-failed'), 0, 'CLI: exit 0');
-    is($run->('--reviewers=security,best-practice', '--skipped=best-practice:no-applicable'), 1,
-       'CLI: a lens both launched and skipped is refused');
-    is($run->('--reviewers=security', '--skipped=best-practice'), 1, 'CLI: a malformed value');
-    like(slurp_utf8($g), qr/^- \*\*Reviewers launched\*\*: security\n- \*\*Reviewers skipped\*\*: best-practice:resolve-failed\n/m,
-         'CLI: the refused calls wrote nothing');
-    is($run->('--reviewers=security,best-practice'), 0, 'CLI: no --skipped');
-    unlike(slurp_utf8($g), qr/Reviewers skipped/, 'CLI: a call skipping nothing removes the line');
-    is(scalar CWF::IO::run_quiet($cli, '--file', $g, '--reviewers', 'security',
-                                     '--skipped', 'best-practice:no-applicable'), 0,
-       'CLI: `--opt value` parses');
-    like(slurp_utf8($g), qr/^- \*\*Reviewers skipped\*\*: best-practice:no-applicable\n/m,
-         'CLI: and writes as `--opt=value` does');
-    is($run->('--reviewers=security', '--bogus'), 1, 'CLI: an unknown option is refused');
-    is($run->('--reviewers=security', '--skip=best-practice:resolve-failed'), 1,
-       'CLI: an abbreviation is refused');
-    is($run->('--reviewers=security', 'stray'), 1, 'CLI: a stray argument is refused');
-    done_testing;
-};
-
-subtest '302.2 security: only a resolver-decided lens may be recorded skipped' => sub {
-    # parse_skipped is the one grammar; every entry point refuses through it or
-    # through skip_admitted.
-    is_deeply([CWF::Common::parse_skipped('security:no-applicable')], [undef, 'unskippable'],
-              'parse_skipped: security is unskippable');
-    is_deeply([CWF::Common::parse_skipped('misalignment:no-applicable')], [undef, 'unskippable'],
-              'parse_skipped: misalignment only for resolve-failed');
-    is_deeply([CWF::Common::parse_skipped('robustness:resolve-failed')], [undef, 'unskippable'],
-              'parse_skipped: robustness has no resolver');
-    is_deeply([CWF::Common::parse_skipped('best-practice:no-applicable,misalignment:resolve-failed')],
-              [[['best-practice', 'no-applicable'], ['misalignment', 'resolve-failed']], undef],
-              'parse_skipped: the resolver-decided pairs pass');
-
-    my $f = exec_wf(round_task(), roster => 'robustness', states => {Robustness => 'no findings'});
-    ok(!eval { CWF::TaskState::reviewers_skipped_set($f, [['security', 'no-applicable']]); 1 },
-       'reviewers_skipped_set croaks');
-    my $cli = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-reviewers";
-    is(scalar CWF::IO::run_quiet($cli, "--file=$f", '--reviewers=robustness',
-                                     '--skipped=security:no-applicable'),
-       1, 'cwf-record-reviewers --skipped refuses it');
-    unlike(slurp_utf8($f), qr/Reviewers skipped/, '...writing nothing');
-
-    my $sk = round_task(runs => {$RKEY => round_octets(lenses => [['robustness', 'no findings']])});
-    my $wf = exec_wf($sk, roster => 'robustness', skipped => 'security:no-applicable',
-                     states => {Robustness => 'no findings', Security => 'no findings'});
-    is_deeply([CWF::TaskState::reviewers_skipped_get([split /^/, slurp_utf8($wf)])],
-              [[], '<unskippable>'], 'reviewers_skipped_get: a wf file carrying it is unusable');
-    is((CWF::TaskState::round_record_of_wf($wf))[1], 'lens-mismatch',
-       'round_record_of_wf: and never verifies');
-
-    my ($octets, $why) = CWF::TaskState::compose_round(
-        family => 'changeset', task => '1', letter => 'f', start => 'a' x 40, end => 'b' x 40,
-        lenses => [['robustness', 'no findings']], skipped => [['security', 'no-applicable']]);
-    ok(!defined $octets, 'compose_round refuses it') or diag $octets;
-    is($why, 'bad skip reason for security', '...as a bad skip');
-
-    my $sealed = round_octets(lenses => [['robustness', 'no findings']],
-                              skipped => [['security', 'no-applicable']]);
-    is((CWF::TaskState::round_record_read(round_task(runs => {$RKEY => $sealed}),
-                                          family => 'changeset', letter => 'f', key => $RKEY))[1],
-       'record-field-invalid', 'the round parser refuses a sealed record carrying it');
-    done_testing;
-};
-
 subtest '302.2: review_wf_file finds the phase file by its letter' => sub {
     my $dir = tempdir(CLEANUP => 1) . '/274-feature-demo';
     make_path($dir);
@@ -2562,52 +2124,6 @@ subtest 'TC-29: a windowless halt names its phase' => sub {
         is($done->($r), 25, 'TC-22: a record including b-, b- deleted -> 25 (no carve-out)');
     };
 }
-
-# Task 317: the disposition and marker bindings over lines a caller holds (the
-# history scrub reads phase files from commits, which have no path).
-subtest 'disposition_seal_verifies/reseal and off_record_evidence_verify/reseal over lines' => sub {
-    require CWF::ArtefactHelpers;
-    my $dir = tempdir(CLEANUP => 1) . '/9-feature-x';
-    make_path($dir);
-    my $wf = "$dir/f-implementation-exec.md";
-    CWFTest::Fixtures::write_file($wf, "# T\n\n## Task Reference\n- **Template Version**: 2.2\n\n"
-                                     . "## Status\n**Status**: In Progress\n");
-    my $id = CWF::ArtefactHelpers::record_identity('9', 'f');
-    my $lines = sub { [split /^/, CWFTest::Fixtures::read_file($wf)] };
-    is(CWF::TaskState::disposition_seal_verifies($lines->(), $id), undef, 'no section: undef');
-    is(CWF::TaskState::off_record_evidence_verify($lines->()), undef, 'no marker: undef');
-    is(CWF::TaskState::disposition_reseal($lines->(), $lines->(), $id), '<original-unverified>',
-       'no section: nothing to reseal');
-
-    sealed_disposition($wf, 'deferred', reason => 'fixture: waiting');
-    my $sealed = $lines->();
-    is(CWF::TaskState::disposition_seal_verifies($sealed, $id)->{verified}, 1, 'a sealed record verifies');
-    is(CWF::TaskState::disposition_seal_verifies($sealed, CWF::ArtefactHelpers::record_identity('9', 'g'))
-           ->{verified}, 0, 'not under another identity');
-    my $edited = [map { s/fixture: waiting/fixture: changed/r } @$sealed];
-    my $v = CWF::TaskState::disposition_seal_verifies($edited, $id);
-    is_deeply([$v->{verified}, $v->{why}], [0, '<digest mismatch>'], 'an edit inside it does not verify');
-    # security-2 (f- round 5): a reseal never launders an edit made before it.
-    my $again = [@$edited];
-    is(CWF::TaskState::disposition_reseal($again, $edited, $id), '<original-unverified>',
-       'reseal over an original that does not verify: refused');
-    is(CWF::TaskState::disposition_seal_verifies($again, $id)->{verified}, 0, 'and nothing was resealed');
-    is(CWF::TaskState::disposition_reseal($edited, $sealed, $id), undef, 'reseal from a verified original: done');
-    is(CWF::TaskState::disposition_seal_verifies($edited, $id)->{verified}, 1, 'and it verifies again');
-    is(CWF::TaskState::disposition_reseal($edited, $sealed, undef), '<original-unverified>',
-       'no identity: refused');
-
-    CWF::TaskState::off_record_evidence_set($wf, 'fixture: no reviewer ran');
-    my $fresh = $lines->();
-    is(CWF::TaskState::off_record_evidence_verify($fresh), 1, 'a fresh marker verifies');
-    my $later = [@$fresh, "an added line\n"];
-    is(CWF::TaskState::off_record_evidence_verify($later), 0, 'an edit to the file: stale');
-    my $stale = [@$later];
-    is(CWF::TaskState::off_record_evidence_reseal([@$later, "more\n"], $stale), '<original-unverified>',
-       'reseal over a stale marker: refused');
-    is(CWF::TaskState::off_record_evidence_reseal($later, $fresh), undef, 'reseal from a verified original: done');
-    is(CWF::TaskState::off_record_evidence_verify($later), 1, 'and it verifies again');
-};
 
 subtest 'resolutions_parse: the reader\'s judgement over bytes' => sub {
     require CWF::ArtefactHelpers;

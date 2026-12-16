@@ -17,7 +17,7 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures ();
 use CWF::Common qw(run_marker_text review_state_parent REVIEW_RETENTION);
 use CWF::ReportPreserve qw(archive_marker read_archived_marker held_read held_move_aside
-                           held_write remove_held sweep_runs held_reports held_line);
+                           held_write sweep_runs held_reports held_line);
 CWFTest::Fixtures::tap_utf8();
 
 # In the past: held_reports reads markers against the real clock, and a
@@ -83,37 +83,6 @@ subtest 'a planted entry is refused by the walk and replaced by the sweep' => su
     like("@log", qr/review run \Q$old\E was not a directory — removed/, 'logged');
 };
 
-subtest 'held_read / held_write / held_move_aside / remove_held' => sub {
-    my ($g, $base, $parent) = fresh();
-    local $CWF::Common::SCRATCH_BASE = $base;
-    my $run = sprintf('%d-1-abcdef01', $NOW);
-    is_deeply([ held_read($run, 'security', 'implementation-exec') ], [0], 'absent, no directory');
-    my ($ok, $path) = held_write($run, 'security', 'implementation-exec', "report\n");
-    ok($ok, 'written');
-    is($path, "$parent/review-runs/$run/security-review-output-implementation-exec.out", 'its path');
-    is((stat $path)[2] & 07777, 0600, 'mode 0600');
-    my ($st, $octets, $mtime) = held_read($run, 'security', 'implementation-exec');
-    is($st, 1, 'read');
-    is($octets, "report\n", 'its bytes');
-    ok(defined $mtime, 'with an mtime');
-    ok(!(held_write($run, 'nonesuch', 'implementation-exec', 'x'))[0], 'a lens off the roster forms no name');
-
-    ($ok, my $aside) = held_move_aside($run, 'security', 'implementation-exec');
-    ok($ok, 'moved aside');
-    like($aside, qr/\.out\.untrusted-[0-9]+-[0-9]+\z/, 'to an untrusted name');
-    ok(-f $aside, 'kept, not destroyed');
-    is_deeply([ held_read($run, 'security', 'implementation-exec') ], [0], 'the slot reads absent');
-
-    held_write($run, 'robustness', 'implementation-exec', "r\n");
-    is_deeply([ remove_held($run, 'robustness', 'implementation-exec') ], [1], 'removed');
-    ok(!(remove_held($run, 'robustness', 'implementation-exec'))[0], 'a second removal reports failure');
-
-    unlink "$parent/review-runs/$run/security-review-output-implementation-exec.out";
-    symlink("$base/t", "$parent/review-runs/$run/security-review-output-implementation-exec.out") or die;
-    ($st) = held_read($run, 'security', 'implementation-exec');
-    is($st, -1, 'a symlinked held file is could-not-tell, never absent');
-};
-
 subtest 'held_reports: listing, the aside pattern, and the line' => sub {
     my ($g, $base, $parent) = fresh();
     local $CWF::Common::SCRATCH_BASE = $base;
@@ -138,40 +107,23 @@ subtest 'held_reports: listing, the aside pattern, and the line' => sub {
     is(scalar @$held, 1, 'one held report: other tasks, phases and aside names are not listed');
     is($held->[0]{lens}, 'security', 'its lens');
     is($held->[0]{octets}, "s\n", 'its bytes');
-    is($held->[0]{cause}, 'not-recorded', 'no round recorded yet: not-recorded');
     is($held->[0]{admitted}, undef, 'no capture record: provenance unknown, not "not listed"');
-    like(held_line($held->[0], family => 'changeset', task_num => '318'),
+    like(held_line($held->[0]),
          qr/\Aheld: security \(round \S+\) — not recorded; provenance unknown \(the capture record could not be read: [^)]+\); it is removed at retention\z/,
          'unknown provenance is said as unknown, with no path and no route in');
     $held->[0]{admitted} = 0;
-    like(held_line($held->[0], family => 'changeset', task_num => '318'),
+    like(held_line($held->[0]),
          qr/\Aheld: security \(round \S+\) — not recorded; untrusted: not in its run's capture record; it is removed at retention\z/,
          'an unvouched file is named untrusted, with no path and no route in');
     $held->[0]{admitted} = 1;
-    like(held_line($held->[0], family => 'changeset', task_num => '318'),
+    $held->[0]{cause} = 'not-recorded';    # Task 324: the cause now comes from seals
+    like(held_line($held->[0]),
          qr/\Aheld: security \(round [0-9a-f]{12}-[0-9]+\) — not recorded \(not-recorded: .*run the record step first\); it is at \Q$parent\E/,
          'a vouched one names the lens, the round, the cause and the path');
     $held->[0]{cause} = 'takeable';
-    like(held_line($held->[0], family => 'changeset', task_num => '318'),
-         qr/take it in with review-report-preserve --refresh --family=changeset --task-num=318 --phase-stem=implementation-exec\z/,
-         'a takeable one names the refresh');
-
-    # The round's run folder exists (an on-time report was preserved at capture)
-    # but the record step has not written its record: re-run the record step.
-    my $key = CWF::Common::run_key($REV, $NOW);
-    make_path("$task_dir/changeset-reviews/implementation-exec/$key", { mode => 0700 });
-    ($held) = held_reports("$task_dir", family => 'changeset', phase => 'implementation-exec',
-                         task_num => '318');
-    is($held->[0]{cause}, 'not-recorded', 'its run folder but no record: not-recorded, not round-unusable');
-    # An older, unusable run is the latest listed; the held run is newer and has
-    # no folder yet: still the record step's to recover.
-    rmdir "$task_dir/changeset-reviews/implementation-exec/$key" or die;
-    my $older = CWF::Common::run_key($REV, $NOW - 100);
-    make_path("$task_dir/changeset-reviews/implementation-exec/$older", { mode => 0700 });
-    ($held) = held_reports("$task_dir", family => 'changeset', phase => 'implementation-exec',
-                           task_num => '318');
-    is($held->[0]{cause}, 'not-recorded', 'newer than an unusable latest round: not-recorded');
-    rmdir "$task_dir/changeset-reviews/implementation-exec/$older" or die;
+    like(held_line($held->[0]),
+         qr/\(takeable: the lens has no verdict; a new round reviews it\); it is at /,
+         'a takeable one routes to a new round');
 
     CWFTest::Fixtures::write_file("$task_dir/f-implementation-exec.md",
         "# f\n\n## Status\n**Status**: Finished\n");

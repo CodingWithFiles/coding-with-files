@@ -731,17 +731,15 @@ sub privacy_step {
 # ---- Discarding a round (D-O8) ---------------------------------------------------
 #
 # A round whose preserved reports hold a private term cannot be used: CwF never
-# rewrites, waives or exempts a sealed report. The owner discards the round and
-# it is redone. The discard is recorded FIRST, as a `discarded` record beside the
-# phase's run directories (CWF::TaskState counts it towards the round limit), so
-# an interrupted run still counts the round, and a re-run finishes the removal.
+# rewrites, waives or exempts a preserved report. The privacy check refuses to
+# seal it (Task 324), so it is never committed; the owner discards the unsealed
+# round and it is redone.
 
 # discard_plan($root, %a) -> (\%plan, undef) or (undef, $why). %a: task_dir,
 # task_num, family, phase, key. %plan: dir (the run directory, repo-relative),
-# letter, resume (1 when the key is already recorded), reports ([finding lines]),
-# gone (1 when already fully discarded). Refuses a forged key, a symlinked or
-# missing run directory, a round an owner disposition names, and, unless it is
-# resuming, a round whose reports the scanner finds no private text in.
+# letter, reports ([finding lines]). Refuses a forged key, a symlinked or
+# missing run directory, a sealed (committed) round, and a round whose reports
+# the scanner finds no private text in.
 sub discard_plan {
     my ($root, %a) = @_;
     require CWF::TaskState;
@@ -749,26 +747,21 @@ sub discard_plan {
     return (undef, 'the family, phase or run key is not valid') unless defined $rel;
     my $letter = CWF::TaskState::round_phase_letter($a{family}, $a{phase});
     return (undef, display("$a{family}/$a{phase}") . ' is not a review phase') unless defined $letter;
-    my ($done, $dwhy) = CWF::TaskState::run_record_keys($a{task_dir}, $letter, kind => 'discarded');
-    return (undef, "the discarded-rounds record cannot be read ($dwhy)") unless $done;
     my $task_rel = File::Spec->abs2rel($a{task_dir}, $root);
-    my %plan = (dir => "$task_rel/$rel", letter => $letter, resume => $done->{ $a{key} } ? 1 : 0);
+    my %plan = (dir => "$task_rel/$rel", letter => $letter);
     my $abs = "$a{task_dir}/$rel";
     if (!lstat $abs) {
         return (undef, "the run directory $plan{dir} cannot be read ($!)") unless $!{ENOENT};
-        return (undef, "there is no round $a{key} in $a{family}/$a{phase}") unless $plan{resume};
-        return ({ %plan, gone => 1 }, undef);
+        return (undef, "there is no round $a{key} in $a{family}/$a{phase}");
     }
     return (undef, "$plan{dir} is not a directory (a symlink is never followed)") unless -d _ && !-l _;
-    my ($wf, $wwhy) = CWF::TaskState::review_wf_file($a{task_dir}, family => $a{family},
-                                                     phase => $a{phase});
-    return (undef, "the phase file cannot be found ($wwhy)") unless defined $wf;
-    my $owner = CWF::TaskState::code_review_disposition_get($wf);
-    my @named = grep { defined } map { $_->{round} } grep { defined } $owner,
-                                                    @{ ($owner // {})->{superseded} || [] };
-    return (undef, "an owner decision names round $a{key}; it is kept")
-        if grep { $_ eq $a{key} } @named;
-    return (\%plan, undef) if $plan{resume};
+    # Task 324: only an unsealed round is discarded; a sealed one is history.
+    # rev-parse tells absent (exit 1) from failure; a failure refuses.
+    my (undef, $in_head) = pinned_git($root, 'rev-parse', '--verify', '-q', "HEAD:$plan{dir}");
+    return (undef, "round $a{key} is sealed (committed); it stays in history: run a new round")
+        if $in_head == 0;
+    return (undef, "whether round $a{key} is committed cannot be read (git exit $in_head)")
+        unless $in_head == 1;
     my ($reports, $lwhy) = run_report_files($root, $plan{dir});
     return (undef, $lwhy) unless $reports;
     my ($private, $pwhy) = private_findings($root, $reports);
@@ -821,28 +814,14 @@ sub private_findings {
     return (\@private, undef);
 }
 
-# discard_apply($root, \%plan, %a) -> (1) or (undef, $why): record the key,
-# delete its keepalive ref, remove the run directory, stage the change. Each
-# step is safe to repeat. %a as discard_plan.
+# discard_apply($root, \%plan, %a) -> (1) or (undef, $why): delete its
+# keepalive ref, remove the run directory, stage the change. A failure names
+# what is left to do by hand. %a as discard_plan.
 sub discard_apply {
     my ($root, $plan, %a) = @_;
     require CWF::TaskState;
     require CWF::TaskPath;
     my $phase_rel = CWF::Common::preserved_rel(family => $a{family}, phase => $a{phase});
-    unless ($plan->{resume}) {
-        my ($keys, $kwhy) = CWF::TaskState::run_record_keys($a{task_dir}, $plan->{letter},
-                                                             kind => 'discarded');
-        return (undef, "the discarded-rounds record cannot be read ($kwhy)") unless $keys;
-        my ($rec, $cwhy) = CWF::TaskState::compose_run_record(task => $a{task_num},
-            letter => $plan->{letter}, keys => [sort keys %$keys, $a{key}], kind => 'discarded');
-        return (undef, "the discard cannot be recorded ($cwhy)") unless defined $rec;
-        my ($ok, $wwhy) = eval { in_dir($a{task_dir}, $phase_rel, sub {
-            write_bytes('discarded', $rec, mode => 0644);
-            return 1;
-        }) };
-        $wwhy = display($@ =~ s/\s+\z//r) if !$ok && length $@;
-        return (undef, "the discard cannot be recorded ($wwhy)") unless $ok;
-    }
     my $ref = CWF::TaskPath::cwf_ref($a{task_num}, $a{key});
     my ($oid, $rc) = pinned_git($root, 'rev-parse', '--verify', '--quiet', $ref);
     chomp $oid;
@@ -851,29 +830,33 @@ sub discard_apply {
             '-c', 'core.hooksPath=/dev/null', 'update-ref', '--no-deref', '-d', $ref, $oid);
         return (undef, "the keepalive ref $ref cannot be deleted") if $dc;
     }
-    unless ($plan->{gone}) {
-        my ($ok, $why) = eval { in_dir($a{task_dir}, $phase_rel, sub {
-            my ($in, $iwhy) = in_dir('.', $a{key}, sub {
-                opendir my $dh, '.' or die "cannot list the run directory ($!)\n";
-                my @n = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
-                closedir $dh;
-                for my $n (@n) {
-                    lstat $n;
-                    die "the run directory holds a directory, $n; remove it by hand\n" if -d _ && !-l _;
-                    unlink $n or die "cannot remove $n ($!)\n";
-                }
-                return 1;
-            });
-            die "$iwhy\n" unless $in;
-            rmdir $a{key} or die "cannot remove the run directory ($!)\n";
+    my ($ok, $why) = eval { in_dir($a{task_dir}, $phase_rel, sub {
+        my ($in, $iwhy) = in_dir('.', $a{key}, sub {
+            opendir my $dh, '.' or die "cannot list the run directory ($!)\n";
+            my @n = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+            closedir $dh;
+            for my $n (@n) {
+                lstat $n;
+                die "the run directory holds a directory, $n; remove it by hand\n" if -d _ && !-l _;
+                unlink $n or die "cannot remove $n ($!)\n";
+            }
             return 1;
-        }) };
-        $why = $@ =~ s/\s+\z//r if !$ok && length $@;
-        return (undef, display($why // 'the run directory cannot be removed')) unless $ok;
-    }
+        });
+        die "$iwhy\n" unless $in;
+        rmdir $a{key} or die "cannot remove the run directory ($!)\n";
+        return 1;
+    }) };
+    $why = $@ =~ s/\s+\z//r if !$ok && length $@;
+    my $stage_rel = File::Spec->abs2rel("$a{task_dir}/$phase_rel", $root);
+    # The keepalive ref is gone and the directory may be part-removed, so a re-run
+    # may not find the round: name the finish. A path, never a command to paste:
+    # the task directory's name is free text.
+    return (undef, display(($why // 'the run directory cannot be removed')
+                 . "; finish by hand: remove $stage_rel/$a{key} and stage its removal")) unless $ok;
     my (undef, $ac) = CWF::Common::capture_git({ chdir => $root, stderr => 'discard' },
-        'add', '-A', '--', File::Spec->abs2rel("$a{task_dir}/$phase_rel", $root));
-    return (undef, 'git add of the discarded round failed') if $ac;
+        'add', '-A', '--', $stage_rel);
+    return (undef, 'the round is removed, but staging it failed: stage the removal under '
+                 . display($stage_rel)) if $ac;
     return (1);
 }
 

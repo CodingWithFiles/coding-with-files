@@ -488,17 +488,6 @@ sub plan_task {
                 file => $path, state => 'open', found => "Status: $st",
                 options => 'finish the phase under v2.1 through its skill, or --exclude the task' }
                 if !$terminal && $started;
-            # The v2.1 gate, on the tree as HEAD holds it: a --write starts only
-            # from that, a stopped run having been undone first.
-            if ($terminal && !$undoing) {
-                my ($class) = CWF::TaskState::closure_refusal($wf_abs, $letter);
-                push @{ $p->{items} }, { id => "closure:$path", kind => 'the v2.1 closure gate refuses',
-                    file => $path, by_reason => 1, waiver => 1, state => 'open', found => $class,
-                    options => 'the owner gives a reason to waive it (the agent never fills it),'
-                             . ' commits the record, and re-runs; or resolve it under v2.1'
-                             . ' (the refusal names the route), or --exclude the task' }
-                    if defined $class;
-            }
             plan_records($p, $rel, $num, $letter, \%head, $st, \@lines);
 
             my ($conv, $why) = CWF::TaskState::migrate_review_blocks(\@lines, $letter);

@@ -27,43 +27,24 @@ Before documenting retrospective:
 4. **100% is the norm.** If below 100%: identify and resolve missing work or create
    follow-up tasks. The user must be explicitly informed if the task cannot reach 100%
    before the retrospective proceeds.
-5. **Read the `code review:` and `review round` lines that walk prints.**
-   `--workflow` surfaces any phase carrying a code-review disposition, with the
-   window it was recorded against, and one line per review round of `d-`, `f-` and
-   `g-`. This is deterministic output, not something to go looking for. Step 6a
+5. **Read the `review round` lines that walk prints, and list the waiver seals.**
+   `--workflow` prints one line per review round of `d-`, `f-` and `g-`; waivers
+   are seals in git (`git log --grep='^CwF-Seal: waiver'`). Step 6a
    says what to report. The `keepalive refs:` line counts the task's refs that
    still stand; with the `j-` status it tells a reader whether a round's content
    is gone.
 
 ## Code review that did not happen (Step 6a)
 
-A `code review: WAIVED`, `DEFERRED` or `HALTED` line means a phase's code changes
-were **over the review cap and no reviewer read them**, and a `superseded:` list
-on any line names routes taken earlier in that phase. Report each one in the
-retrospective, with its window:
+Waiver seals mean a range of a phase's work was **not reviewed** and the owner
+accepted that. List them with `git log --grep='^CwF-Seal: waiver'` and report each
+in the retrospective, with its range:
 
-- **WAIVED** — the risk was accepted. Say so, name the reason recorded in the
-  phase file, and say whether the judgement still looks right now the work is
-  done. A waiver is never removed by a later review, so it stays visible
-  precisely to be re-examined here. If waivers are becoming routine, that is the
-  finding: the cap is doing its job and the changesets are too large.
-- **DEFERRED** — the code was to be reviewed in a smaller changeset. Confirm it
-  actually was. A deferral that reached the retrospective undischarged is a gap,
-  not a footnote.
-- **DISCHARGED** — a halt or deferral whose code was reviewed after all. Confirm
-  the lens sections show the review; the record itself is not evidence of it.
-- **`superseded: waived`**, **`superseded: deferred`** — a route taken earlier in
-  the phase and later replaced by a halt. Report it as you would the route
-  itself: a waiver superseded is still a waiver that was taken. Only the fact
-  survives in the file — the superseded record's reason and window do not — so
-  the account for one is in `git log -p`, not in the phase file.
-- **`unverified`**, on a superseded entry or as the line's class — the record was
-  edited after it was written, or was not written for this file. **Flag it.**
-  Treat the phase as unreviewed code: the record cannot be relied on, so it does
-  not discharge anything. The classes are listed in `glossary.md`
-  (`disposition-unverified`); any of them means the same thing here.
-- **UNPARSABLE** — a disposition section whose kind the aggregator could not read
-  at all. Treat it as above.
+- **Waivers** — say whether the judgement still looks right now the work is done.
+  If waivers are becoming routine, that is the finding: the cap or the round limit
+  is doing its job and the changesets are too large.
+- **A review seal that does not pass** cannot end a phase: closure refuses until a
+  later seal passes or the owner waives, so it needs no separate report.
 - **AGENT-CLOSED** — the agent closed the phase at its round limit ([agent
   close](../glossary.md#agent-close)): its last fixes (`fixed unreviewed <n>`) were
   not reviewed in that phase, and `declined <n>` findings were not fixed. Check that
@@ -71,19 +52,14 @@ retrospective, with its window:
   in its report. None follows `g-`, so a `g-` close is reported as unreviewed fixes.
   `agent close eligible`, `flags pending` and `owner needed` on an unfinished phase
   say where the limit decision stands.
-- **Owner records** — `WAIVED … round <key>` and `RE-REVIEW … round <key>` are the
-  owner's answers at the third-round stop. Report each, and each `(does not bind)`:
-  a waiver whose round was rewritten after it no longer covers that round. An
-  owner record taken under a non-prompting permission mode is checked here.
 
 The `review round` lines (Task 302.5) report what the rounds left:
 
-- **`unverified (<reason>)`** on a round, or **`review rounds: unverified`** — the
-  round's record cannot be trusted. Report it as unreviewed code.
 - **`flags: unverified (<reason>)`** — a resolution record that exists and does not
   verify. Report it.
-- **`flags: absent`** — printed only on a `d-`/`g-` phase's latest round with
-  findings and no binding waiver: its resolution record is missing. Report it.
+- **`flags: absent`** — printed on a phase's latest round with findings and no
+  resolution record. Report it, with any waiver seal after the round, which
+  `git log` shows.
 - **`flags: applied N`** or **`raised N`** above zero on that round — a fix no
   round has re-reviewed, or a finding put to the owner. Report each.
 

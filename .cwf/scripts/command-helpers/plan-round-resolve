@@ -609,11 +609,8 @@ sub resolve_cross_phase_v22 {
 # 34.8, 41.6, 74.6 and 83.8 KB, so any default worth having would truncate
 # ordinary rounds.
 #
-# Read through the EXPORTED CWF::WorkflowFiles loader, which is what
-# workflow.closure.refuse-on-states — the knob whose shape this one follows —
-# reads through (CWF::TaskState::_refuse_on_states), including the
-# diagnose-only-if-a-file-exists condition. A hand-rolled read here would follow
-# the shape's prose while diverging from its code.
+# Read through the EXPORTED CWF::WorkflowFiles loader, including its
+# diagnose-only-if-a-file-exists condition.
 #
 # STATED EXPOSURE: _config_search_paths ends in cwd-relative names, so a stray
 # cwf-project.json in the process's cwd can supply the value. For a byte bound

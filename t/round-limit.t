@@ -7,8 +7,7 @@
 #                       through the same predicate
 #   third_round_refusal v2.2 stops at the limit (round-limit-reached), an
 #                       invalid setting at any count (round-limit-invalid), a
-#                       v2.1 task still at two (third-round-needs-owner), and one
-#                       owner Re-review opens exactly one round
+#                       v2.1 task still at two (third-round-needs-owner)
 #
 # Config is read once per process from the git root of the cwd, so each case
 # runs in its own child process inside its own repository.
@@ -30,23 +29,41 @@ CWFTest::Fixtures::tap_utf8();
 my $LIB = "$FindBin::Bin/../.cwf/lib";
 
 # A repository holding $config (raw JSON text, or undef for no file) and one
-# task of format $version whose $letter phase has $n terminal rounds.
+# task of format $version whose g phase has $n review seals (Task 324: the
+# round count reads seals, not round directories).
 sub repo {
     my (%o) = @_;
     my $root = tempdir(CLEANUP => 1);
-    system('git', 'init', '-q', $root) == 0 or die 'git init';
+    my $git = sub { my ($rc, undef, $err) = run_cmd({ chdir => $root }, 'git', @_);
+                    die "git @_: $err" if $rc };
+    $git->('init', '-q');
+    $git->('config', 'user.email', 't@example.com');
+    $git->('config', 'user.name', 'T');
+    $git->('config', 'commit.gpgSign', 'false');
+    my $baseline = CWFTest::Fixtures::baseline_line($root);
+    my ($base) = $baseline =~ /([0-9a-f]{40})/;
     write_file("$root/implementation-guide/cwf-project.json", $o{config}) if defined $o{config};
     my $dir = "$root/implementation-guide/1-feature-limit";
     my $v = $o{version} // '2.2';
-    write_file("$dir/$_", "# T\n\n## Task Reference\n- **Template Version**: $v\n\n"
-                        . "## Status\n**Status**: In Progress\n")
+    write_file("$dir/$_", "# T\n\n## Task Reference\n- **Template Version**: $v\n"
+                        . ($_ eq 'a-task-plan.md' ? $baseline : '')
+                        . "\n## Status\n**Status**: In Progress\n")
         for qw(a-task-plan.md g-testing-exec.md);
+    $git->('add', '-A');
+    $git->('commit', '-q', '-m', 'seed');
     for my $i (1 .. ($o{rounds} // 0)) {
         my ($octets, $why) = CWF::TaskState::compose_round(
             family => 'changeset', task => '1', letter => 'g', version => $v,
             lenses => [['security', 'no findings']], start => 'a' x 40, end => 'b' x 40);
         die "compose: $why" unless defined $octets;
-        write_file("$dir/changeset-reviews/testing-exec/" . sprintf('%012x', $i) . "-$i/round", $octets);
+        my (undef, $end) = run_cmd({ chdir => $root }, 'git', 'rev-parse', 'HEAD');
+        chomp $end;
+        my $rel = "implementation-guide/1-feature-limit/changeset-reviews/testing-exec/"
+                . sprintf('%012x', $i) . "-$i";
+        write_file("$root/$rel/round", $octets);
+        $git->('add', '--', $rel);
+        $git->('commit', '-q', '-m', "seal $i", '-m',
+               "CwF-Seal: review\nCwF-Phase: g\nCwF-Start: $base\nCwF-End: $end");
     }
     return ($root, $dir);
 }
@@ -228,8 +245,6 @@ subtest 'third_round_refusal: the v2.2 limit' => sub {
     my $r = child($root, $dir, $COUNT);
     is($r->[0], 'round-limit-reached', 'unset, three rounds: a fourth needs the owner');
     is_deeply($r->[1], {rounds => 3, limit => 3, source => 'default'}, 'naming N and its source');
-    like(CWF::TaskState::closure_refusal_explain(@$r), qr/round limit is 3 \(set by the default\)/,
-         'the explanation names the limit and its source');
 
     ($root, $dir) = repo(rounds => 2, config => '{"phase_config":{"review":{"max_review_rounds":2}}}');
     is(child($root, $dir, $COUNT)->[0], 'round-limit-reached', 'global 2, two rounds: refused');
@@ -238,35 +253,16 @@ subtest 'third_round_refusal: the v2.2 limit' => sub {
     $r = child($root, $dir, $COUNT);
     is($r->[0], 'round-limit-invalid', 'an invalid setting refuses the first round');
     is($r->[1]{key}, 'phase_config.review.max_review_rounds', 'naming the key');
-    like(CWF::TaskState::closure_refusal_explain(@$r), qr/phase_config\.review\.max_review_rounds/,
-         'and the explanation names it too');
     done_testing;
 };
 
-subtest 'third_round_refusal: v2.1 still stops at two' => sub {
+# Task 324 (owner): seals review v2.2 tasks only; a v2.1 count refuses, naming the migration.
+subtest 'third_round_refusal: a v2.1 task refuses' => sub {
     my ($root, $dir) = repo(rounds => 2, version => '2.1',
                             config => '{"phase_config":{"review":{"max_review_rounds":5}}}');
     my $r = child($root, $dir, $COUNT);
-    is($r->[0], 'third-round-needs-owner', 'two rounds: the third needs the owner');
-    is_deeply($r->[1], {rounds => 2}, 'and no v2.2 setting applies');
-    done_testing;
-};
-
-subtest 'one owner Re-review opens exactly one round' => sub {
-    my ($root, $dir) = repo(rounds => 3);
-    my $last = sprintf('%012x', 3) . '-3';
-    my $code = 'my ($rec) = CWF::TaskState::round_record_read($ARGV[0], family => "changeset",'
-             . ' letter => "g", key => "' . $last . '");'
-             . ' CWF::TaskState::code_review_disposition_set("$ARGV[0]/g-testing-exec.md",'
-             . ' kind => "re-review", round => "' . $last . '", round_digest => $rec->{digest});'
-             . ' print "[]"';
-    child($root, $dir, $code);
-    is_deeply(child($root, $dir, $COUNT), [], 'the Re-review lets the fourth open');
-    my ($octets) = CWF::TaskState::compose_round(
-        family => 'changeset', task => '1', letter => 'g', version => '2.2',
-        lenses => [['security', 'no findings']], start => 'a' x 40, end => 'b' x 40);
-    write_file("$dir/changeset-reviews/testing-exec/" . sprintf('%012x', 4) . '-4/round', $octets);
-    is(child($root, $dir, $COUNT)->[0], 'round-limit-reached', 'and only the fourth');
+    is($r->[0], 'count-failed', 'the rounds cannot be counted');
+    like($r->[1]{cause}, qr/v2\.2 tasks only: migrate/, 'naming the migration');
     done_testing;
 };
 

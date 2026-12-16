@@ -76,20 +76,15 @@ my @denied = (
     'ls "${CLAUDE_CONFIG_DIR}"/projects',
     'ls ~/.claude/"projects"/-k',
     'cp x ~/.claude/projects/-k/memory/../s.jsonl',
-    # Task 319: the owner route and its staged scripts.
-    'cwf-record-code-review-disposition --waive --owner-route --round=k --file=f',
-    'cwf-record-code-review-disposition -owner-route --waive',
-    'cwf-record-code-review-disposition +owner-route --waive',
-    'cwf-record-code-review-disposition --owner-"route" --waive',
-    "script -qc 'cwf-record-code-review-disposition --owner-route --waive' /dev/null",
-    'sh /tmp/claude-{uid}/x/task-1/owner-route-abc123.sh waive',
-    'chmod +x owner-route-abc.sh',
     # Task 322 (e- TC-15): the review run records, as written.
     'echo x > implementation-guide/9-f-x/plan-reviews/f/discarded',
     'rm implementation-guide/9-f-x/changeset-reviews/implementation-exec/migrated',
     'cp x a/changeset-reviews/testing-exec/discarded',
     'cp x "a/plan-reviews/design/blank"',
     'git add a/changeset-reviews//implementation-exec/migrated',
+    # Task 324 (e- TC-36): the waiver seal is the owner's.
+    '.cwf/scripts/command-helpers/cwf-seal waive 7 f --end=' . ('a' x 40),
+    'cwf-seal  waive 7 f',
 );
 is(run_hook($_), 'deny', "denied: $_") for @denied;
 
@@ -103,7 +98,9 @@ for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
              'grep -- --owner-routed x', 'sh some-copy.sh waive',
              # Task 322: a same-named file outside the review layout, and a run
              # directory's own contents.
-             'echo x > db/migrated', 'cat a/changeset-reviews/f/abcdefabcdef-1700000000/round') {
+             'echo x > db/migrated', 'cat a/changeset-reviews/f/abcdefabcdef-1700000000/round',
+             # Task 324 (e- TC-36): sealing the agent's own work is not the owner's.
+             '.cwf/scripts/command-helpers/cwf-seal work 7 f') {
     is(run_hook($cmd), 'allow', "allowed: $cmd");
 }
 

@@ -2,6 +2,40 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 324: git native sealed review change management
+
+### Status: Complete (2026-12-16)
+### Impact: Review is now sealed change management in git: each range from commit to commit carries a review seal or an owner waiver seal, an empty range needs neither, and closure reads only the seals; the record-time rules seals replace are deleted (net −4,536 lines outside phase files and tests).
+
+### Changes
+- `CWF::Seal` and `cwf-seal work|waive`: seal commits with `CwF-Seal`, `CwF-Phase`, `CwF-Start`, `CwF-End` trailers; signing is git's own, at the level the user configures.
+- Closure refuses unresolved findings on the tip seal and any work under review (untracked included) that differs from it, naming the paths and one route.
+- `cwf-seal waive` is owner-only: denied to the agent by the Bash hook and granted only its `work` route.
+- Removed: the Review Anchor writer, `CWF::OwnerDialog`, the plan waiver, and the record-time refusal rules and constants they needed.
+- v2.1 readers kept, so existing tasks still close.
+- Duration: 5.0 active hours against 15.5 estimated.
+
+### Retired Backlog Items
+#### Exec-phase edits made after the last review round pass the checkpoint unreviewed
+
+<!-- UID: y3G2sphql0mJRGU8rJqBDA -->
+
+When an exec phase applies fixes after its final changeset review round and then closes, `cwf-checkpoint-commit` records the next Review Anchor at the new checkpoint, so the following phase's changeset starts past those edits and no reviewer ever sees them. Task 284 closed implementation exec after round 4 with hardening edits applied; testing exec's changeset held only its own wf file, and an owner-requested supplementary review of the committed code then found a real fail-open (a merged task with a symlinked directory was deleted). Options: have the checkpoint refuse (or warn) when code changed after the last recorded round's changeset, or anchor the next phase at the last reviewed state rather than the checkpoint. Record which, and make the check mechanical.
+
+#### Fixes made after an exec changeset review reach the checkpoint unreviewed
+
+<!-- UID: Zx8GRf2Ajcg8sbCmxzf-Zw -->
+
+In `cwf-implementation-exec`, fixes made after the changeset review round (acting on its findings) are committed in the same `cwf-checkpoint-commit` as the reviewed code. The checkpoint records that commit as the next phase's Review Anchor, so the fix diff sits BEFORE every later changeset window: no reviewer ever reads it. The next phase's review sees only its own files.
+
+It has happened two tasks running. In Task 284 an owner-requested supplementary review of the unreviewed edits found one more fail-open (CHANGELOG, Task 284 Deviations). In Task 285 the fixes for three real defects (TaskLayout `explained`, the migration's walk-failure handling, the phase-set writer's validation) went unreviewed, and f- wrongly claimed g-'s review would cover them.
+
+A skill instruction to "re-run the review" is prose an agent skips. Make it structural:
+- Option A: when an exec phase's working tree changes after the classify, `cwf-checkpoint-commit` refuses (or the anchor does not advance past the reviewed commit) until a review round covers the new diff. The run marker already dates the round.
+- Option B: review fixes land as their own commit, and the checkpoint records the anchor at the REVIEWED commit, not the checkpoint, so the next phase's window includes the fixes.
+
+Scope: pick the mechanism, implement it in the checkpoint/anchor path, add tests, and update the exec skills' Step 8/9 wording.
+
 ## Task 322: context block over 256 lines voids round record
 
 ### Status: Complete (2026-12-10)

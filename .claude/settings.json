@@ -116,7 +116,7 @@
       "Bash(.cwf/scripts/command-helpers/cwf-claude-settings-merge:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-detect-merges:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-markdown-reader:*)",
-      "Bash(.cwf/scripts/command-helpers/cwf-record-reviewers:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-seal work:*)",
       "Bash(.cwf/scripts/cwf-manage:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-set-status:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-version-bump:*)",
@@ -146,10 +146,8 @@
       "Bash(git branch --show-current)",
       "Bash(.cwf/scripts/command-helpers/alignment-resolve:*)",
       "Bash(.cwf/scripts/hooks/subagentstop-changeset-review-capture)",
-      "Bash(.cwf/scripts/command-helpers/cwf-mark-off-record-evidence:*)",
       "Bash(.cwf/scripts/command-helpers/plan-round-resolve:*)",
       "Bash(.cwf/scripts/hooks/subagentstart-changeset-review-ledger)",
-      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt:*)",
       "Bash(.cwf/scripts/hooks/pretooluse-changeset-review-capture)",
       "Bash(.cwf/scripts/command-helpers/cwf-active-hours:*)",
       "Bash(.cwf/scripts/hooks/sessionstart-hooks-check)",
@@ -157,9 +155,7 @@
       "Bash(.cwf/scripts/hooks/posttooluse-owner-question-stop)",
       "Bash(.cwf/scripts/command-helpers/cwf-exec-size:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-laydown-prepare:*)",
-      "Bash(.cwf/scripts/command-helpers/cwf-privacy-check:*)",
-      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --dialog:*)",
-      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --question:*)"
+      "Bash(.cwf/scripts/command-helpers/cwf-privacy-check:*)"
     ],
     "deny" : [
       "Bash(.cwf/scripts/cwf-manage approve-phase-set:*)",

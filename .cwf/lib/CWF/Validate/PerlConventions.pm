@@ -197,7 +197,7 @@ our %GIT_Z_CALL_EXEMPT = (
         # The changeset body: a patch is captured and written out whole. Nothing
         # splits a path out of it, and -z would change the diff format the
         # reviewers read.
-        { call => qr/\bcapture_git\s*\(\s*'diff'\s*,\s*'--no-color'\s*,\s*'--no-renames'\s*,\s*'--no-ext-diff'\s*,\s*'--no-textconv'\s*,\s*\$anchor\s*,\s*\$end\s*\)/ },
+        { call => qr/\bcapture_git\s*\(\s*'diff'\s*,\s*'--no-color'\s*,\s*'--no-renames'\s*,\s*'--no-ext-diff'\s*,\s*'--no-textconv'\s*,\s*\$anchor\s*,\s*\$end\s*,\s*'--'\s*,\s*\@CHAIN\s*\)/ },
     ],
 );
 

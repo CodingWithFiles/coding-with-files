@@ -76,7 +76,7 @@ our @EXPORT_OK = qw(capture_report warn_nonwrite);
 # Seconds a capture waits for its family's capture lock (Task 318, c- D5); a
 # test sets it sub-second. Short because the capture hooks run under a 5 s
 # harness timeout: a capture that waits longer is killed and its report lost,
-# where one that gives up is held and can be refreshed.
+# where one that gives up is held and named, and a new round reviews again.
 our $CAPTURE_LOCK_BOUND = 2;
 
 # Diagnostics live OUTSIDE the task scratch leaf: they are a cross-run record,
@@ -176,7 +176,7 @@ sub warn_nonwrite {
 #                                           past it, `expired` (Task 273)
 #
 # A late report is HELD in its run's directory, never written into a recorded
-# round: only an explicit refresh takes it in. No run id is logged — the
+# round: a new round reviews that lens again. No run id is logged — the
 # ledger and marker are untrusted input; the reviewer name is roster-checked.
 sub belongs_to_run {
     my ($family, $agent_id, $reviewer, $info, %opt) = @_;
@@ -475,7 +475,7 @@ sub _capture {
     # A `findings` report is placed in the task tree now, from these octets, so
     # it no longer lives only in /tmp until the REDUCE. `classify_text`, not
     # classify_message: the same parser in-process, so no new subprocess. Not
-    # for a held report: its round is decided by the refresh.
+    # for a held report: it never enters a recorded round.
     _preserve_at_capture($run, $family, $reviewer, $octets)
         if classify_text($msg) eq 'findings';
     # $state is read AFTER the stale-overwrite branch above, deliberately:

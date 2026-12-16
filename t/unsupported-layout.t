@@ -154,7 +154,6 @@ subtest 'AC3(b): each single-task helper refuses the v2.0 task' => sub {
         ["$H/plan-mechanical-check", '--task-num=31', '--plan-type=design'],
         # review-report-preserve: t/review-report-preserve.t (it needs a marker).
         ["$H/security-review-changeset", '--phase-stem=design-plan', '--task-num=31'],
-        ["$H/cwf-record-code-review-disposition", '--halt', "--file=$old/d-implementation.md"],
         ["$H/cwf-record-finding-resolution", '--task-num=31', '--phase=c',
             '--run-key=bcbdd4156173-1794685123', '--lens=robustness', '--finding=robustness-1',
             '--resolution=applied'],

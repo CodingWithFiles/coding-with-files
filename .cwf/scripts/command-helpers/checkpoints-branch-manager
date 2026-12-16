@@ -107,12 +107,6 @@ sub refuse_task_record_gaps {
             if -l $at;
     }
 
-    # Review runs the phase files do not name: reported, never refused.
-    for my $u (CWF::TaskState::review_runs_unaccounted("$top/$rel")) {
-        warn "$SCRIPT_PATH: review run " . printable($u->{dir}) . " ($u->{why}), phase file "
-           . printable(defined $u->{wf} ? File::Basename::basename($u->{wf}) : '-') . "\n";
-    }
-
     my ($records, $why, $first) = status_records({ env => { GIT_OPTIONAL_LOCKS => 0 } }, [], $rel);
     $fail->("cannot read the task directory's state ($why: " . printable($first // '') . ')')
         unless $records;
@@ -166,7 +160,20 @@ sub create_gates {
     my ($top, $rel, $base) = task_in_worktree($num);
     my @blocked = nonterminal_children($num, $base);
     die format_blocked($num, 'j', \@blocked) if @blocked;
-    return refuse_task_record_gaps($num, $top, $rel);
+    my $dir = refuse_task_record_gaps($num, $top, $rel);
+    # b- FR4 (Task 324): no code after the exec chain's tip; j-'s phase-file
+    # prose is not code, so it does not count.
+    require CWF::Seal;
+    # The success flag, never $@, tells a refusal from a die (an empty list is "may close").
+    my ($cause, $route);
+    eval { ($cause, $route) = CWF::Seal::closure({ full_path => $dir, num => $num }, 'g', squash => 1); 1 }
+        or ($cause, $route) = ('the seal chain cannot be read: ' . (($@ // '') =~ s/\s+\z//r || 'unknown error'),
+                               'fix the cause and re-run');
+    if (defined $cause) {
+        warn "$SCRIPT_PATH: task $num: refusing the squash — $cause\n  route: $route\n";
+        exit 1;
+    }
+    return $dir;
 }
 
 # Delete the task's and its descendants' keepalive refs (refs/cwf/, by

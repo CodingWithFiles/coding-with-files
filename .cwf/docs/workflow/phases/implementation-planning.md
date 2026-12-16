@@ -24,7 +24,7 @@
 **Trade-offs and size**: under `## Trade-offs`, `**Spends / buys**` says which
 standing requirements (`.cwf/docs/conventions/standing-requirements.md`) the planned
 change spends and which it buys. `**Expected size**` is the expected number of
-production edit-lines for the whole f- phase, counted from its review anchor. An
+production edit-lines for the whole f- phase, counted from the exec chain's tip seal. An
 edit-line is an added or a deleted production line, as `security-review-changeset`
 counts them (the "Counting basis and cap value" paragraph of `.cwf/docs/skills/security-review.md`). Write one
 non-negative integer, or `unknown: <reason>`, and nothing else in the value. Chore and hotfix have no design phase, so

@@ -132,7 +132,13 @@ if (my $err = $@) {
 if (defined $family && resolves_findings($letter, $workflow_file)) {
     # At the round limit (Task 305) the one decision answers; below it, D-J.
     my @ld = limit_decision($task_dir, $family, $letter, $workflow_file);
-    my @j = $ld[0] eq 'not-at-limit' ? eval { finding_resolution_refusal($workflow_file, $letter) } : ();
+    # The tip seal's round (Task 324, c- D8): nothing to resolve unless it is
+    # this phase's own review seal.
+    my @j = $ld[0] eq 'not-at-limit' ? eval {
+        require CWF::Seal;
+        my (undef, $seal) = CWF::Seal::tip(CWF::Seal::task_context($task_info), CWF::Seal::chain_of($letter));
+        $seal && $seal->{phase} eq $letter ? finding_resolution_refusal($workflow_file, $letter, seal => $seal) : ();
+    } : ();
     my $lines = owner_question(\@j, $@ || undef, sub {
         third_round_refusal($task_dir, $family, $letter, $workflow_file)
     }, \@ld);

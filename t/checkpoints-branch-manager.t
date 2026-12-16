@@ -12,7 +12,8 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWF::Common qw(status_records status_record_class);
-use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git run_cmd write_file commit_all);
+use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git run_cmd write_file commit_all
+                         baseline_line waive_seed);
 CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/checkpoints-branch-manager";
@@ -29,11 +30,18 @@ sub fixture {
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or die 'create_git_repo';
     my ($task, $sub) = create_task_chain("$repo/implementation-guide",
                                          ['1-feature-a', 'Finished'], ['1.1-chore-b', 'Finished']);
+    write_file("$task/a-task-plan.md", "# Test Workflow File\n**Task**: 1 (feature)\n\n## Task Reference\n"
+                                     . "- **Template Version**: 2.2\n"
+                                     . baseline_line($repo) . "\n## Status\n**Status**: Finished\n");
     git($repo, 'add', '-A');
     git($repo, 'commit', '-q', '-m', 'task');
     git($repo, 'checkout', '-q', '-b', 'feature/1-a');
+    waive($repo);
     return ($repo, $task, $sub);
 }
+
+# A waiver seal over the exec chain at HEAD: nothing committed is unreviewed.
+sub waive { waive_seed($_[0], 'implementation-guide/1-feature-a') }
 
 sub guard { my ($repo, $cmd) = @_; return run_cmd({ chdir => $repo }, $HELPER, $cmd) }
 
@@ -122,34 +130,21 @@ subtest 'TC-L5: an ignored file is reported, not refused' => sub {
     write_file("$task/.gitignore", "*.log\n");
     git($repo, 'add', '--', "$task/.gitignore");
     git($repo, 'commit', '-q', '-m', 'ignore');
+    waive($repo);
     write_file("$task/x.log", "x\n");
     my ($rc, undef, $err) = guard($repo, 'create');
     is($rc, 0, 'create passes') or diag $err;
     like($err, qr/ignored in task 1: \S*x\.log/, 'and reports it');
 };
 
-subtest 'TC-L6: unaccounted review runs are reported, escaped, with no change to the exit' => sub {
-    my ($repo, $task) = fixture();
-    my $runs = "$task/changeset-reviews/implementation-exec";
-    write_file("$runs/" . ('a' x 12) . "-100/security.md", "r\n");
-    write_file("$runs/x\e[31m/security.md", "r\n");
-    git($repo, 'add', '-A');
-    git($repo, 'commit', '-q', '-m', 'runs');
-    for my $cmd ('create', 'verify') {
-        my ($rc, undef, $err) = guard($repo, $cmd);
-        is($rc, 0, "$cmd still passes") or diag $err;
-        like($err, qr/review run changeset-reviews\/implementation-exec \(skip\), phase file f-implementation-exec\.md/,
-             "$cmd reports the phase file that names no run");
-        like($err, qr/x\\x\{1b\}\[31m \(malformed\)/, "$cmd prints the name escaped");
-        unlike($err, qr/\e/, "$cmd prints no raw escape");
-    }
-};
-
-subtest 'TC-L5: another task\'s file is not this task\'s business' => sub {
+# Task 324 (owner): untracked work below the top level is work a commit leaves
+# out, whichever task directory holds it, so the squash refuses it.
+subtest 'TC-L5: untracked work anywhere below the top refuses the squash' => sub {
     my ($repo) = fixture();
     write_file("$repo/implementation-guide/2-feature-c/stray.md", "x\n");
     my ($rc, undef, $err) = guard($repo, 'create');
-    is($rc, 0, 'passes') or diag $err;
+    is($rc, 1, 'refuses');
+    like($err, qr{2-feature-c/stray\.md}, 'naming the file');
 };
 
 subtest 'TC-L5: a symlinked task directory is refused' => sub {
@@ -253,6 +248,7 @@ for my $name (sort keys %decline) {
         put_refs($repo, @MINE);
         $decline{$name}->($repo, $task);
         commit_all($repo, $name);
+        waive($repo);
         my ($rc, $out, $err) = guard($repo, 'create');
         is($rc, 0, 'create still exits 0') or diag $err;
         like($out, qr/^\Q$DECLINE\E/m, 'the one fixed line');
@@ -282,10 +278,12 @@ for my $c (['install', 'not in the phase set'], ['spike', 'the phase set undeter
     subtest "TC-S4: $what: nothing is swept" => sub {
         my $repo = create_git_repo(tempdir(CLEANUP => 1)) or die;
         my $dir = "$repo/implementation-guide/1-$type-a";
-        write_file("$dir/$_", "## Status\n**Status**: Finished\n")
-            for qw(a-task-plan.md j-retrospective.md);
+        write_file("$dir/j-retrospective.md", "## Status\n**Status**: Finished\n");
+        write_file("$dir/a-task-plan.md", "## Task Reference\n- **Template Version**: 2.2\n" . baseline_line($repo)
+                                        . "\n## Status\n**Status**: Finished\n");
         commit_all($repo, 'task');
         git($repo, 'checkout', '-q', '-b', "$type/1-a");
+        waive_seed($repo, "implementation-guide/1-$type-a");
         put_refs($repo, "refs/cwf/1/$K");
         my ($rc, $out, $err) = guard($repo, 'sweep');
         is($rc, 1, 'sweep declines') or diag $err;
@@ -298,8 +296,11 @@ subtest 'TC-S4: an open grandchild under a Cancelled child loses its refs (state
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or die;
     create_task_chain("$repo/implementation-guide", ['1-feature-a', 'Finished'],
                       ['1.1-chore-b', 'Cancelled'], ['1.1.1-chore-c', 'In Progress']);
+    write_file("$repo/implementation-guide/1-feature-a/a-task-plan.md", "## Task Reference\n"
+               . "- **Template Version**: 2.2\n" . baseline_line($repo) . "\n## Status\n**Status**: Finished\n");
     commit_all($repo, 'tasks');
     git($repo, 'checkout', '-q', '-b', 'feature/1-a');
+    waive($repo);
     put_refs($repo, "refs/cwf/1.1.1/$K");
     my ($rc, undef, $err) = guard($repo, 'sweep');
     is($rc, 0, 'the gate checks direct children only') or diag $err;
@@ -405,7 +406,13 @@ subtest 'TC-S4: a linked worktree decides from its own tree' => sub {
     git($wt, 'reset', '-q', '--hard', 'HEAD~1');
 
     create_task_chain("$wt/implementation-guide", ['5-feature-wt', 'Finished']);
+    my (undef, $wbase) = run_cmd({ chdir => $wt }, 'git', 'rev-parse', 'HEAD');
+    chomp $wbase;
+    write_file("$wt/implementation-guide/5-feature-wt/a-task-plan.md",
+               "# Plan\n\n## Task Reference\n- **Template Version**: 2.2\n- **Baseline Commit**: $wbase\n\n"
+             . "## Status\n**Status**: Finished\n");
     commit_all($wt, 'worktree-only task');
+    waive_seed($wt, "$wt/implementation-guide/5-feature-wt");
     git($wt, 'checkout', '-q', '-b', 'feature/5-wt');
     put_refs($wt, "refs/cwf/5/$K");
     ($rc, $out, $err) = guard($wt, 'create');

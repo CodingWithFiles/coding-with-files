@@ -58,63 +58,6 @@ my $REVIEW = <<'MD';
 **State**: no findings
 MD
 
-subtest 'fail-narrow: a FENCED deferral heading does not defer' => sub {
-    plan tests => 2;
-
-    # It must use the HEADING. A `**State**: deferred` fixture would assert
-    # nothing, because the function never reads that line.
-    my $fenced = write_wf('fenced-deferral.md', <<"MD");
-# Exec file
-
-## Notes
-
-```markdown
-## Changeset Review — Code (Deferred)
-```
-
-$REVIEW
-MD
-    is(CWF::TaskState::review_complete($fenced, $tmp, 'f'), 1,
-       'a deferral heading inside a fence is an EXAMPLE, not a deferral');
-
-    # Written by the library's writer into a parseable task directory: a record
-    # carries an identity derived from its path, and a hand-typed one does not
-    # verify. The heading is still what is being tested — the writer is the one
-    # source of that heading.
-    my $task = "$tmp/1-bugfix-fixture";
-    make_path($task);
-    my $live = write_wf('1-bugfix-fixture/f-implementation-exec.md', <<"MD");
-# Exec file
-
-$REVIEW
-MD
-    sealed_disposition($live, 'deferred');
-    is(CWF::TaskState::review_complete($live, $tmp, 'f'), 0,
-       'a live deferral heading is decisive on its own');
-};
-
-subtest 'review_complete refuses to return 1 on an unclosed fence' => sub {
-    plan tests => 2;
-
-    # Everything after the opener reads as fenced, so the file would judge as
-    # "no review record at all" rather than "unreviewed". This function may only
-    # ever fail WIDE.
-    my $p = write_wf('unclosed.md', <<"MD");
-# Exec file
-
-$REVIEW
-
-## Notes
-
-```markdown
-an opener with no closer
-MD
-    my @lines = split /(?<=\n)/, CWFTest::Fixtures::must_read_text($p);
-    is((fence_map(\@lines))[1], 1, 'fence_map reports the file unclosed');
-    is(CWF::TaskState::review_complete($p, $tmp, 'f'), 0,
-       'and review_complete refuses to advance the anchor');
-};
-
 subtest 'fence_unclosed separates "open fence" from "cannot read"' => sub {
     plan tests => 6;
 
@@ -149,105 +92,6 @@ subtest 'fence_unclosed checks the READ, not just the open' => sub {
     is($scalar, undef, 'a directory path => undef, not 0');
     my @r = fence_unclosed($dir);
     is(scalar @r, 2, 'and the list form carries a reason');
-};
-
-subtest 'TC-47: the INSERT path normalises too' => sub {
-    plan tests => 4;
-
-    # _task_reference_set's field-absent branch is the FIRST-TIME set, i.e. the
-    # common path, and it used to re-read the file — discarding the normalised
-    # lines and then scanning, splicing and writing the un-normalised array.
-    #
-    # OBSERVED RED against the v1.1.265 baseline before this was written; the
-    # harness is committed at
-    # implementation-guide/266-feature-own-markdown-fence-and-section-scanning/evidence/observe-red.pl,
-    # because the fix
-    # shipped inside the Steps 1-8 commit and a test written after a fix cannot
-    # show it was ever broken.
-    my $crlf = write_wf('tc47-crlf.md', join("\r\n",
-        '# T', '', '## Task Reference', '- **Task ID**: internal-1', '',
-        '## Status', '**Status**: In Progress') . "\r\n");
-    CWF::TaskState::anchor_set($crlf, 'a' x 40);
-
-    my $got = slurp_raw($crlf);   # bytes: the line terminators are the subject
-    unlike($got, qr/\r/, 'CRLF insert: no CR survives anywhere');
-    like($got, qr/- \*\*Review Anchor\*\*: a{40}\n/,
-         'CRLF insert: the inserted line is LF-terminated like the rest');
-
-    # On a lone-CR file the baseline's re-read returned ONE line, so the insert
-    # point was never found and the sub croaked against a file that has the
-    # section.
-    my $cr = write_wf('tc47-cr.md', join("\r",
-        '# T', '', '## Task Reference', '- **Task ID**: internal-1', '',
-        '## Status', '**Status**: In Progress') . "\r");
-    my $err = '';
-    eval { CWF::TaskState::anchor_set($cr, 'b' x 40); 1 } or $err = "$@";
-    unlike($err, qr/No \#\# Task Reference section/,
-           'lone CR: does not croak "No ## Task Reference section"');
-    is($err, '', 'lone CR: does not die at all');
-};
-
-subtest 'TC-48: the INSERT path does not weld onto an unterminated last line' => sub {
-    plan tests => 5;
-
-    # The terminator rule was applied at two of the four write sites in
-    # _task_reference_set. The splice was one of the two that lacked it: when
-    # the insert point is end-of-array and the file's last line has no
-    # terminator, _write_normalised's `join ''` fuses them into ONE physical
-    # line. The damage is not cosmetic -- task_reference_locate is
-    # `^`-anchored, so neither key is ever findable again and the next
-    # anchor_set appends a duplicate.
-    #
-    # `## Task Reference` is deliberately the LAST section here, with no final
-    # newline, because that is the only shape that reaches the defect.
-    my $path = write_wf('tc48-noeol.md', join("\n",
-        '# T', '', '## Status', '**Status**: In Progress', '',
-        '## Task Reference', '- **Task ID**: internal-1'));   # no trailing "\n"
-
-    CWF::TaskState::anchor_set($path, 'c' x 40);
-
-    my $got = slurp_raw($path);
-
-    unlike($got, qr/internal-1- \*\*/,
-           'the pre-existing last line is not welded to the inserted one');
-    like($got, qr/^- \*\*Task ID\*\*: internal-1$/m,
-         'the pre-existing key is still on a line of its own');
-    like($got, qr/^- \*\*Review Anchor\*\*: c{40}\z/m,
-         'and the inserted key is a line the ^-anchored scan can see');
-
-    # The read helper's contract is that it does not ADD a missing final
-    # terminator. The insert moves the absence to the new last line rather
-    # than manufacturing one.
-    unlike($got, qr/\n\z/, 'the file still ends without a final terminator');
-
-    # The real consequence: a second set must FIND the key, not append a twin.
-    CWF::TaskState::anchor_set($path, 'd' x 40);
-    my $again = slurp_raw($path);
-    is(scalar(() = $again =~ /\*\*Review Anchor\*\*/g), 1,
-       'a second set replaces the key rather than duplicating it');
-};
-
-subtest 'TC-49: the LOOSE branch also keeps the terminator state' => sub {
-    plan tests => 2;
-
-    # The fourth write site. _task_reference_set's loose branch fires when an
-    # in-section line carries the key but does NOT match the strict validator --
-    # a malformed value. It is the one changed site TC-48 does not reach, and it
-    # went untested when the terminator rule was applied to it.
-    #
-    # The key line is deliberately BOTH malformed (empty value, so $strict_re
-    # misses it) and the unterminated last line.
-    my $path = write_wf('tc49-loose.md', join("\n",
-        '# T', '', '## Status', '**Status**: In Progress', '',
-        '## Task Reference', '- **Review Anchor**:'));   # no trailing "\n"
-
-    CWF::TaskState::anchor_set($path, 'e' x 40);
-    my $got = slurp_raw($path);
-
-    like($got, qr/^- \*\*Review Anchor\*\*: e{40}\z/m,
-         'the malformed line is replaced in place');
-    unlike($got, qr/\n\z/,
-           'and the file still ends without a final terminator');
 };
 
 subtest 'the write path round-trips non-ASCII without double-encoding' => sub {
@@ -424,24 +268,6 @@ subtest 'TC-21 - the terminator transform is NARROW' => sub {
     my $p = write_wf('tc21-raw.md', "# T\n\n\x{2045}\n\n```\nopen\n");
     is(fence_unclosed($p), 1,
        'fence_unclosed answers correctly on a file whose bytes include 0x85');
-};
-
-subtest 'TC-23 - BOTH idempotent early returns normalise' => sub {
-    plan tests => 4;
-
-    # TaskState.pm's two writers have the identical bypass — they return before
-    # any write — and an earlier revision of the design named only the first.
-    my $s = write_wf('tc23-status.md', wf_body("\r\n"));
-    is(CWF::TaskState::status_set($s, 'Backlog'), 0,
-       'status_set still reports 0 (unchanged)');
-    unlike(slurp_raw($s), qr/\r/,
-           'and the CRLF file was normalised once anyway');
-
-    my $r = write_wf('tc23-ref.md', wf_body("\r\n"));
-    CWF::TaskState::anchor_set($r, 'c' x 40);          # first set: the insert path
-    my $again = CWF::TaskState::anchor_set($r, 'c' x 40);
-    is($again, 0, 'anchor_set reports 0 for an unchanged value');
-    unlike(slurp_raw($r), qr/\r/, 'and the file is LF');
 };
 
 subtest 'TC-24 - a symlinked target is refused, and BEFORE the stat' => sub {

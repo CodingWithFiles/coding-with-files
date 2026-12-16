@@ -344,10 +344,9 @@ sub _agent_close_violation {
         my ($actual, $repair) = @_;
         _violation($label, 'review round limit', $actual, 'an agent close the records allow',
             $repair
-            ? "No owner record settles this: " . $repair
-            : "The phase was committed at its review round limit without an owner record, and "
-            . "its records do not allow an agent close. Put the round to the owner (waive or "
-            . "re-review) with cwf-record-code-review-disposition");
+            ? "No owner waiver settles this: " . $repair
+            : "The phase was committed at its review round limit, and its records do not "
+            . "allow an agent close. Put the range to the owner, who waives it (a waiver seal)");
     };
     my @r = eval {
         require File::Basename;

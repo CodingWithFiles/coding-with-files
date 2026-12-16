@@ -794,6 +794,44 @@ sub shell_quote {
     return "'" . ($s =~ s/'/'\\''/gr) . "'";
 }
 
+# The --co-developed-by value, shared by cwf-checkpoint-commit and cwf-seal.
+# It lands verbatim in a trailer, so an allowlist (\A…\z, /aa) keeps out
+# newlines, a forged second trailer and shell metacharacters by construction.
+our $ATTR_FORM = "--co-developed-by='<AI-Model-Name> <model-id>'";
+sub attribution_ok {
+    my ($a) = @_;
+    return defined $a && length $a <= 100
+        && $a =~ /\A[A-Za-z0-9._()-]+(?: [A-Za-z0-9._()-]+)* [A-Za-z0-9][A-Za-z0-9._:@\[\]-]*\z/aa;
+}
+
+# A commit message in a private temp file (removed at exit), encoded once so
+# the privacy check reads the bytes git will commit. Dies on a write failure.
+sub message_file {
+    my ($msg) = @_;
+    require File::Temp;
+    my $path = File::Temp::tempdir(CLEANUP => 1) . '/message';
+    CWF::IO::write_bytes($path, CWF::IO::encode_text($msg, 'the commit message'), mode => 0600);
+    return $path;
+}
+
+# cwf-privacy-check on the staged changes and the message (Task 317): (0), or
+# (5, $why) for a finding, or (1, $why) when the check is broken, could not
+# run or was killed. Covers installs without CwF's hook parts.
+sub privacy_check {
+    my ($bin, $msg_file) = @_;
+    my $check = "$bin/cwf-privacy-check";
+    for my $mode ('--staged', "--message=$msg_file") {
+        my $rc = system({ $check } $check, $mode);
+        next if $rc == 0;
+        return (5, 'the privacy check refused (see above)')
+            if $rc > 0 && ($rc & 127) == 0 && $rc >> 8 == 1;
+        return (1, 'the privacy check ' . ($rc == -1 ? "could not be run ($!)"
+                 : $rc & 127 ? 'was killed by signal ' . ($rc & 127)
+                 : 'is broken (exit ' . ($rc >> 8) . ', see above)'));
+    }
+    return (0);
+}
+
 # The one place the PRESERVED report's path is spelled — the destination twin of
 # review_report_path, which spells the scratch-side source.
 #
@@ -1423,7 +1461,9 @@ sub window_prefix_text {
 # `credited` (Task 302.3) carries no window: its whole text after the tag is its
 # own grammar, `none <reason>` (a decline, `reason` captured) or the narrowed form.
 my %CONTEXT_RECORD_TAIL = (breach => '', 'window-record' => qr/ end (?<end>[0-9a-f]{40})/aa);
-my %CONTEXT_RECORD_BARE = (credited => qr/(?:none (?<reason>[a-z-]+)|[0-9a-f]{12} (?:reviewed|waived) from task [0-9.]+ phase [a-j] [0-9]+ files [0-9]+ lines)/aa);
+my %CONTEXT_RECORD_BARE = (credited => qr/(?:none (?<reason>[a-z-]+)|[0-9a-f]{12} (?:reviewed|waived) from task [0-9.]+ phase [a-j] [0-9]+ files [0-9]+ lines)/aa,
+                           # Task 324: the reviewed end commit, which the seal's parent must be.
+                           end => qr/(?<sha>[0-9a-f]{40})/aa);
 
 sub context_records_of {
     my ($path, @tags) = @_;

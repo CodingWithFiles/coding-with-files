@@ -113,6 +113,8 @@ my @ALLOWED_MANIFEST_PATH_PREFIXES = ('.cwf/scripts/');
 # just halted and stopped for the owner to choose a route.
 my %ROUTE_SCOPED_GRANT = (
     '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => [qw(--halt --dialog --question)],
+    # Task 324: `waive` is the owner's, so it gets no grant.
+    '.cwf/scripts/command-helpers/cwf-seal' => [qw(work)],
 );
 
 # The command-helper directory, for the grant writer (partition_manifest) and

@@ -190,58 +190,12 @@ sub write_record {
     write_raw("$parent/review-capture-record-changeset", $text);
 }
 
-# The phase file each family's phase records its lens set in.
-my %WF_OF = ('implementation-exec' => 'f-implementation-exec.md',
-             'testing-exec'        => 'g-testing-exec.md',
-             requirements          => 'b-requirements-plan.md',
-             design                => 'c-design-plan.md',
-             implementation        => 'd-implementation-plan.md');
-
-# The phase's wf file for a preserve invocation's args (--phase, else the
-# marker's), or undef when the task or the phase cannot be found.
-sub wf_of_args {
-    my ($repo, @args) = @_;
-    my %a = map { /\A--([a-z-]+)=(.*)\z/s ? ($1 => $2) : () } @args;
-    return undef unless defined $a{family} && defined $a{'task-num'}
-                     && $CWF::Common::RUN_MARKER{$a{family}};
-    opendir(my $dh, "$repo/implementation-guide") or return undef;
-    my ($task) = grep { /\A\Q$a{'task-num'}\E-/ && -d "$repo/implementation-guide/$_" } readdir $dh;
-    closedir $dh;
-    return undef unless defined $task;
-    my $phase = $a{phase};
-    unless (defined $phase) {
-        my ($parent) = scratch_parent($repo);
-        ($phase) = (slurp_raw("$parent/$CWF::Common::RUN_MARKER{$a{family}}{basename}") // '')
-                   =~ /^phase=(\S+)$/m;
-    }
-    return undef unless defined $phase && $WF_OF{$phase};
-    return "$repo/implementation-guide/$task/$WF_OF{$phase}";
-}
-
-# Record the lens set as cwf-record-reviewers does at MAP launch: the roster from
-# --expect (or $o->{roster}), the skipped set from $o->{skipped} (none by default,
-# which removes the line). A roster the setter refuses is left unwritten, so the
-# argument checks are what a test sees.
-sub record_lenses {
-    my ($repo, $o, @args) = @_;
-    my $wf = wf_of_args($repo, @args) // return;
-    require CWF::TaskState;
-    my ($roster) = map { /\A--expect=(.*)\z/s ? $1 : () } @args;
-    $roster = $o->{roster} if exists $o->{roster};
-    return unless defined $roster;
-    my $text = slurp_raw($wf) // "# Step\n";
-    write_raw($wf, "$text\n## Task Reference\n") unless $text =~ /^## Task Reference$/m;
-    my ($pairs) = defined $o->{skipped} ? CWF::Common::parse_skipped($o->{skipped}) : ([]);
-    eval { CWF::TaskState::reviewers_launched_set($wf, [split /,/, $roster]);
-           CWF::TaskState::reviewers_skipped_set($wf, $pairs); 1 };
-}
-
-# Run the helper. A leading hashref is record_lenses's %o, plus no_record to
-# leave the wf file as the test made it.
+# Run the helper. A leading hashref may carry `skipped`.
 sub run {
     my ($repo, @args) = @_;
     my $o = ref $args[0] eq 'HASH' ? shift @args : {};
-    record_lenses($repo, $o, @args) if $HELPER =~ /review-report-preserve\z/ && !$o->{no_record};
+    # Task 324: the skipped set is passed as --skipped, no longer read from the wf file.
+    push @args, "--skipped=$o->{skipped}" if defined $o->{skipped};
     my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
     return ($out, $err, $rc);
 }
@@ -295,18 +249,13 @@ subtest '--help is the POD, and names every cause the code emits' => sub {
     done_testing;
 };
 
-subtest 'option forms: `=` and space both parse; --skipped is refused' => sub {
+subtest 'option forms: `=` and space both parse; a stray argument is refused' => sub {
     my ($repo, undef, $num) = new_repo(marker => { epoch => time - 10, rev => $REV },
                                        reports => { security => report('no findings') });
-    my ($o, $e, $rc) = run($repo, '--family', 'changeset', '--task-num', $num, '--expect=security');
-    is($rc, 1, 'space-separated values parse (and reach the wf check: no roster recorded)');
-    like($e, qr/roster-unreadable/, 'past argument parsing');
-    ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security',
-                        '--skipped=best-practice:no-applicable');
-    is($rc, 1, '--skipped is a usage error');
-    like($e, qr/--skipped was removed: the skipped set is read from the phase's wf file/,
-         'naming the change');
-    is($o, '', 'before anything is written');
+    my ($o, $e, $rc) = run($repo, '--family', 'changeset', '--task-num', $num, '--expect=security',
+                           '--skipped', 'security:no-applicable');
+    is($rc, 1, 'a lens both launched and skipped is refused');
+    like($e, qr/skipped-invalid/, 'past argument parsing');
     ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security', 'stray');
     is($rc, 1, 'a stray argument is refused');
     like($e, qr/unknown argument 'stray'/, 'naming it');
@@ -1059,7 +1008,7 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
                   qq({ "versioning": { "major_minor": "v1.0" } }\n));
         write_raw("$task/a-task-plan.md",
                   "# Plan\n\n## Task Reference\n- **Branch**: chore/1-cap-test\n"
-                . "- **Template Version**: 2.1\n");
+                . "- **Template Version**: 2.2\n" . CWFTest::Fixtures::baseline_line($repo));
         git_in($repo, 'add', '-A');
         git_in($repo, 'commit', '-q', '-m', 'seed');
         git_in($repo, 'checkout', '-q', '-b', 'chore/1-cap-test');
@@ -1400,7 +1349,7 @@ subtest 'TC-2.18 (302.2): a round occupant that does not verify is untrusted, no
     done_testing;
 };
 
-subtest 'TC-2.1 (302.2): the wf file\'s skipped set is recorded in the round and printed, never tallied' => sub {
+subtest 'TC-2.1 (302.2): the --skipped set is recorded in the round and printed, never tallied' => sub {
     my $epoch = time - 10;
     my ($repo, undef, $num) = new_repo(
         marker  => { epoch => $epoch, rev => $REV },
@@ -1423,85 +1372,27 @@ subtest 'TC-2.1 (302.2): the wf file\'s skipped set is recorded in the round and
     my ($o2, undef, $rc2) = run($repo, $skip, @args);
     is($rc2, 0, 'an identical re-run re-stages');
     my ($o3, undef, $rc3) = run($repo, @args);
-    is($rc3, 3, 'a re-run whose wf file skips differently diverges');
+    is($rc3, 3, 'a re-run with a different --skipped diverges');
     like($o3, qr/^round: refused \(round-diverged\)$/m, 'round-diverged');
     done_testing;
 };
 
-subtest '302.2: the lens set is the wf file\'s; a disagreement refuses before any write' => sub {
+subtest '324: a --skipped the round cannot hold refuses before any write' => sub {
     my $epoch = time - 10;
     my ($repo, undef, $num) = new_repo(
         marker  => { epoch => $epoch, rev => $REV },
         reports => { security => report('findings') },
     );
-    my @args = ('--family=changeset', "--task-num=$num", '--expect=security');
-    my $wf  = task_dir_of($repo) . '/f-implementation-exec.md';
     my $run_dir = task_dir_of($repo) . "/changeset-reviews/implementation-exec/$REV12-$epoch";
-    my $nothing_written = sub {
-        my ($name) = @_;
-        ok(!-e "$run_dir/security.md" && !-e "$run_dir/round", "$name: no report, no round");
-    };
-
-    my ($o, $e, $rc) = run($repo, {roster => 'security,robustness'}, @args);
-    is($rc, 1, 'roster mismatch: exit 1');
-    like($e, qr/roster-mismatch: --expect names security; \S+ records robustness,security/,
-         'naming both sets');
-    is($o, '', 'roster mismatch: nothing printed');
-    $nothing_written->('roster mismatch');
-
-    write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: security\n"
-                 . "- **Reviewers skipped**: best-practice:bored\n");
-    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
-    is($rc, 1, 'an unusable skipped line: exit 1');
-    like($e, qr/roster-unreadable: \S+ the Reviewers skipped line is <unknown-reason>/,
-         'naming its class, never its text');
-    $nothing_written->('unusable skipped line');
-
-    write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: security,best-practice\n"
-                 . "- **Reviewers skipped**: best-practice:no-applicable\n");
-    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+    my ($o, $e, $rc) = run($repo, {skipped => 'best-practice:bored'},
+                           '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 1, 'an unknown skip reason: exit 1');
+    like($e, qr/skipped-invalid/, 'skipped-invalid');
+    ($o, $e, $rc) = run($repo, {skipped => 'best-practice:no-applicable'},
+                        '--family=changeset', "--task-num=$num", '--expect=security,best-practice');
     is($rc, 1, 'a lens both launched and skipped: exit 1');
-    like($e, qr/'best-practice' is both launched and skipped/, 'naming it');
-
-    # Security has no resolver: a skip naming it is a verdict no reviewer reached.
-    write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: robustness\n"
-                 . "- **Reviewers skipped**: security:no-applicable\n");
-    ($o, $e, $rc) = run($repo, {no_record => 1}, '--family=changeset', "--task-num=$num",
-                        '--expect=robustness');
-    is($rc, 1, 'a skipped security lens: exit 1');
-    like($e, qr/roster-unreadable: \S+ the Reviewers skipped line is <unskippable>/,
-         'unskippable, before any write');
-
-    write_raw($wf, "# Demo\n\n## Task Reference\n");
-    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
-    is($rc, 1, 'no roster line: exit 1');
-    like($e, qr/roster-unreadable: \S+ the Reviewers launched line is <absent>/, 'absent named');
-
-    unlink $wf or die $!;
-    # Another phase file keeps the task's format version readable (Task 302.6),
-    # so the refusal tested here is the wf file's own.
-    (my $plan = $wf) =~ s{[^/]+\z}{a-task-plan.md};
-    write_raw($plan, "# Demo\n");
-    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
-    is($rc, 1, 'no wf file: exit 1');
-    like($e, qr/wf-unreadable: no wf file for phase 'implementation-exec' .*\(wf-absent\)/,
-         'wf-unreadable');
-    write_raw("$wf.real", "# Demo\n\n## Task Reference\n- **Reviewers launched**: security\n");
-    symlink("$wf.real", $wf) or die $!;
-    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
-    is($rc, 1, 'a symlinked wf file: exit 1');
-    like($e, qr/wf-unreadable: .*\(wf-symlink\)/, 'named a symlink, not absent');
-    unlink $wf, "$wf.real" or die $!;
-    SKIP: {
-        skip 'root reads a mode-0000 file', 2 if $> == 0;
-        write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: security\n");
-        chmod 0000, $wf or die $!;
-        ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
-        chmod 0600, $wf;
-        is($rc, 1, 'an unreadable wf file: exit 1');
-        like($e, qr/wf-unreadable: \Q$wf\E/, 'wf-unreadable, naming the file');
-    }
-    $nothing_written->('every refusal');
+    like($e, qr/best-practice is both launched and skipped/, 'naming it');
+    ok(!-e "$run_dir/security.md" && !-e "$run_dir/round", 'no report, no round');
     done_testing;
 };
 
@@ -1775,7 +1666,7 @@ sub path_round {
 sub run_undetermined {
     my ($repo, @args) = @_;
     my $o = ref $args[0] eq 'HASH' ? shift @args : {};
-    record_lenses($repo, $o, @args);
+    push @args, "--skipped=$o->{skipped}" if defined $o->{skipped};
     my $lib = Cwd::realpath("$FindBin::Bin/../.cwf/lib");
     my $driver = tempdir(CLEANUP => 1) . '/driver.pl';
     write_raw($driver, "use lib '$lib';\nrequire CWF::ReportPreserve;\n"
@@ -1907,8 +1798,7 @@ subtest 'Task 308: a round for a v2.0 task is refused' => sub {
     my $dir = "$repo/implementation-guide/${num}-feature-demo";
     unlink "$dir/f-implementation-exec.md" or die $!;
     CWFTest::Fixtures::create_v20_task($dir);
-    my ($o, $e, $rc) = run($repo, {no_record => 1},
-                           '--family=plan', "--task-num=$num", '--expect=security');
+    my ($o, $e, $rc) = run($repo, '--family=plan', "--task-num=$num", '--expect=security');
     is($rc, 66, 'exit 66') or diag $e;
     like($e, qr/uses the old v2\.0 phase-file names/, 'the refusal');
     ok(!-d "$dir/plan-reviews", 'nothing preserved');

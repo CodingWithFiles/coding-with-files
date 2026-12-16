@@ -143,8 +143,7 @@ subtest 'TC-3: the anchor checks' => sub {
 
 subtest 'TC-4: --measure usage' => sub {
     my ($root) = mk();
-    for my $args (['--measure'], ['--measure', '--task-num=1', '--phase-stem=testing-exec'],
-                  ['--measure', '--task-num=1', '--probe']) {
+    for my $args (['--measure'], ['--measure', '--task-num=1', '--phase-stem=testing-exec']) {
         my ($rc, $out, $err) = in_repo($root, $SRC, @$args);
         is($rc, 1, "@$args: exit 1");
         like($err, qr/--measure needs --task-num/, "@$args: usage message");

@@ -7,9 +7,8 @@ use lib "$FindBin::Bin/../../lib";
 use File::Basename;
 use Getopt::Long ();
 use CWF::TaskPath qw(resolve_arg);
-use CWF::TaskState qw(status_set status_get status_is_terminal
-                      anchor_get anchor_set review_complete
-                      closure_refusal closure_refusal_explain);
+use CWF::TaskState qw(status_set status_get status_is_terminal);
+use CWF::Seal ();
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
@@ -21,7 +20,7 @@ use File::Temp ();
 init_script();
 
 my $PROG = 'cwf-checkpoint-commit';
-my $ATTR_FORM = "--co-developed-by='<AI-Model-Name> <model-id>'";
+my $ATTR_FORM = $CWF::Common::ATTR_FORM;
 my $WRAP = 72;
 
 # prefix_pattern=--: a why-text starting with a single `-` (a Markdown bullet)
@@ -36,13 +35,9 @@ unless (Getopt::Long::GetOptions('co-developed-by=s' => \$attr, 'message-file=s'
     exit 1;
 }
 
-# Validated before every gate and side effect: the value lands verbatim in the
-# commit's trailer, so an allowlist (\A…\z, /aa) keeps out newlines, a forged
-# second trailer and shell metacharacters by construction. The id admits `[`,
-# `]` and `@` for real id shapes (`…[1m]`, `name@date`); git gets it list-form,
-# so they are inert. Not echoed back, as it may carry control bytes.
-unless (defined $attr && length $attr <= 100
-        && $attr =~ /\A[A-Za-z0-9._()-]+(?: [A-Za-z0-9._()-]+)* [A-Za-z0-9][A-Za-z0-9._:@\[\]-]*\z/aa) {
+# Validated before every gate and side effect (CWF::Common::attribution_ok). Not
+# echoed back, as it may carry control bytes.
+unless (CWF::Common::attribution_ok($attr)) {
     warn "$PROG: --co-developed-by is required, as $ATTR_FORM: your own model name and "
        . "model id, single spaces, at most 100 characters\n";
     exit 1;
@@ -108,7 +103,7 @@ my $wf_file = $matches[0];
 # closure gate, so a location written after the review is refused there as
 # unreviewed content rather than committed. A configured scanner's redact runs
 # too; a broken one, or a location set that cannot be determined, refuses.
-my $cover = privacy_fix($task, $letter, $wf_file);
+privacy_fix($task, $letter, $wf_file);
 
 # Reports, not refusals (Task 318, FR11 and FR4), before the closure gate: a
 # State line the gate could not read (it then reads that lens unreviewed, the
@@ -127,8 +122,8 @@ closure_notices($task, $letter, $wf_file);
 # running during stack unwinding. A thrown error REFUSES — fail closed — so no
 # uncaught croak escapes the enforcement path with a library-worded message and
 # a different exit code.
-my ($refusal, $refusal_detail);
-eval { ($refusal, $refusal_detail) = closure_refusal($wf_file, $letter); 1 }
+my ($refusal, $route);
+eval { ($refusal, $route) = CWF::Seal::closure($task, $letter); 1 }
     or do {
         my $err = $@ || 'unknown error';
         $err =~ s/\s+\z//;
@@ -136,15 +131,9 @@ eval { ($refusal, $refusal_detail) = closure_refusal($wf_file, $letter); 1 }
         exit 4;
     };
 if (defined $refusal) {
-    warn "$PROG: refusing to close '$letter' — "
-       . closure_refusal_explain($refusal, $refusal_detail);
+    warn "$PROG: refusing to close '$letter' — $refusal\n  route: $route\n";
     exit 4;
 }
-
-# Every round the owner's waiver covers, on every closure (Task 322, D4): a
-# missing record settled by the waiver is shown, never silent.
-print "round $_: no record; covered by the owner's waiver of round $cover->{key}\n"
-    for $cover ? @{ $cover->{covered} } : ();
 
 # The message, composed before anything is staged or written, so the privacy
 # check below reads the exact bytes git will commit.
@@ -152,13 +141,8 @@ my $stem = phase_stem_of(basename($wf_file));
 my $phase_name = defined $stem ? ($stem =~ s/-/ /gr) : $letter;
 my $msg = "Task $task->{num}: Complete $phase_name phase\n\n" . wrap_why($why)
         . "\n\nCo-developed-by: $attr";
-# Encoded here: system() hands git the string's internal bytes, which for
-# characters is not reliably UTF-8. The file is private and its directory is
-# removed on every exit path (File::Temp's CLEANUP).
-my $msg_octets = encode_text($msg, 'the commit message');
-my $msg_tmp = File::Temp::tempdir(CLEANUP => 1) . '/message';
-eval { write_bytes($msg_tmp, $msg_octets, mode => 0600); 1 }
-    or do { warn "$PROG: cannot write the commit message to a temp file: $@"; exit 1 };
+my $msg_tmp = eval { CWF::Common::message_file($msg) }
+    // do { warn "$PROG: cannot write the commit message to a temp file: $@"; exit 1 };
 
 system('git', 'add', $wf_file) == 0
     or do { warn "$PROG: git add failed\n"; exit 1 };
@@ -195,25 +179,11 @@ for my $reviews (qw(plan-reviews changeset-reviews)) {
 
 # THE PRIVACY CHECK (Task 317, C5), on the staged changes and the message,
 # before the status is written: a refusal (exit 5) leaves the phase In Progress
-# and the task stack as they were. Kept beside CwF's hook parts because it
-# refuses before anything is written, and it covers installs without them.
-# Exit 5 is a finding only (the check's exit 1); a broken check (its exit 2: a
-# broken scanner, privacy code that fails its hashes), one that could not run,
-# or a signal is exit 1, as a broken scanner is everywhere else.
-my $privacy_check = "$FindBin::Bin/cwf-privacy-check";
-for my $mode ('--staged', "--message=$msg_tmp") {
-    my $rc = system({ $privacy_check } $privacy_check, $mode);
-    next if $rc == 0;
-    if ($rc > 0 && ($rc & 127) == 0 && $rc >> 8 == 1) {
-        warn "$PROG: refusing to close '$letter' — the privacy check refused (see above); "
-           . "nothing was committed\n";
-        exit 5;
-    }
-    my $how = $rc == -1 ? "could not be run ($!)"
-            : $rc & 127 ? 'was killed by signal ' . ($rc & 127)
-            :             'is broken (exit ' . ($rc >> 8) . ', see above)';
-    warn "$PROG: refusing to close '$letter' — the privacy check $how; nothing was committed\n";
-    exit 1;
+# and the task stack as they were. Exit 5 is a finding only; a broken check is 1.
+my ($prc, $pwhy) = CWF::Common::privacy_check($FindBin::Bin, $msg_tmp);
+if ($prc) {
+    warn "$PROG: refusing to close '$letter' — $pwhy; nothing was committed\n";
+    exit $prc;
 }
 
 # end_guard pops the task when this write ends it, and refuses the write when the
@@ -254,8 +224,6 @@ if (defined $msg_file && !unlink $msg_file) {
     warn "[CWF] WARNING: $PROG: could not remove " . printable($msg_file) . ": $!\n";
 }
 
-record_review_anchor($task, $letter, $stem, $wf_file);
-
 my $cwf_manage = "$FindBin::Bin/../cwf-manage";
 my $validate_exit = system { $cwf_manage } $cwf_manage, 'validate';
 if ($validate_exit != 0) {
@@ -280,7 +248,7 @@ sub closure_notices {
                                       phase => $phase, task_num => $task->{num}) };
         $why //= $@ =~ s/\s+\z//r unless $held;
         warn "$PROG: held: unknown ($why)\n" if defined $why;
-        warn "$PROG: " . CWF::ReportPreserve::held_line($_, family => $family, task_num => $task->{num}) . "\n"
+        warn "$PROG: " . CWF::ReportPreserve::held_line($_) . "\n"
             for @{ $held // [] };
     }
     return;
@@ -296,7 +264,6 @@ sub privacy_fix {
     $refuse->("the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
     my $rel_of = sub { index($_[0], "$root/") == 0 ? substr($_[0], length($root) + 1) : undef };
     my @todo = ([$rel_of->($wf_file)]);
-    my $cover;
     # As the closure gate below: a step that throws or cannot list the rounds
     # refuses, never reads as "no reports to fix".
     my $family;
@@ -307,35 +274,10 @@ sub privacy_fix {
                                                                 family => $family, letter => $letter);
         $refuse->("the review rounds could not be listed ($rwhy)") unless $runs;
         my $phase = CWF::TaskState::round_phase($family, $letter);
-        # The owner's waiver of the latest round covers each earlier round with
-        # no record (Task 322, D4). Its reports are never rewritten, since no
-        # record approves a rewrite: they are checked whole, and private text
-        # there refuses.
-        eval { $cover = CWF::TaskState::waiver_cover($wf_file, $runs); 1 }
-            or $refuse->('what the owner\'s waiver covers cannot be told ('
-                       . printable($@ =~ s/\s+\z//r) . ')');
-        $refuse->(CWF::TaskState::record_deleted_text($cover) =~ s/\n\z//r)
-            if $cover && $cover->{kind} eq 'deleted';
-        undef $cover unless $cover && $cover->{kind} eq 'cover';
-        my %covered = map { $_ => 1 } @{ $cover ? $cover->{covered} : [] };
-        my @whole;
+        # Author Response regions of each round with a record; a round with
+        # none has no bound to fix within, and its reports are never rewritten.
         for my $run (@$runs) {
-            if ($covered{ $run->{key} }) {
-                my $dir = $rel_of->(CWF::Common::preserved_run_path($task->{full_path},
-                              family => $family, phase => $phase, key => $run->{key}) // '');
-                $refuse->('a covered round is outside the repository') unless defined $dir;
-                my ($files, $fwhy) = CWF::Privacy::run_report_files($root, $dir);
-                $refuse->("a covered round's reports cannot be listed ($fwhy)") unless $files;
-                push @whole, [$run->{key}, $files];
-                next;
-            }
-            $refuse->("round $run->{key} has an unusable record ($run->{why})\n"
-                    . CWF::TaskState::closure_refusal_explain(
-                          CWF::TaskState::REFUSAL_ROUND_END_UNUSABLE(),
-                          { reason => $run->{why}, key => $run->{key},
-                            not_latest => $run != $runs->[-1] }) =~ s/\n\z//r)
-                unless $run->{record};
-            my $rec = $run->{record};
+            my $rec = $run->{record} or next;
             for my $lens (@{ $rec->{lens_order} }) {
                 my $bound = ($rec->{lens_detail}{$lens} // {})->{body} or next;
                 my $path = CWF::Common::preserved_report_path($task->{full_path}, $family,
@@ -343,21 +285,6 @@ sub privacy_fix {
                 push @todo, [$rel_of->($path), $bound] if defined $path && -f $path;
             }
         }
-        my (@hits, @discard);
-        for my $w (@whole) {
-            my ($hits, $pwhy) = CWF::Privacy::private_findings($root, $w->[1]);
-            $refuse->("a covered round's reports cannot be checked ($pwhy)") unless $hits;
-            next unless @$hits;
-            push @hits, @$hits;
-            push @discard, '! .cwf/scripts/command-helpers/cwf-review-round-discard'
-                         . " --task-num=$task->{num} --family=$family --phase=$phase"
-                         . " --run-key=$w->[0]";
-        }
-        $refuse->("a round the owner's waiver covers holds private text in its reports,"
-                . " which CwF does not rewrite for a round with no record:\n  "
-                . join("\n  ", @hits) . "\n  Remove the text by hand, or the owner discards"
-                . " the round:\n  " . join("\n  ", @discard))
-            if @hits;
     }
     for my $t (@todo) {
         my ($rel, $bound) = @$t;
@@ -368,152 +295,7 @@ sub privacy_fix {
         warn "$PROG: replaced private locations in " . printable($rel) . "\n"
             if $done eq 'changed';
     }
-    return $cover;
-}
-
-# ---------------------------------------------------------------------------
-# Record the review anchor into the NEXT phase's file.
-#
-# A commit cannot contain its own sha, so the record goes FORWARD: after
-# committing phase N, write phase N's checkpoint sha into phase N+1's file,
-# which is committed by N+1's own checkpoint. N+1's file may well be tracked
-# already — `git commit` below carries no pathspec, so it commits whatever is in
-# the index, and a task whose a-phase stages the whole template set has every
-# later file tracked from the first checkpoint. Assuming otherwise is what made
-# the original guard a no-op on every task.
-# Writing it backward into N's own file would be stale by construction, or
-# would need an amend — which produces a different sha, so the recorded value
-# would name an unreachable commit and every changeset would silently revert to
-# the task-baseline window while every test still passed.
-#
-# Completeness is decided HERE, once, and carried forward. The alternative is to
-# decide it at read time, which puts a NARROWING decision on a cross-file read
-# of author-editable prose. Deciding once and inheriting makes the recorded
-# field equal the walk-back result by induction, and leaves the changeset helper
-# with: read one field, validate, fall back.
-#
-# Every failure below is a silent no-op or a warning, never an exit: the phase
-# has already been committed successfully, and a missing anchor degrades to the
-# wider pre-anchor window rather than to a broken checkpoint.
-# ---------------------------------------------------------------------------
-sub record_review_anchor {
-    my ($task, $letter, $stem, $wf_file) = @_;
-
-    my $next = next_wf_file($task, $letter, $stem);
-    return unless defined $next;    # no successor: j-, or a type whose set ends earlier
-
-    # Two terms, because trackedness was a proxy for two different facts and was
-    # false for both: a task whose a-phase commits the whole template set has
-    # every later file tracked before it has an anchor, so the old probe refused
-    # on every phase of every task and the mechanism never once ran.
-    #
-    # Term 1 — the anchor is write-once per successor. Fails wide: a recorded
-    # value is always older than the one being offered.
-    # List context: a cut-short Task Reference is not "no anchor", and reading it
-    # as one would write a second anchor the reader cannot see. The write is
-    # refused independently by anchor_set; naming the class here is what tells it
-    # apart from a quiet no-anchor.
-    my ($recorded, $cut) = anchor_get($next);
-    if (defined $cut) {
-        warn "$PROG: $next: $cut; no review anchor recorded, so the next window"
-           . " stays wide\n";
-        return;
-    }
-    if (defined $recorded) {
-        warn "$PROG: $next already records a review anchor; leaving it\n";
-        return;
-    }
-
-    # Term 2 — an ALLOWLIST of states an anchor may be written into, tested
-    # against one source. Not "valid and not terminal": those are two sources
-    # that can disagree. status_is_valid reads the project's configured
-    # status-values map, while status_is_terminal hardcodes
-    # Finished/Cancelled/Skipped — so a consumer that renames its terminal
-    # states ("Done", "Closed") passes both tests and gets an anchor written
-    # into a phase that has in fact ended, which is the narrowing this guard
-    # exists to prevent. The mirror case is cheaper still: a project that adds
-    # a status literally named "Unknown" makes status_get's in-band not-found
-    # sentinel look like a real state.
-    #
-    # So: name the states that are safe to write into, and refuse everything
-    # else — a terminal state, the "Unknown" sentinel, a non-canonical value
-    # like "Finished (blocked on X)", and any status this helper does not
-    # recognise. A project with a legitimate extra non-terminal state loses the
-    # anchor and is TOLD why; it does not silently lose the review window.
-    my %ANCHORABLE = map { $_ => 1 }
-        ('Backlog', 'To-Do', 'In Progress', 'Blocked', 'Testing');
-
-    my $status = status_get($next);
-    unless ($ANCHORABLE{$status}) {
-        # "Terminal", not "completed" — TaskState documents the distinction
-        # (Cancelled is terminal at 0%), and the message must not teach the
-        # conflation the module warns against. Reachable rather than
-        # theoretical: the workflow is a non-linear state machine and this
-        # helper is re-runnable, so re-checkpointing phase N after N+1 has been
-        # committed is an ordinary thing to do.
-        my $why = status_is_terminal($status)
-                ? "is already a terminal phase"
-                : "has no status an anchor can be written into ('$status')";
-        warn "$PROG: $next $why; not moving its anchor\n";
-        return;
-    }
-
-    # ACCEPTED RESIDUAL — the one direction this function does not fail wide.
-    # A successor that is anchorless and non-terminal but whose AUTHORED content
-    # is already committed (the pathspec-free `git commit` above will do that to
-    # anything staged) has HEAD written into it, so its own review window starts
-    # after its own committed markdown. The bound is that markdown only: the
-    # advance to HEAD is separately gated on review_complete($wf_file, …), so
-    # everything else in the commit was inside this phase's reviewed window.
-    # Distinguishing a pristine stub from an authored one needs a blob
-    # comparison against the shipped template; recorded rather than built,
-    # alongside the two residuals c-design-plan.md D1 already carries.
-
-    my $root  = find_git_root();
-    my $phase = basename($wf_file);
-    my $root_cause;    # names where $sha came from, so a stalled window is visible
-    my $sha;
-    if (review_complete($wf_file, $root, $letter)) {
-        # The shared resolver, not a private wrapper: it shells out, chomps and
-        # validates 40 lowercase hex exactly as this did, and carries unit
-        # coverage for the failure modes t/checkpoint-anchor.t cannot induce.
-        $sha = resolve_head_sha();
-        unless (defined $sha) {
-            warn "$PROG: could not read HEAD; no anchor recorded\n";
-            return;
-        }
-        $root_cause = "this phase's checkpoint";
-    }
-    else {
-        # Not complete: carry this phase's own inherited anchor forward unchanged,
-        # so the next window still reaches back past the unreviewed content.
-        my $cut;
-        ($sha, $cut) = anchor_get($wf_file);
-        if (defined $cut) {
-            # Never the inherited-nothing branch below: that would carry a
-            # baseline window forward from a file whose anchor is still there.
-            warn "$PROG: $phase: $cut; its anchor cannot be inherited, and $next"
-               . " is not anchored\n";
-            return;
-        }
-        unless (defined $sha) {
-            warn "$PROG: $phase is not review-complete and has no anchor to inherit; "
-               . "$next keeps the baseline window\n";
-            return;
-        }
-        # An inherited value means the window did NOT advance. Saying so is the
-        # point of these lines: a healthy run and a stalled one otherwise look
-        # identical, which is how this mechanism stayed dead for a whole task.
-        $root_cause = "inherited from $phase";
-    }
-
-    eval { anchor_set($next, $sha); 1 }
-        or do {
-            warn "$PROG: could not record review anchor in $next: $@";
-            return;
-        };
-    my $sha7 = substr $sha, 0, 7;
-    warn "$PROG: recorded review anchor $sha7 in $next ($root_cause)\n";
+    return;
 }
 
 # The why-text hard-wrapped at $WRAP characters, each line on its own: the
@@ -572,76 +354,3 @@ sub phase_files_problem {
          . scalar(@$found) . " in " . CWF::TaskPath::diag_path($dir) . "$consequence\n";
 }
 
-# The next wf file is the next entry of the phase set, NOT the next letter of
-# the alphabet: `hotfix` and `chore` have no c-, and none of the types is
-# gap-free. (Before Task 260 the examples given here were b-shaped; every type
-# now has b-, which changed this helper's BEHAVIOUR for legacy directories
-# without changing a line of its code — the phase set is keyed by task type
-# alone, so it now expects a b- in bugfix/chore/hotfix dirs that predate it.)
-#
-# Returns a single scalar — undef when there is no successor. The signature is
-# deliberately NOT a list: the sole caller uses it in scalar context, where
-# `return ($path, $reason)` is the comma operator and would silently bind the
-# reason to the path. So each anomalous exit states its own reason here, beside
-# the condition that produced it.
-#
-# Exactly one exit is silent: the last phase of the type's set, which is by
-# design and not an anomaly. Everything else says why, because a silent wrong
-# answer indistinguishable from a silent right one is the defect this task is
-# fixing.
-#
-# STEM-KEYED, LETTER-REPORTED. This script is letter-keyed end to end — $letter
-# is the CLI argument — but the phase set's letters are not stable across format
-# versions or types, so the owner's iterator keys on the stem. The caller derives
-# the stem ONCE from the wf file it already holds and passes both: the stem does
-# the lookup, the letter goes in the operator messages, where it is what the
-# operator typed.
-sub next_wf_file {
-    my ($task, $letter, $stem) = @_;
-
-    # Listed FIRST (Task 289.4): on a directory it cannot read, resolve below
-    # falls back quietly (no record seen, version 2.0), and the operator would be
-    # told the phase is not in the set rather than that the directory is
-    # unreadable.
-    my ($files, $unreadable) = phase_files($task->{full_path});
-    unless ($files) {
-        warn "$PROG: $unreadable; no anchor recorded\n";
-        return;
-    }
-
-    # Live since Task 261: the v2.1 backend derives the phase set from the
-    # template symlinks, and since Task 264 says so explicitly rather than
-    # handing back an empty list that a caller has to interpret. Since Task 265
-    # the three outcomes below are the owner's three answers rather than
-    # conditions reconstructed here.
-    my $layout = CWF::TaskLayout::resolve($task->{full_path}, $task->{type});
-    my $next = CWF::TaskLayout::next_phase($layout, $stem);
-
-    if ($next->{undeterminable}) {
-        warn "$PROG: could not determine the phase set for task type "
-           . "'$task->{type}'; no anchor recorded\n";
-        return;
-    }
-    if ($next->{unknown}) {
-        # Reachable: a leftover c- file in a chore task dir resolves as phase
-        # c above and commits, but c- is not in chore's expected set.
-        warn "$PROG: '$letter' is not a phase of this task type; no anchor recorded\n";
-        return;
-    }
-    return if $next->{last};    # the only silent exit: last phase, by design
-
-    # Same `== 1` guard the phase file itself gets above, and the same message:
-    # an ambiguous phase is not a phase to write into, and a missing one is not
-    # either.
-    #
-    # of_phase stays the LETTER GLOB it is, deliberately — it is not a
-    # set-membership test and must not become one. next_wf_file's "leftover c-"
-    # case above depends on the glob finding a file the set does not list;
-    # driving it off membership would make an off-set file invisible and fire
-    # the ambiguity guard on the wrong condition.
-    my @m = of_phase($files, $next->{letter});
-    return $m[0] if @m == 1;
-    warn phase_files_problem($task->{full_path}, $next->{letter}, \@m,
-                             '; no anchor recorded');
-    return;
-}

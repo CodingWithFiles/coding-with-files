@@ -292,7 +292,7 @@ sub is_str {
 # is_answered($result) — a question tool's result the owner answered: a hash
 # whose `answers` is a non-empty hash, with no `afkTimeoutMs` (a timed-out
 # question carries that key and no answers). The one statement of "answered",
-# shared by the question-stop hook and CWF::OwnerDialog.
+# used by the question-stop hook.
 sub is_answered {
     my ($r) = @_;
     return 0 unless ref $r eq 'HASH' && ref $r->{answers} eq 'HASH';

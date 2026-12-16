@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 #
-# phase-set-consumers.t - e-testing-plan.md TC-16, TC-19, TC-20, TC-21
+# phase-set-consumers.t - e-testing-plan.md TC-19, TC-20, TC-21
 #
 # The three consumers that reach a phase set through something other than an
 # importable seam, plus the one that is deliberately left alone. Each is an
@@ -40,7 +40,7 @@ use File::Basename;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(sealed_disposition write_file must_read_text tap_utf8);
+use CWFTest::Fixtures qw(write_file must_read_text tap_utf8);
 tap_utf8();
 
 my $ROOT = "$FindBin::Bin/..";
@@ -121,10 +121,6 @@ sub make_tree {
 
     my $files = CWF::WorkflowFiles::V21::get_workflow_files($arg{type});
     for my $name (@$files) {
-        # The Task Reference section is not decoration: anchor_set writes the
-        # **Review Anchor** into it, and without it the anchor has nowhere to go
-        # — which would make TC-16's control assert against a file that could
-        # never have carried the evidence.
         write_file("$dir/$name", "# $arg{slug}\n\n## Task Reference\n"
                                . "- **Template Version**: 2.1\n\n"
                                . "## Status\n**Status**: Finished\n");
@@ -137,8 +133,8 @@ sub make_tree {
     #
     # run_ok, not run_child. A silently failed `git init` leaves $root a plain
     # directory, and every later git call falls through to upward repository
-    # discovery — at which point TC-16's `git add -A` and cwf-checkpoint-commit's
-    # pathspec-free commit act on whatever repository that discovery lands on.
+    # discovery — at which point a `git add -A` or a pathspec-free commit would
+    # act on whatever repository that discovery lands on.
     # run_child additionally sets GIT_CEILING_DIRECTORIES in every child, which
     # bounds the blast radius even if a die is somehow bypassed.
     run_ok(cwd => $root, argv => ['git', 'init', '-q']);
@@ -404,93 +400,6 @@ subtest 'TC-20d: a heading cannot inject structure into the JSON map' => sub {
 };
 
 #==============================================================================
-# TC-16: cwf-checkpoint-commit records no anchor, and says so
-#
-# Since Task 265 this consumer calls the owner fully qualified, so the shim
-# targets CWF::TaskLayout::resolve directly. (Before that it imported phase_set
-# at compile time and the shim had to target the IMPORTING package's glob —
-# main:: — rather than the defining module's, the same distinction
-# t/subtask-gate.t's stub rested on. A fully-qualified call removes that trap.)
-# Its warning has had no test at all until Task 264.
-#==============================================================================
-
-# Build the fixture TC-16 needs: a committed task whose a- file is NON-terminal.
-#
-# cwf-checkpoint-commit updates the status, stages, then commits — and bails at
-# "git commit failed" when there is nothing to commit, which is what happens if
-# the status write produces no diff against HEAD. That exit is BEFORE the
-# phase-set branch, so an already-Finished fixture makes the case pass over the
-# wrong code. Both the shimmed run and its control use this, so the control is
-# not the weaker fixture the case was corrected away from.
-sub make_committed_tree {
-    my ($root, undef, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
-
-    # a- non-terminal so the status write produces a diff and the commit
-    # succeeds; b- non-terminal so the anchor is actually MOVED into it rather
-    # than refused with "already a terminal phase". The second is what gives the
-    # control a positive artefact to assert on.
-    for my $pair (['a-task-plan.md', 'In Progress'], ['b-requirements-plan.md', 'Backlog']) {
-        my ($name, $status) = @$pair;
-        write_file("$dir/$name", "# thing\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
-                . "## Status\n**Status**: $status\n");
-    }
-
-    run_ok(cwd => $root, argv => ['git', 'add', '-A']);
-    run_ok(cwd => $root, argv => ['git', 'commit', '-q', '-m', 'seed']);
-
-    return ($root, $dir);
-}
-
-subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
-    plan tests => 5;
-
-    my ($root) = make_committed_tree();
-    my $shim = make_shim('CWF::TaskLayout::resolve');
-
-    my ($status, undef, $err) = run_child(
-        cwd      => $root,
-        argv     => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why',
-                     '--co-developed-by=Test Model test-model'],
-        perl5lib => $shim,
-        perl5opt => '-MCWFTestShim::Undeterminable',
-    );
-
-    like($err, qr/could not determine the phase set/,
-        'the existing warning fires');
-    like($err, qr/no anchor recorded/, 'and states the consequence');
-
-    # NEGATIVE CONTROL, on the SAME fixture and reaching the SAME point.
-    #
-    # Asserting only the absence of the warning would be satisfied by any early
-    # exit — no HEAD, nothing to commit, a status write producing no diff — which
-    # is the exact hazard the positive fixture was corrected for. So the control
-    # also asserts what the run positively DID: it recorded an anchor, which only
-    # happens past the branch under test, and it exited the same way.
-    my ($root2, $dir2) = make_committed_tree();
-    my ($clean_status, $clean_out, $clean) = run_child(
-        cwd  => $root2,
-        argv => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why',
-                 '--co-developed-by=Test Model test-model'],
-    );
-    diag("control stderr: $clean") if $ENV{CWF_TEST_DIAG};
-    diag("control stdout: $clean_out") if $ENV{CWF_TEST_DIAG};
-
-    unlike($clean, qr/could not determine the phase set/,
-        'the healthy path does NOT warn — the shim is what reached the branch');
-    is($clean_status, $status,
-        'and both runs exited the same way, so they differ by the shim alone');
-    # The successor filename is the evidence. next_wf_file computes
-    # b-requirements-plan.md from the phase set and only then decides what to do
-    # with the anchor; naming it at all proves the set was determined and the
-    # successor found, which is precisely the branch the shimmed run diverts.
-    # (Which anchor decision follows depends on review-completeness and is not
-    # this case's subject.)
-    like($clean, qr/b-requirements-plan\.md/,
-        'the control named the successor from the phase set — it ran PAST the '
-      . 'branch, not short of it');
-};
-
-#==============================================================================
 # TC-21: CWF::Validate::TemplateRefs is CONVERTED, and its exemption is gone
 #
 # INVERTED at Task 265, deliberately. Until then TemplateRefs was the one
@@ -609,7 +518,7 @@ subtest 'TC-21: the type-keyed diagnostic survives, and fires once for N tasks' 
 # TC-25 (Task 265): C4's availability change at the subtask gate, through the
 # REAL path rather than a shim.
 #
-# TC-16 above proves the gate blocks on an undeterminable set by forcing that
+# A shim can force the gate to block on an undeterminable set by forcing that
 # answer. This proves the answer actually arises: a child whose task type is
 # outside @SUPPORTED_TYPES now resolves undeterminable, so the parent cannot
 # enter a gated phase. Fail-closed is the right direction and the wrong thing to
@@ -656,106 +565,6 @@ BEGIN {
     require CWF::SubtaskGate;
     require Cwd;
 }
-
-#==============================================================================
-# TC-26: the aggregator surfaces the code-review disposition (Task 275)
-#==============================================================================
-
-subtest 'TC-26: a waiver reaches the retrospective, and so does an unparsable one'
-    => sub {
-    plan tests => 5;
-
-    # AC10's surfacing costed at one sentence of skill prose would put it back to
-    # the "free property" the design refused: skill text binds nobody, and a
-    # waiver nobody sees has not, in any practical sense, been recorded. This is
-    # the walk the retrospective SKILL already mandates running first.
-    my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
-
-    my $sha = 'a' x 40;
-    my $win = "window $sha phase f production 1200 cap 1000 files 9 end "
-            . ('e' x 40) . ' kind waived';
-    sealed_disposition("$dir/f-implementation-exec.md", 'waived',
-                       window => $win, reason => 'accepted: generated fixtures');
-
-    # An unparsable one on a DIFFERENT phase, so the two cannot mask each other.
-    my $g = "$dir/g-testing-exec.md";
-    write_file($g, must_read_text($g)
-                   . "\n## Changeset Review — Code (Deferred)\n\n**State**: deferred\n");
-
-    my ($status, $out) = run_child(
-        cwd  => $root,
-        argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow'],
-    );
-    is($status, 0, 'the aggregator still exits 0');
-    like($out, qr/code review: WAIVED/, 'the waiver is surfaced');
-    like($out, qr/\Q$win\E/, 'with the window that makes it auditable');
-    like($out, qr/code review: DEFERRED \(<no digest>\)/,
-         'and a section it cannot verify is surfaced AS such, never skipped');
-    unlike($out, qr/code review:.*a-task-plan/,
-           'phases with no disposition say nothing');
-};
-
-#==============================================================================
-# Task 275.1 TC-30/TC-31: the disposition in JSON, and the text wording
-#==============================================================================
-
-subtest '275.1 TC-30: JSON carries the disposition, and never the reason' => sub {
-    plan tests => 7;
-
-    my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
-    my $sentinel = 'QQ-json-reason-sentinel-QQ';
-    sealed_disposition("$dir/f-implementation-exec.md", 'waived', reason => $sentinel);
-    sealed_disposition("$dir/e-testing-plan.md", 'reviewed');
-
-    my ($status, $out) = run_child(
-        cwd  => $root,
-        argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow', '--format=json'],
-    );
-    is($status, 0, 'the aggregator exits 0');
-    require JSON::PP;
-    my $doc = eval { JSON::PP->new->decode($out) };
-    my %wf = map { $_->{name} => $_ } @{ $doc->{tasks}[0]{workflow_files} || [] };
-
-    is(ref $wf{'f-implementation-exec.md'}{code_review}, 'HASH',
-       'a waived phase carries a code_review object');
-    is($wf{'f-implementation-exec.md'}{code_review}{kind}, 'waived', '...naming its kind');
-    is($wf{'e-testing-plan.md'}{code_review}{kind}, 'reviewed',
-       'a discharged phase carries one too');
-    ok(exists $wf{'a-task-plan.md'}{code_review}
-       && !defined $wf{'a-task-plan.md'}{code_review},
-       'a phase with no record carries null, not an absent key');
-    ok(JSON::PP::is_bool($wf{'f-implementation-exec.md'}{code_review}{verified}),
-       'verified is a JSON boolean');
-    unlike($out, qr/\Q$sentinel\E/, 'and no value anywhere carries the reason text');
-};
-
-subtest '275.1 TC-31: the text projection wording' => sub {
-    plan tests => 4;
-
-    my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
-    sealed_disposition("$dir/e-testing-plan.md", 'reviewed');
-    sealed_disposition("$dir/g-testing-exec.md", 'halted', window => undef);
-
-    # A waiver edited after it was written, then superseded by a fresh halt.
-    require CWF::TaskState;
-    my $c = "$dir/c-design-plan.md";
-    sealed_disposition($c, 'waived');
-    my $text = must_read_text($c);
-    $text =~ s/fixture: sealed disposition/fixture: edited/ or die 'fixture';
-    write_file($c, $text);
-    CWF::TaskState::code_review_disposition_set($c, kind => 'halted');
-
-    my ($status, $out) = run_child(
-        cwd  => $root,
-        argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow'],
-    );
-    like($out, qr/code review: DISCHARGED/, '(Reviewed) prints as DISCHARGED');
-    unlike($out, qr/code review: REVIEWED/, '...never as REVIEWED');
-    like($out, qr/code review: HALTED \(<no window>\) phase g/,
-         'a windowless halt names its phase');
-    like($out, qr/code review: HALTED.*superseded: waived unverified/,
-         'and a superseded entry prints with its unverified tag');
-};
 
 # Task 306: the v2.0 names alone keep control's allowlist non-empty, so an
 # unreadable v2.1 set must be refused as such, not as an invalid --current-phase.

@@ -334,7 +334,7 @@ sub get_workflow_status {
             path => $file->{path},
             status => $status,
             percent => $percent,
-            code_review => CWF::TaskState::code_review_disposition_get($file->{path}),
+            code_review => undef,    # Task 324: no disposition records; seals are in git log
             audit => review_audit($file->{path}),
             missing => undef,
         };
@@ -343,7 +343,7 @@ sub get_workflow_status {
     return \@workflow_files;
 }
 
-# The phase's review rounds and owner record (CWF::TaskState::phase_review_audit),
+# The phase's review rounds and limit decision (CWF::TaskState::phase_review_audit),
 # for a phase that keeps round records, else undef. A croak is caught and reported
 # as a fixed token, never its text, and the walk carries on (NFR5).
 sub review_audit {
@@ -356,13 +356,13 @@ sub review_audit {
     my $ok = eval { $family = CWF::TaskState::round_family($letter, $path); 1 };
     unless ($ok) {
         my $err = $@;
-        return { rounds => undef, owner => undef,
+        return { rounds => undef,
                  why => CWF::TaskPath::is_format_version_refusal($err) ? $err->class : 'audit-failed' };
     }
     return undef unless defined $family;
     $ok = eval { @a = CWF::TaskState::phase_review_audit($path); 1 };
-    return { rounds => undef, why => 'audit-failed', owner => undef } unless $ok;
-    return { rounds => $a[0], why => $a[1], owner => $a[2], limit => $a[3] };
+    return { rounds => undef, why => 'audit-failed' } unless $ok;
+    return { rounds => $a[0], why => $a[1], limit => $a[2] };
 }
 
 # The `code review:` record an agent close derives (Task 305, c- D8), from the
@@ -438,18 +438,6 @@ sub round_lines {
         push @out, $line;
     }
     return @out;
-}
-
-# The owner record's round, and whether it binds, for the `code review:` line.
-# `does not bind` marks only a Waived record: a Re-review names an older round
-# as soon as the round it asked for exists, which is the normal flow.
-sub owner_detail {
-    my ($owner) = @_;
-    return '' unless $owner && defined $owner->{round};
-    my $d = " round $owner->{round}";
-    return "$d (unverified: $owner->{unverified})" if defined $owner->{unverified};
-    return "$d (does not bind)" if $owner->{kind} eq 'waived' && exists $owner->{binds} && !$owner->{binds};
-    return $d;
 }
 
 # One row of the view: a walk record, measured, at display level $level.
@@ -661,7 +649,6 @@ if ($format eq "json") {
                 my $detail = defined $cr->{why} ? " ($cr->{why})" : '';
                 $detail .= defined $cr->{window} ? " [$cr->{window}]"
                          : defined $cr->{phase}  ? " phase $cr->{phase}" : '';
-                $detail .= owner_detail($wf->{audit} && $wf->{audit}{owner});
                 my @superseded = map { $_->{kind} . (defined $_->{round} ? " round $_->{round}" : '')
                                        . ($_->{verified} ? '' : ' unverified') }
                                  @{ $cr->{superseded} || [] };

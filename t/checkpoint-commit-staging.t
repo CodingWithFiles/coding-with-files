@@ -31,8 +31,10 @@ use FindBin;
 use Cwd ();
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../.cwf/lib";
-use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced must_read_text);
+use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced must_read_text
+                         baseline_line waive_seed);
 use CWF::TaskState ();
+use CWF::Seal ();
 use CWF::ReportPreserve ();
 use CWF::Common ();
 CWFTest::Fixtures::tap_utf8();
@@ -50,56 +52,55 @@ sub write_file {
 # A minimal CWF-layout repo with one task, its f- wf file carrying a terminal
 # review state (the closure gate refuses otherwise), and one preserved report.
 sub fixture {
-    my $repo = tempdir(CLEANUP => 1) . '/repo';
+    my $repo = Cwd::abs_path(tempdir(CLEANUP => 1)) . '/repo';
     my $task = "$repo/implementation-guide/277-bugfix-demo";
     make_path($task);
     git_in($repo, 'init', '-q', '--initial-branch=main');
     git_in($repo, 'config', 'user.email', 'test@example.com');
     git_in($repo, 'config', 'user.name',  'Test');
+    my $baseline = baseline_line($repo);
     write_file("$repo/implementation-guide/cwf-project.json",
                qq({ "versioning": { "major_minor": "v1.0" } }\n));
     write_file("$task/a-task-plan.md",
                "# Plan\n\n## Task Reference\n- **Branch**: bugfix/277-demo\n"
-             . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
+             . "- **Template Version**: 2.2\n$baseline\n## Status\n**Status**: Finished\n");
     write_file("$task/f-implementation-exec.md",
-               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+               "# Exec\n\n## Task Reference\n- **Template Version**: 2.2\n\n"
              . "## Status\n**Status**: Testing\n");
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'seed');
+    waive_seed($repo, 'implementation-guide/277-bugfix-demo');
     return ($repo, $task);
 }
 
-# One recorded review round of phase f, as Step 8 leaves it (Task 302.4: the
-# closure gate reads the round): the producer's end tree, the sealed round
-# record, the preserved `findings` report (header and $body) staged, and the wf
-# file naming the round. Returns the run directory.
+# One sealed review round of phase f, as review-report-preserve leaves it: the
+# round record and a preserved report (header and $body), committed in a review
+# seal. Returns the run directory.
 sub reviewed_round {
     my ($repo, $task, $body) = @_;
-    my $producer = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
-    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $producer, '--phase-stem=implementation-exec',
-                                   '--task-num=277');
-    die "producer: $err" unless $rc == 0;
-    my ($art) = $out =~ /wrote \d+ lines to (\S+)/;
-    my ($recs) = CWF::Common::context_records_of($art, 'window-record');
-    my $wr = $recs->{'window-record'};
-    my (undef, $start) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', "$wr->{window}^{tree}");
-    chomp $start;
-    my $key = substr($start, 0, 12) . '-1700000000';
-    my $dir = "$task/changeset-reviews/implementation-exec/$key";
-    my ($round) = CWF::TaskState::compose_round(family => 'changeset', task => '277', letter => 'f',
-        start => $start, end => $wr->{end}, lenses => [[security => 'findings']]);
+    my $head = git_out($repo, 'rev-parse', 'HEAD');
+    my $tree = git_out($repo, 'rev-parse', 'HEAD^{tree}');
+    chomp($head, $tree);
+    my $key = substr($tree, 0, 12) . '-1700000000';
+    my $rel = "implementation-guide/277-bugfix-demo/changeset-reviews/implementation-exec/$key";
+    my $dir = "$repo/$rel";
+    my ($round, $why) = CWF::TaskState::compose_round(family => 'changeset', task => '277', letter => 'f',
+        version => '2.2', limit => 3,
+        lenses => [map { [lc $_, 'no findings'] } @{ CWF::TaskState::expected_lenses('f', 277) }]);
+    die "compose_round: $why" unless defined $round;
     write_file("$dir/round", $round);
     my $run = { family => 'changeset', phase => 'implementation-exec', task_num => '277',
                 rev => 'a' x 40, key => $key, over_cap => 'no' };
-    write_file("$dir/security.md", CWF::ReportPreserve::compose_header($run, 'security', 'findings')
+    write_file("$dir/security.md", CWF::ReportPreserve::compose_header($run, 'security', 'no findings')
                                  . "\n$body");
-    git_in($repo, 'add', '--', $dir);
-    my $rel = "implementation-guide/277-bugfix-demo/changeset-reviews/implementation-exec/$key";
-    write_file("$task/f-implementation-exec.md",
-               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n"
-             . "- **Reviewers launched**: security\n\nRun key: `$key`\n\n"
-             . "## Security Review\n\n**State**: findings\n\nReport: `$rel/security.md`\n\n"
-             . "## Status\n**Status**: Testing\n");
+    my $bin = tempdir(CLEANUP => 1);
+    write_file("$bin/cwf-privacy-check", "#!/bin/sh\nexit 0\n");
+    chmod 0700, "$bin/cwf-privacy-check" or die "chmod: $!";
+    my $cwd = Cwd::getcwd();
+    chdir $repo or die "chdir: $!";
+    my ($sha, $swhy) = CWF::Seal::seal_review({ full_path => $task, num => '277' }, 'f', $rel, $head, $bin);
+    chdir $cwd or die "chdir: $!";
+    die "seal_review: $swhy" unless $sha;
     return $dir;
 }
 
@@ -117,8 +118,8 @@ subtest 'TC-20: an Author Response written after preservation reaches the commit
     (my $answered = $staged) =~ s/(# Author Response\n)/$1\n- finding 1: applied\n/ or die;
     write_file("$dir/security.md", $answered);
 
-    is(run_helper($repo, 'implementation-guide/277-bugfix-demo', 'f', 'why'), 0,
-       'the checkpoint committed');
+    my ($rc, $err) = run_err($repo, 'implementation-guide/277-bugfix-demo', 'f', 'why');
+    is($rc, 0, 'the checkpoint committed') or diag $err;
 
     (my $rel = $dir) =~ s{\A\Q$repo\E/}{};
     my (undef, $committed) = run_cmd({ chdir => $repo }, 'git', 'show', "HEAD:$rel/security.md");
@@ -214,7 +215,6 @@ subtest 'TC-19b (AC9): a directory unreadable after the commit records no anchor
     my ($rc, $err) = run_err($repo, $TP, 'f', 'why');
     undef $g;
     isnt(git_out($repo, 'rev-parse', 'HEAD'), $head, 'the commit stands');
-    like($err, qr/cannot read task directory [^\n]*; no anchor recorded/, 'says why no anchor') or diag $err;
     unlike($err, qr/not a phase of this task type/, 'not read as an unknown phase');
     done_testing();
 };

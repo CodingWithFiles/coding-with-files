@@ -11,7 +11,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_config create_task_dir run_cmd write_file
-                         write_file_bytes must_read_text must_read_bytes tap_utf8);
+                         write_file_bytes must_read_text must_read_bytes tap_utf8 baseline_line);
 use CWF::TaskState ();
 use CWF::IO ();
 tap_utf8();
@@ -28,6 +28,10 @@ sub fixture {
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or plan skip_all => 'no git';
     create_config($repo);
     my $task_dir = create_task_dir("$repo/implementation-guide", 'chore');
+    my $baseline = baseline_line($repo);
+    write_file("$task_dir/a-task-plan.md",
+               must_read_text("$task_dir/a-task-plan.md")
+                   =~ s/(- \*\*Branch\*\*: [^\n]*\n)/$1- **Template Version**: 2.2\n$baseline/r);
     write_file("$repo/BACKLOG.md", $BACKLOG);
     my @keys;
     for my $epoch (@{ $o{epochs} // [100] }) {
@@ -35,8 +39,8 @@ sub fixture {
         my $run = "$task_dir/changeset-reviews/testing-exec/$key";
         make_path($run);
         my ($octets) = CWF::TaskState::compose_round(
-            family => 'changeset', task => '1', letter => 'g', start => 'a' x 40,
-            end => 'b' x 40, lenses => [[security => 'findings'], [robustness => 'no findings']]);
+            family => 'changeset', task => '1', letter => 'g', version => '2.2', limit => 3,
+            lenses => [[security => 'findings'], [robustness => 'no findings']]);
         # Bytes: compose_round returns the record's octets, which its digest binds.
         write_file_bytes("$run/round", $octets);
         push @keys, $key;
@@ -119,11 +123,11 @@ subtest 'raised asks the owner and is sticky' => sub {
     my ($repo, $task_dir, $key) = fixture();
     my ($rc, $out) = record($repo, $key, res => 'raised');
     is($rc, 0, 'recorded');
-    like($out, qr/\Aask-user\nowner-choice: .*waive or re-review\n\z/, 'ask-user / owner-choice');
+    like($out, qr/\Aask-user\nowner-choice: .*; the owner waives the range\n\z/, 'ask-user / owner-choice');
     my $err;
     ($rc, undef, $err) = record($repo, $key, res => 'applied');
     is($rc, 1, 'a raised flag is not replaced');
-    like($err, qr/only the owner's record/, '...saying who answers it');
+    like($err, qr/only the owner's waiver/, '...saying who answers it');
 
     # Deleting the staged record from disk does not reopen it (round-1 security finding).
     my $run = "$task_dir/changeset-reviews/testing-exec/$key";

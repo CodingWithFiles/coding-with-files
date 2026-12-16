@@ -15,7 +15,7 @@ use File::Basename ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(run_cmd write_file);
+use CWFTest::Fixtures qw(run_cmd write_file baseline_line);
 use CWF::WorkflowFiles ();
 
 CWFTest::Fixtures::tap_utf8();
@@ -26,10 +26,14 @@ my $ROOT    = "$FindBin::Bin/..";
 my $CONTROL = "$ROOT/.cwf/scripts/command-helpers/workflow-manager.d/control";
 my $SLUG    = 'zqxslugmarker';
 
+# The latest make_task's Baseline Commit line; every phase file carries it, so
+# a rewritten a-task-plan.md keeps it.
+my $BASELINE = '';
+
 sub phase_file {
     my ($status, $version) = @_;
-    $version //= '2.1';
-    return "# t\n\n## Task Reference\n- **Template Version**: $version\n\n"
+    $version //= '2.2';    # seals review v2.2 tasks only (Task 324)
+    return "# t\n\n## Task Reference\n- **Template Version**: $version\n$BASELINE\n"
          . "## Status\n**Status**: $status\n";
 }
 
@@ -39,9 +43,12 @@ sub make_task {
     my $root = tempdir(CLEANUP => 1);
     my $dir  = "$root/implementation-guide/1-$arg{type}-$SLUG";
     make_path($dir);
+    system('git', 'init', '-q', $root) == 0 or die "git init failed";
+    system('git', '-C', $root, 'config', 'user.email', 't@example.com') == 0 or die "git config failed";
+    system('git', '-C', $root, 'config', 'user.name', 'T') == 0 or die "git config failed";
+    $BASELINE = baseline_line($root);
     my $files = $arg{files} // CWF::WorkflowFiles::V21::get_workflow_files($arg{type});
     write_file("$dir/$_", phase_file('Backlog', $arg{version})) for @$files;
-    system('git', 'init', '-q', $root) == 0 or die "git init failed";
     # Tracked, as a real task's files are (the deleted-record check asks).
     system('git', '-C', $root, 'add', '--', $dir) == 0 or die "git add failed";
     return ($root, $dir);
@@ -163,18 +170,18 @@ subtest 'TC-L7: control routing, exhaustively' => sub {
         failed   => sub { ('count-failed', {cause => 'enumeration-failed'}) },
         dies     => sub { die "owner record does not verify\n" },
     );
-    my $ASK_FIX = ['ask-user', 'owner-choice: waive or re-review (third-round count failed)'];
+    my $ASK_FIX = ['ask-user', 'owner-choice: the owner waives the range (third-round count failed)'];
     my %row;
     for my $t (keys %third) {
         $row{"none/$t"}         = undef;
-        $row{"not-terminal/$t"} = ['ask-user', 'owner-choice: waive or re-review (round-not-terminal)'];
+        $row{"not-terminal/$t"} = ['ask-user', 'owner-choice: the owner waives the range (round-not-terminal)'];
         $row{"flag/$t"}  = ['continue', 'record a flag for each finding (cwf-record-finding-resolution)'];
-        $row{"owner/$t"} = ['ask-user', 'owner-choice: waive or re-review (finding-unresolved)'];
+        $row{"owner/$t"} = ['ask-user', 'owner-choice: the owner waives the range (finding-unresolved)'];
         $row{"die/$t"}   = ['ask-user', 'owner-choice: a review record cannot be read: '
                                        . 'resolutions cannot be trusted (digest-unverified)'];
     }
     $row{'fix/pass'}   = ['continue', 'fix round: re-run Step 8'];
-    $row{'fix/needs'}  = ['ask-user', 'owner-choice: waive or re-review (third-round-needs-owner)'];
+    $row{'fix/needs'}  = ['ask-user', 'owner-choice: the owner waives the range (third-round-needs-owner)'];
     $row{'fix/failed'} = $ASK_FIX;
     $row{'fix/dies'}   = $ASK_FIX;
 
@@ -188,71 +195,6 @@ subtest 'TC-L7: control routing, exhaustively' => sub {
             unlike($got->[1], qr/\n/, "$k: line 2 is one line") if $got;
         }
     }
-};
-
-# The rows above, from real records: a g- round in task 1.
-sub g_round {
-    my ($dir, $epoch, @lenses) = @_;
-    my $key = ('c' x 12) . "-$epoch";
-    my $run = "$dir/changeset-reviews/testing-exec/$key";
-    make_path($run);
-    my ($octets) = CWF::TaskState::compose_round(
-        family => 'changeset', task => '1', letter => 'g', start => 'a' x 40, end => 'b' x 40,
-        lenses => \@lenses);
-    write_file("$run/round", $octets);
-    return ($key, $run, ($octets =~ /^digest ([0-9a-f]{12})$/m)[0]);
-}
-sub flags_in {
-    my ($run, $key, @flags) = @_;
-    my ($octets) = CWF::TaskState::compose_resolutions(
-        task => '1', letter => 'g', key => $key,
-        flags => [map { [security => CWF::TaskState::finding_key($_->[0]), $_->[1]] } @flags]);
-    write_file("$run/resolutions", $octets);
-}
-
-subtest 'TC-4.23: control answers from the records' => sub {
-    my ($root, $dir) = make_task(type => 'chore');
-    my $g = "$dir/g-testing-exec.md";
-    write_file($g, phase_file('In Progress'));
-    my ($k1, $r1) = g_round($dir, 100, [security => 'findings']);
-    my @out = control($root, 'g-testing-exec');
-    is_deeply([@out[1, 2]], ['continue', 'record a flag for each finding (cwf-record-finding-resolution)'],
-              'findings with no flag: record the flags');
-    flags_in($r1, $k1, ['f1', 'applied'], ['f2', 'raised']);
-    @out = control($root, 'g-testing-exec');
-    is_deeply([@out[1, 2]], ['ask-user', 'owner-choice: waive or re-review (finding-unresolved)'],
-              'applied + raised: the owner');
-    flags_in($r1, $k1, ['f1', 'applied']);
-    @out = control($root, 'g-testing-exec');
-    is_deeply([@out[1, 2]], ['continue', 'fix round: re-run Step 8'], 'all applied, one round: fix round');
-
-    my ($k2, $r2, $d2) = g_round($dir, 200, [security => 'findings']);
-    flags_in($r2, $k2, ['f1', 'applied']);
-    @out = control($root, 'g-testing-exec');
-    is_deeply([@out[1, 2]], ['ask-user', 'owner-choice: waive or re-review (third-round-needs-owner)'],
-              'all applied at two rounds: the owner');
-
-    CWF::TaskState::code_review_disposition_set($g, kind => 'waived', round => $k2, round_digest => $d2,
-                                                reason => 'accepted');
-    @out = control($root, 'g-testing-exec');
-    is($out[1], 'continue', 'the owner waived the round: no owner question, today\'s output');
-    like($out[2], qr/\AIf the phase is complete/, '...exactly');
-
-    my ($k3, $r3) = g_round($dir, 300, [security => 'no findings'], [robustness => 'capture-absent']);
-    @out = control($root, 'g-testing-exec');
-    is_deeply([@out[1, 2]], ['ask-user', 'owner-choice: waive or re-review (round-not-terminal)'],
-              'a launched lens not terminal: the owner');
-
-    my ($k4, $r4) = g_round($dir, 400, [security => 'findings']);
-    write_file("$r4/resolutions", "tampered\n");
-    @out = control($root, 'g-testing-exec');
-    is($out[1], 'ask-user', 'a resolutions record that does not verify asks');
-    like($out[2], qr/\Aowner-choice: a review record cannot be read: /, '...never "record the flags"');
-
-    g_round($dir, 500, [security => 'no findings']);
-    @out = control($root, 'g-testing-exec');
-    is($out[1], 'continue', 'a clean latest round asks nothing');
-    is(scalar(@out), 3, 'and prints two lines');
 };
 
 done_testing;

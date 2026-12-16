@@ -88,19 +88,6 @@ subtest 'TC-2: family phase sets are pairwise disjoint' => sub {
        'an exec phase maps to changeset, not to the plan type of the same stem');
 };
 
-# Task 302.6: a marker can be written for exactly the phases a round record is
-# kept for, in each family.
-subtest 'TC-2c: the marker phase sets equal the round table' => sub {
-    require CWF::TaskState;
-    my $table = CWF::TaskState::_round_table();
-    is_deeply([sort keys %$table], [sort keys %CWF::Common::RUN_MARKER], 'the same families');
-    for my $f (sort keys %$table) {
-        is_deeply([sort keys %{ $table->{$f} }], [sort keys %{ $CWF::Common::RUN_MARKER{$f}{phases} }],
-                  "$f: the same phases");
-    }
-    done_testing;
-};
-
 subtest 'TC-2b: an unmapped phase is refused, not guessed' => sub {
     plan tests => 3;
     my (undef, $err) = run_marker_family_for_phase('rollout');

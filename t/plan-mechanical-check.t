@@ -74,6 +74,9 @@ sub new_repo {
 
     my $tdir = "$repo/implementation-guide/${num}-chore-${slug}";
     make_path($tdir);
+    # The round count reads seals, which needs a baseline (Task 324).
+    write_raw("$tdir/a-task-plan.md", "## Task Reference\n- **Template Version**: " . ($opt{version} // '2.2')
+                                     . "\n" . CWFTest::Fixtures::baseline_line($repo));
     write_raw("$tdir/d-implementation-plan.md", $opt{plan} // "# Plan\n");
 
     if ($opt{files}) {
@@ -471,110 +474,16 @@ subtest 'TC-40: the lifted extract_path_tokens keeps its exact refusal set' => s
     }
 };
 
-subtest 'TC-274: the run marker carries the plan file\'s identity as rev' => sub {
-    plan tests => 3;
-    # The plan file is routinely UNCOMMITTED at review time — the round reviews a
-    # working copy — so the identity has to be `hash-object` over the file
-    # itself, not a commit sha. Recorded at the run boundary so
-    # review-report-preserve names the round's directory after what was actually
-    # reviewed rather than re-deriving it from a file that may have moved on.
-    require CWF::Common;
-    my ($repo, $num) = new_repo(plan => "# Plan\n\nSome prose.\n");
-
+# Task 324 (owner): a v2.1 implementation plan's round count reads seals, which
+# review v2.2 tasks only, so it opens no round and names the migration. Its
+# run-marker path (TC-274) is unreachable and goes with slice D.
+subtest 'a v2.1 implementation plan refuses, naming the migration' => sub {
+    my ($repo, $num) = new_repo(plan => "# Plan\n\nSome prose.\n", version => '2.1');
     my ($out, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    is($rc, 0, 'exit 0') or diag($err);
-
-    my ($parent) = CWF::Common::scratch_parent($repo);
-    my $marker = "$parent/plan-review-run";
-    push @CLEANUP_OUT, $marker;
-    my $body = CWFTest::Fixtures::must_read_text($marker);
-    like($body, qr/^rev=[0-9a-f]{40}$/m, 'the marker carries a rev');
-
-    my ($rev) = $body =~ /^rev=([0-9a-f]{40})$/m;
-    # capture_git, never an interpolating backtick (docs/conventions/perl.md);
-    # the double-quoted form this replaces was whitespace-safe but not safe
-    # against `$`, a backtick or a backslash in the fixture path.
-    my $expect = CWF::Common::capture_git(
-        { stderr => 'discard' }, 'hash-object', '--',
-        "$repo/implementation-guide/${num}-chore-demo/d-implementation-plan.md");
-    chomp $expect;
-    is($rev, $expect, 'and it is git hash-object over the plan file, not a commit sha');
+    is($rc, 4, 'exit 4: the rounds cannot be counted');
+    like($err, qr/v2\.2 tasks only: migrate/, 'naming the migration');
 };
 
-subtest 'TC-2.14 (302.2): the marker carries masked= for implementation only' => sub {
-    require CWF::Common;
-    require CWF::TaskState;
-    my $plan = "# Plan\n\nProse.\n\n## Plan Review — implementation\n\nRun key: `abcdef012345-1`\n\n"
-             . "### Security Review\n\n**State**: no findings\n\n## Status\n**Status**: In Progress\n";
-    my ($repo, $num) = new_repo(plan => $plan);
-    my ($parent) = CWF::Common::scratch_parent($repo);
-    my $marker = "$parent/plan-review-run";
-    push @CLEANUP_OUT, $marker;
-
-    my (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    is($rc, 0, 'exit 0') or diag($err);
-    my ($masked) = slurp($marker) =~ /^masked=([0-9a-f]{64})$/m;
-    is($masked, CWF::TaskState::review_record_masked_hash($plan, 'd'),
-       'masked= is review_record_masked_hash of the plan file');
-
-    write_raw("$repo/implementation-guide/${num}-chore-demo/c-design-plan.md", $plan);
-    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=design');
-    is($rc, 0, 'design exits 0') or diag($err);
-    unlike(slurp($marker), qr/^masked=/m, 'and a design marker carries none');
-
-    # A plan file read_bytes refuses (a symlink) records no masked= and says why.
-    my $d = "$repo/implementation-guide/${num}-chore-demo/d-implementation-plan.md";
-    rename $d, "$d.real" or die "rename: $!";
-    symlink("$d.real", $d) or die "symlink: $!";
-    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    is($rc, 0, 'an unreadable masked identity still exits 0');
-    like($err, qr/cannot compute the masked plan identity \(.+\); the round record will refuse masked-absent/,
-         'and warns with the cause');
-    unlike(slurp($marker), qr/^masked=/m, 'recording none');
-    done_testing;
-};
-
-# Task 302.4 (TC-4.20, TC-L7): the d- third-round stop, before any write.
-subtest 'TC-4.20: a third implementation-plan round needs the owner' => sub {
-    require CWF::Common;
-    require CWF::TaskState;
-    my ($repo, $num) = new_repo(plan => "# Plan\n");
-    my $tdir = "$repo/implementation-guide/${num}-chore-demo";
-    my $put = sub {
-        my ($epoch, %o) = @_;
-        my $key = ('d' x 12) . "-$epoch";
-        my $run = "$tdir/plan-reviews/implementation/$key";
-        make_path($run);
-        my ($octets) = CWF::TaskState::compose_round(
-            family => 'plan', task => $num, letter => 'd', masked => 'e' x 64,
-            lenses => [[security => 'findings']]);
-        # compose_round returns the record's octets, written as they are.
-        CWFTest::Fixtures::write_file_bytes("$run/round", $o{corrupt} ? "corrupt\n" : $octets);
-        return ($key, ($octets =~ /^digest ([0-9a-f]{12})$/m)[0]);
-    };
-    $put->(100);
-    my (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    is($rc, 0, 'one round: the next opens') or diag $err;
-
-    my ($k2) = $put->(200, corrupt => 1);
-    my ($parent) = CWF::Common::scratch_parent($repo);
-    unlink "$parent/plan-review-run";
-    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    is($rc, 3, 'a usable round then an unusable directory: two rounds, exit 3');
-    like($err, qr/third-round-needs-owner/, 'naming the class');
-    ok(!-e "$parent/plan-review-run", 'and no run marker is written');
-
-    CWF::TaskState::code_review_disposition_set("$tdir/d-implementation-plan.md",
-                                                kind => 're-review', round => $k2);
-    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    is($rc, 0, 'a Re-review naming the unusable newest directory clears the stop') or diag $err;
-
-    chmod 0000, "$tdir/plan-reviews/implementation" or die;
-    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
-    chmod 0700, "$tdir/plan-reviews/implementation";
-    is($rc, 4, 'a count that fails exits 4');
-    done_testing;
-};
 
 # ===========================================================================
 # Task 298 — `path:line` citations, basename classification, out-of-tree

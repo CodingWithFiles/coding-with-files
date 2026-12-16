@@ -398,19 +398,6 @@ subtest 'TC-S3: round lines, flags and owner records' => sub {
     like($out, qr/^      review round ${\ key(100)}: terminal; flags: unverified \(record-field-invalid\)$/m,
          'an older round\'s unreadable record is reported, never dropped');
 
-    my $digest = put_round($d, 'g', key(200), [security => 'findings']);
-    CWF::TaskState::code_review_disposition_set("$d/g-testing-exec.md", kind => 'waived',
-        round => key(200), round_digest => $digest, reason => 'accepted');
-    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
-    like($out, qr/code review: WAIVED.* round ${\ key(200)}$/m, 'a binding waiver: round <key>');
-    like($out, qr/: terminal$/m, '...and the owed round carries no clause');
-    unlike($out, qr/flags: absent/, '...nothing owed under a binding waiver');
-
-    put_round($d, 'g', key(200), [security => 'findings'], [robustness => 'findings']);
-    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
-    like($out, qr/ round ${\ key(200)} \(does not bind\)$/m, 'a waiver over a rewritten round');
-    like($out, qr/: terminal; flags: applied 1/m, '...and flags are owed again');
-
     write_file("$d/changeset-reviews/testing-exec/${\ key(200)}/round", "junk\n");
     (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
     like($out, qr/^      review round ${\ key(200)}: unverified \(record-field-invalid\)/m,
@@ -432,26 +419,13 @@ subtest 'TC-S3: a task with a refused format version is listed, and the walk goe
     like($out, qr/^\s*[-+*?] 8 \(/m, 'and the next task is still listed');
 };
 
-subtest 'TC-S3: a Re-review superseded by its round, and owner records with no runs' => sub {
+subtest 'TC-S3: an unreadable runs directory' => sub {
     my ($repo, $base) = repo_or_skip();
     my $d = mk_task('v2.1', $base, '8-feature-s', 'In Progress');
     put_round($d, 'g', key(100), [security => 'no findings']);
-    CWF::TaskState::code_review_disposition_set("$d/g-testing-exec.md", kind => 're-review',
-                                                round => key(100));
-    put_round($d, 'g', key(200), [security => 'no findings']);
-    my (undef, $out) = agg($repo, 'v2.1', '8', '--workflow');
-    like($out, qr/code review: RE-REVIEW.* round ${\ key(100)}$/m,
-         'a superseded Re-review: the round alone, no marker');
-
-    File::Path::remove_tree("$d/changeset-reviews/testing-exec/${\ key(200)}",
-                            "$d/changeset-reviews/testing-exec/${\ key(100)}");
-    (undef, $out) = agg($repo, 'v2.1', '8', '--workflow');
-    like($out, qr/ round ${\ key(100)} \(unverified: no-runs\)$/m, 'no runs: unverified: no-runs');
-
-    put_round($d, 'g', key(100), [security => 'no findings']);
     my $runs = "$d/changeset-reviews/testing-exec";
     SKIP: {
-        skip 'chmod 0000 is not enforced here', 3
+        skip 'chmod 0000 is not enforced here', 2
             unless CWFTest::Fixtures::permissions_enforced($runs);
         my ($x, $got);
         {
@@ -460,7 +434,6 @@ subtest 'TC-S3: a Re-review superseded by its round, and owner records with no r
             ($x, $got) = agg($repo, 'v2.1', '8', '--workflow');
         }
         like($got, qr/^      review rounds: unverified \(enumeration-failed\)$/m, 'enumeration failure');
-        like($got, qr/ round ${\ key(100)} \(unverified: enumeration-failed\)$/m, '...the owner keeps its round');
         is($x, 0, '...and the exit status is unchanged');
     }
 };

@@ -1,0 +1,65 @@
+#!/usr/bin/env perl
+# cwf-seal (Task 324): `work` commits the phase's work under review, so a
+# review round reviews committed code; `waive` (the owner's, from their own
+# terminal) writes a waiver seal over tip..END. See c- D3, D5.
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Getopt::Long ();
+use Cwd ();
+use File::Basename ();
+use CWF::IO qw(init_script);
+use CWF::TaskPath qw(resolve_arg);
+use CWF::Common ();
+use CWF::Seal ();
+init_script();
+
+my $PROG = 'cwf-seal';
+my $USAGE = "Usage: $PROG work <num> <letter> $CWF::Common::ATTR_FORM [--add=<path>]...\n"
+          . "       $PROG waive <num> <letter> --end=<sha>\n";
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+# The subcommand comes first, always: the hook that keeps `waive` the owner's
+# matches it there, so no option may sit before it.
+my $cmd = shift(@ARGV) // '';
+$cmd =~ /\A(?:work|waive)\z/ or do { warn $USAGE; exit 1 };
+my ($attr, $end, @add);
+Getopt::Long::GetOptions('co-developed-by=s' => \$attr, 'end=s' => \$end, 'add=s' => \@add)
+    && @ARGV == 2 && $ARGV[1] =~ /\A[a-j]\z/
+    or do { warn $USAGE; exit 1 };
+my ($id, $letter) = @ARGV;
+# A task directory is taken as given: in a linked worktree the resolver reads
+# the main checkout, where a task of the worktree's branch may not exist.
+my ($num) = -d $id ? CWF::TaskPath::parse_dirname(File::Basename::basename($id =~ s{/+\z}{}r)) : ();
+my ($task, $terr) = defined $num
+    ? ({ full_path => Cwd::abs_path($id), num => $num }) : resolve_arg(undef, undef, $id);
+$task or do { warn "$PROG: $terr\n"; exit 1 };
+my $chain = CWF::Seal::chain_of($letter) or do { warn "$PROG: phase $letter has no review chain\n"; exit 1 };
+
+if ($cmd eq 'waive') {
+    my ($sha, $range) = eval { CWF::Seal::seal_waiver($task, $letter, $end) };
+    defined $sha or do { warn "$PROG: refusing to waive: $@"; exit 1 };
+    print $range, "waiver seal $sha\n";
+    exit 0;
+}
+
+CWF::Common::attribution_ok($attr)
+    or do { warn "$PROG: --co-developed-by is required, as $CWF::Common::ATTR_FORM\n"; exit 1 };
+my $ctx = eval { CWF::Seal::task_context($task) } or do { warn "$PROG: $@"; exit 1 };
+my @specs = CWF::Seal::chain_specs($ctx->{rel}, $chain);
+chdir $ctx->{root} or do { warn "$PROG: cannot change to the repository root\n"; exit 1 };
+system('git', 'add', '-u', '--', @specs) == 0 or do { warn "$PROG: git add -u failed\n"; exit 1 };
+if (@add) {
+    require CWF::ArtefactHelpers;
+    CWF::ArtefactHelpers::stage(@add)->{add_ok} or do { warn "$PROG: git add of --add paths failed\n"; exit 1 };
+}
+system('git', 'diff', '--cached', '--quiet') != 0
+    or do { print "$PROG: nothing to commit\n"; exit 0 };
+my $msg = eval { CWF::Common::message_file("Task $ctx->{num}: $letter work under review\n\n"
+                                            . "Co-developed-by: $attr\n") }
+    or do { warn "$PROG: the commit message could not be written: $@"; exit 1 };
+my ($rc, $why) = CWF::Common::privacy_check($FindBin::Bin, $msg);
+$rc and do { warn "$PROG: $why; nothing was committed\n"; exit $rc };
+system('git', 'commit', '-q', '-F', $msg) == 0 or do { warn "$PROG: git commit failed\n"; exit 1 };
+print 'committed ' . (CWF::Common::head_commit($ctx->{root}) // '?') . "\n";

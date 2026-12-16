@@ -124,7 +124,7 @@ subtest 'TC-13: {alignment_set_file} only where it belongs' => sub {
     # stayed put. It used to end at `**Classify`, which Task 277 renamed when
     # preservation moved ahead of the classify — a step-name terminator makes
     # this assertion silently locate nothing on the next reordering.
-    my ($map) = $skill =~ /\*\*MAP \(launch in parallel\)\*\*(.*?)\*\*Record the roster/s;
+    my ($map) = $skill =~ /\*\*MAP \(launch in parallel\)\*\*(.*?)\*\*The roster is the value you launched/s;
     ok($map, 'MAP region located');
     my @with = $map =~ /^- (\w[\w-]*):.*\{alignment_set_file\}/mg;
     is_deeply(\@with, ['misalignment'],
@@ -343,8 +343,9 @@ subtest 'TC-223-A: impl-exec Step 8 exit-2 halts code review, reviews docs' => s
     my $txt = slurp($IMPL_EXEC);
     my ($step8) = $txt =~ /(\*\*Step 8.*?)\*\*Step 9\*\*/s;
     ok($step8, 'Step 8 region located');
-    like($step8, qr/cwf-record-code-review-disposition.*--halt/s,
-         'records the halt through the helper');
+    # Task 324: an over-cap range simply has no seal, so nothing is recorded.
+    like($step8, qr/\*\*Record nothing\.\*\*/, 'records nothing on a halt');
+    unlike($step8, qr/cwf-record-code-review-disposition/, 'and no halt recorder');
     like($step8, qr/\bSTOP\b/, 'and stops for the owner to pick a route');
     # The heading STRING still appears — inside the instruction forbidding it —
     # so the assertion is on the payload the auto-write used to emit, which has
@@ -352,8 +353,6 @@ subtest 'TC-223-A: impl-exec Step 8 exit-2 halts code review, reviews docs' => s
     unlike($step8, qr/\*\*State\*\*: deferred/,
            'the SKILL authors no disposition markdown — one authoring path, and'
          . ' it is the one that can compute the digest');
-    like($step8, qr/[Aa]uthor no `## Changeset Review/,
-         'and says so explicitly, so the instruction is not merely absent');
     # NO REVIEWER RUNS ON A BREACH — not even on the docs. The doc-scoped split
     # made a partial round fill the same five sections a whole one fills, so the
     # only thing saying the code was never read was a record elsewhere in the
@@ -370,8 +369,9 @@ subtest 'TC-223-B: testing-exec Step 8 exit-2 halts code review, reviews docs' =
     my $txt = slurp($TEST_EXEC);
     my ($step8) = $txt =~ /(\*\*Step 8.*?)\*\*Step 9\*\*/s;
     ok($step8, 'Step 8 region located');
-    like($step8, qr/cwf-record-code-review-disposition.*--halt/s,
-         'records the halt through the helper');
+    # Task 324: an over-cap range simply has no seal, so nothing is recorded.
+    like($step8, qr/\*\*Record nothing\.\*\*/, 'records nothing on a halt');
+    unlike($step8, qr/cwf-record-code-review-disposition/, 'and no halt recorder');
     unlike($step8, qr/\*\*State\*\*: deferred/,
            'and authors no disposition markdown');
     unlike($step8, qr/doc lines|docs-abs-path|docs not separable/,
@@ -384,10 +384,10 @@ subtest 'TC-223-C: security-review.md owns the shared over-cap contract' => sub 
     my $txt = slurp($SECREVIEW);
     like($txt, qr/### Over-cap: the phase stops, and no reviewer runs/,
          'shared section present (DRY home)');
-    like($txt, qr/\*\*State\*\*: halted\|waived\|deferred/,
-         'documents the three disposition States');
-    like($txt, qr/may not be skipped, rationalised away/,
-         'and states that the halt is not discharged by self-assessment');
+    like($txt, qr/\*\*Nothing is recorded\*\*: no halt record, no disposition/,
+         'records nothing: the range simply has no seal (Task 324)');
+    like($txt, qr/the stop may not be skipped by concluding that the changeset "looks fine"/,
+         'and states that the stop is not discharged by self-assessment');
     # The withdrawal is recorded WITH its reasons rather than simply removed.
     # A later reader meeting a doc-scoped split in the git history should find
     # why it was taken out, not have to re-derive it.

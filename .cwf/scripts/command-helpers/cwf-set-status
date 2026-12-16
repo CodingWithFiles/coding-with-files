@@ -5,8 +5,9 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename qw(basename dirname);
-use CWF::TaskState qw(status_set status_is_terminal
-                      closure_refusal closure_refusal_explain);
+use File::Spec;
+use CWF::TaskState qw(status_set status_is_terminal);
+use CWF::Seal ();
 use CWF::WorkflowFiles qw(phase_letter_of);
 use CWF::TaskPath qw(task_type_of);
 use CWF::TaskStack qw(end_guard);
@@ -54,7 +55,9 @@ if (status_is_terminal($new_status)
     # miss when a destructor clears $@ during unwinding, and a thrown error must
     # REFUSE rather than escape with a library-worded message.
     my ($refusal, $detail);
-    eval { ($refusal, $detail) = closure_refusal($file, $letter); 1 }
+    my $dir = File::Spec->rel2abs(dirname($file));
+    my ($num) = CWF::TaskPath::parse_dirname(basename($dir));
+    eval { ($refusal, $detail) = CWF::Seal::closure({ full_path => $dir, num => $num }, $letter); 1 }
         or do {
             my $err = $@ || 'unknown error';
             $err =~ s/\s+\z//;
@@ -63,8 +66,7 @@ if (status_is_terminal($new_status)
             exit 4;
         };
     if (defined $refusal) {
-        warn "$PROG: refusing to set '$new_status' on $file — "
-           . closure_refusal_explain($refusal, $detail);
+        warn "$PROG: refusing to set '$new_status' on $file — $refusal\n  route: $detail\n";
         exit 4;
     }
 }

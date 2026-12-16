@@ -50,7 +50,7 @@ our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_
                     sealed_disposition add_phase_set_record commit_all
                     provision_manifest_paths repo_with validate_repo install_cwf
                     isolate_git write_file read_file file_mode run_cmd repo_root reseal
-                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE
+                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE baseline_line waive_seed
                     tap_utf8 must_read_bytes must_read_text must_read_json
                     write_file_bytes run_cmd_bytes collect_sink text_sink record_sink
                     held_by_child);
@@ -111,6 +111,33 @@ sub scratch_leaf {
     my $leaf = "$parent/task-" . ($num // 1);
     make_path($leaf, { mode => 0700 });
     return $leaf;
+}
+
+# Seals (Task 324): closure needs a Baseline Commit and an empty range since
+# the chain's tip. baseline_line($repo) makes an empty commit in a fresh repo and
+# returns the a-task-plan Task Reference line naming it; waive_seed($repo,
+# $task_dir, @letters) then writes one waiver seal per letter's chain over the
+# seed, as the owner would, so a fixture starts with nothing unreviewed.
+sub baseline_line {
+    my ($repo) = @_;
+    my ($rc) = run_cmd({ chdir => $repo }, 'git', '-c', 'commit.gpgSign=false', 'commit', '-q',
+                       '--allow-empty', '-m', 'baseline');
+    die "baseline_line: git commit failed\n" if $rc;
+    my (undef, $sha) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', 'HEAD');
+    chomp $sha;
+    return "- **Baseline Commit**: $sha\n";
+}
+
+sub waive_seed {
+    my ($repo, $task_dir, @letters) = @_;
+    my $seal = repo_root() . '/.cwf/scripts/command-helpers/cwf-seal';
+    for my $l (@letters ? @letters : ('f')) {
+        my (undef, $head) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', 'HEAD');
+        chomp $head;
+        my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $seal, 'waive', $task_dir, $l, "--end=$head");
+        die "waive_seed: cwf-seal waive $l failed: $err\n" if $rc;
+    }
+    return;
 }
 
 # The CwF checkout the tests run from.
@@ -468,12 +495,6 @@ sub sealed_disposition {
     # window naming another phase. It is no longer passed as an argument.
     my $phase = CWF::WorkflowFiles::phase_letter_of(File::Basename::basename($path));
     die "sealed_disposition: $path is not a phase-named file\n" unless defined $phase;
-
-    if ($kind eq 'reviewed') {
-        CWF::TaskState::code_review_disposition_set($path, kind => 'halted');
-        CWF::TaskState::code_review_disposition_clear($path);
-        return $path;
-    }
 
     # A waiver carries the end it accepted unread (Task 302.2).
     my $window = exists $opt{window} ? $opt{window}

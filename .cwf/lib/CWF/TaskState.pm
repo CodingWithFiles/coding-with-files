@@ -31,12 +31,9 @@ our @EXPORT_OK = qw(
     status_is_valid
     status_is_terminal
     anchor_get
-    anchor_set
     baseline_get
     reviewers_launched_get
-    reviewers_launched_set
     reviewers_skipped_get
-    reviewers_skipped_set
     reviewers_overlap
     wf_lens_set
     review_wf_file
@@ -65,7 +62,6 @@ our @EXPORT_OK = qw(
     resolutions_path
     known_to_git
     record_in_git
-    record_deleted_text
     waiver_cover
     round_record_read
     compose_round
@@ -76,24 +72,16 @@ our @EXPORT_OK = qw(
     latest_end
     latest_run
     previous_round
-    review_block_set
     decline_reason_of
     is_decline_reason
-    review_runs_unaccounted
     @DECLINE_REASONS
-    review_complete
-    review_round_state
-    closure_refusal
-    closure_refusal_explain
     off_record_evidence_get
     off_record_evidence_verify
     off_record_evidence_reseal
     disposition_seal_verifies
     disposition_reseal
     resolutions_parse
-    off_record_evidence_set
     code_review_disposition_set
-    code_review_disposition_clear
     code_review_disposition_get
     preserve_cutover_unconfigured
     ROUND_COMPLETE
@@ -102,17 +90,6 @@ our @EXPORT_OK = qw(
     ROUND_NONE
     ROUND_TERMINAL
     ROUND_UNDECIDABLE
-    REFUSAL_EVIDENCE_FREE
-    REFUSAL_UNDECIDABLE_FENCE
-    REFUSAL_UNDECIDABLE_ROSTER
-    REFUSAL_UNDECIDABLE_HEADING
-    REFUSAL_MARKER_UNUSABLE
-    REFUSAL_CONFIGURED_STATE
-    REFUSAL_CODE_REVIEW_HALTED
-    REFUSAL_DISPOSITION_UNVERIFIED
-    REFUSAL_POST_ROUND_CHANGE
-    REFUSAL_ROUND_END_UNUSABLE
-    REFUSAL_POST_ROUND_PROBE_FAILED
     REFUSAL_ROUND_NOT_TERMINAL
     REFUSAL_FINDING_UNRESOLVED
     REFUSAL_THIRD_ROUND_NEEDS_OWNER
@@ -133,9 +110,7 @@ our @EXPORT_OK = qw(
     resolutions_read
     finding_resolution_refusal
     third_round_refusal
-    owner_round_record
     owner_question
-    REFUSAL_LIMIT_NEEDS_OWNER
     at_limit
     limit_decision
     is_security_finding
@@ -145,16 +120,7 @@ our @EXPORT_OK = qw(
 
 our $VERSION = '1.0.0';
 
-# The round taxonomy. `review_complete` answers one question — "may the anchor
-# advance?" — and collapses everything else into false. The gate needs the shape
-# of that false, because the four non-complete rounds call for four different
-# actions, and one of them (evidence-free) must stop the phase closing at all.
-#
-# GOTCHA that bites exactly once: `use constant` names are inlined subs, so a
-# hash key written bare (`{ REFUSAL_EVIDENCE_FREE => ... }`) autoquotes to the
-# literal NAME rather than the value. Every table below writes
-# `REFUSAL_X() => ...` or `+REFUSAL_X`. The failure is silent: the exit code is
-# right and the message is empty.
+# The shapes a round's lens states can take.
 use constant {
     ROUND_COMPLETE      => 'complete',        # every lens terminal AND corroborated
     ROUND_EVIDENCE_FREE => 'evidence-free',   # a round ran and produced NO terminal state
@@ -165,32 +131,6 @@ use constant {
 };
 
 use constant {
-    REFUSAL_EVIDENCE_FREE       => 'evidence-free',
-    REFUSAL_UNDECIDABLE_FENCE   => 'undecidable-fence',
-    REFUSAL_UNDECIDABLE_ROSTER  => 'undecidable-roster',
-    # A heading inside the review record (an orphaned State, or a `# x` ending
-    # a block early). Its own class because the roster message would send the
-    # operator after a line that may be fine; the detail names the line that is not.
-    REFUSAL_UNDECIDABLE_HEADING => 'undecidable-heading',
-    REFUSAL_MARKER_UNUSABLE     => 'marker-unusable',
-    REFUSAL_CONFIGURED_STATE    => 'configured-state',
-    # An over-cap halt. Technically an evidence-free round — no reviewer ran, so
-    # no lens carries a terminal state — but it gets its own class because the
-    # evidence-free REMEDY is wrong for it in both halves: there is no round to
-    # re-run (it was never launched), and an off-record evidence marker does not
-    # clear it (the marker is for a round that happened off the record; this is
-    # a round that did not happen). A refusal whose advice cannot be followed
-    # teaches the reader to ignore refusals.
-    REFUSAL_CODE_REVIEW_HALTED => 'code-review-halted',
-    # A disposition record that does not verify: edited after it was written,
-    # or not written for this file. Its own class because its remedy is its
-    # own — re-halt over it — and the halt's four routes would each act on a
-    # record nothing can trust.
-    REFUSAL_DISPOSITION_UNVERIFIED => 'disposition-unverified',
-    # Task 302.4 (parent c- D-E, D-I, D-J): the round's own gates.
-    REFUSAL_POST_ROUND_CHANGE       => 'post-round-change',
-    REFUSAL_ROUND_END_UNUSABLE      => 'round-end-unusable',
-    REFUSAL_POST_ROUND_PROBE_FAILED => 'post-round-probe-failed',
     REFUSAL_ROUND_NOT_TERMINAL      => 'round-not-terminal',
     REFUSAL_FINDING_UNRESOLVED      => 'finding-unresolved',
     # The run boundary's, not closure's: opening a third round needs the owner.
@@ -199,8 +139,6 @@ use constant {
     # max_review_rounds setting that is invalid, which stops every round.
     REFUSAL_ROUND_LIMIT_REACHED     => 'round-limit-reached',
     REFUSAL_ROUND_LIMIT_INVALID     => 'round-limit-invalid',
-    # Task 305: at the limit, a condition only the owner may settle.
-    REFUSAL_LIMIT_NEEDS_OWNER       => 'limit-needs-owner',
 };
 
 # Where the refusals that end with the owner's choice point (Task 319): one
@@ -214,14 +152,11 @@ our %LIMIT_OWNER_TEXT = (
     'uncountable' => 'whether the phase is at its round limit cannot be told',
     'unreadable'  => 'a review record cannot be read',
     'limit'       => 'the round limit is missing or changed',
-    'ignored'     => 'the ignored integrity-relevant files changed or cannot be read',
     'no-verdict'  => 'a reviewer gave no verdict',
     'count'       => 'a finding count cannot be read',
     'flags'       => 'a flag does not match the round\'s findings',
     'raised'      => 'a finding is raised for the owner',
     'security'    => 'a security finding is not settled',
-    'integrity'   => 'an integrity-relevant file changed after the round',
-    'head'        => 'the round records no HEAD commit',
     'limit-config' => 'the max_review_rounds setting is invalid',
 );
 
@@ -310,18 +245,6 @@ my %CUTOVER_DEFAULT = ('preserve-cutover-task'      => REVIEW_PRESERVE_CUTOVER,
 # value falls back to the shipped default rather than disabling the gate: a
 # typo in a config must not be a way to switch a security gate off.
 my %_cutover_cache;
-
-# Drop the cache. Exists for the contract test, which has to exercise both the
-# default and a configured value in one process; a file-scoped `my` cannot be
-# `local`ised from outside.
-sub _reset_cutover_cache { %_cutover_cache = () }
-
-sub _cutover {
-    my ($key) = @_;
-    return $_cutover_cache{$key} //= _configured_cutover($key) // $CUTOVER_DEFAULT{$key};
-}
-
-sub _preserve_cutover { return _cutover('preserve-cutover-task') }
 
 # The project's configured cutover for $key (default the preserve cutover) if it
 # is a valid value, else undef: the one validity rule, shared by the gate and the
@@ -984,31 +907,6 @@ sub baseline_from_lines {
     return (undef, defined $loc->{in_idx} ? 'malformed' : 'absent');
 }
 
-=head2 anchor_set($file_path, $sha)
-
-Records C<$sha> as the C<**Review Anchor**> in C<$file_path>'s C<## Task Reference>
-section. Replaces an existing entry B<in place>; appends after the section's last
-field line when there is none.
-
-B<Single-key replacement, never append.> Two C<**Review Anchor**:> lines would let a
-first-wins reader and a last-wins reader pick different anchors — one of which
-narrows the window further than the other, and neither of which is wrong on its own
-terms.
-
-Dies on a missing file or a file with no C<## Task Reference> section. Returns 1 when
-the file was written, 0 when it already carried C<$sha>.
-
-=cut
-
-sub anchor_set {
-    my ($file_path, $sha) = @_;
-
-    die "anchor_set: invalid sha\n" unless defined $sha && $sha =~ /\A[0-9a-f]{40}\z/;
-
-    return _task_reference_set($file_path, 'Review Anchor', $ANCHOR_KEY_RE,
-                               $ANCHOR_LOOSE_RE, $sha);
-}
-
 =head2 reviewers_launched_get(\@lines)
 
 Returns C<(\@canonical_lens_headings, $why)> for the C<**Reviewers launched**>
@@ -1226,10 +1124,6 @@ sub round_letter {
     return keeps_rounds($version, $letter) ? $letter : undef;
 }
 
-# A copy of the letter table, for the contract test that pins it to the run
-# marker's phase sets.
-sub _round_table { return CWF::WorkflowFiles::round_table() }
-
 # The pure table lookups, used after a gate or where a gate has already read
 # the version: none reads a task or says the deprecation notice.
 sub round_phase {
@@ -1372,7 +1266,9 @@ sub _round_file_octets {
 my $REV_TREES = [[start => $CWF::Common::REV_RE], [end => $CWF::Common::REV_RE]];
 my %ROUND_TREES = (
     '2.1' => { changeset => $REV_TREES, plan => [[masked => $CWF::Common::MASKED_RE]] },
-    '2.2' => { changeset => $REV_TREES, plan => $REV_TREES },
+    # Task 324: a v2.2 round records no window, the seal commit is the range.
+    # A record written before it carries start and end; the parser still reads them.
+    '2.2' => { changeset => [], plan => [] },
 );
 
 # The tree spec for $family at $version, or undef for a version without one.
@@ -1390,11 +1286,12 @@ sub shared_rounds {
     return ($version // '') eq '2.2' ? 1 : 0;
 }
 
-# Whether $family's rounds at $version record a reviewed window (start and
-# end), so they narrow the next window and the producer owns their boundary:
-# the one statement of that rule, read off %ROUND_TREES.
+# Whether the producer owns the boundary of $family's rounds at $version: in
+# v2.2 every family (the seal commit is the window, Task 324), in v2.1 those
+# whose records carry an end. The one statement of that rule.
 sub records_windows {
     my ($family, $version) = @_;
+    return 1 if shared_rounds($version) && _round_trees($version, $family);
     my $t = _round_trees($version, $family) or return 0;
     return (grep { $_->[0] eq 'end' } @$t) ? 1 : 0;
 }
@@ -1546,7 +1443,9 @@ sub _round_parse {
     my $bad = sub { (undef, 'record-field-invalid') };
 
     my $id = shift @lines // '';
-    for my $t (@$trees) {
+    my @trees = @$trees;
+    @trees = @$REV_TREES if shared_rounds($a{version}) && ($lines[0] // '') =~ /\Astart /;
+    for my $t (@trees) {
         my ($k, $re) = @$t;
         my ($v) = (shift(@lines) // '') =~ /\A\Q$k\E (.*)\z/s;
         # v2.2: a field the migration could not supply reads as no value, so
@@ -1621,67 +1520,6 @@ sub _round_parse {
     return (undef, 'phase-mismatch') unless $id eq $identity;
     @rec{qw(task phase)} = ($num, $letter);
     return (\%rec, undef);
-}
-
-=head2 round_fields_of(\%rec, version => $v)
-
-The C<compose_round> fields that re-compose a parsed record C<\%rec> (from
-C<round_record_read>) byte for byte: the inverse of the parse. Task 318's
-refresh changes lens states on this and composes it again.
-
-=cut
-
-sub round_fields_of {
-    my ($rec, %a) = @_;
-    my %f = (family => $rec->{family}, task => $rec->{task}, letter => $rec->{phase},
-             version => $a{version});
-    for my $t (@{ _round_trees($a{version}, $rec->{family}) // [] }) {
-        my $k = $t->[0];
-        $f{$k} = $rec->{not_recorded}{$k} ? $NOT_RECORDED : $rec->{$k};
-    }
-    $f{lenses} = [map { [$_, $rec->{lenses}{$_}, $rec->{lens_detail}{$_}] } @{ $rec->{lens_order} }];
-    $f{skipped} = [map { [$_, $rec->{skipped}{$_}] } sort keys %{ $rec->{skipped} }];
-    exists $rec->{$_} and $f{$_} = $rec->{$_} for qw(limit ignored head refreshed);
-    return \%f;
-}
-
-=head2 round_refresh_ok(\%old, \%new)
-
-The one permitted replacement of a round record (Task 318, D4): C<(1)> when
-C<\%new> differs from C<\%old> only by lenses recorded C<capture-absent> now
-holding a verdict, each named in C<refreshed> (with any C<refreshed> lens of
-C<\%old>); else C<(0, $why)>. Every other field must be equal.
-
-=cut
-
-sub round_refresh_ok {
-    my ($old, $new) = @_;
-    for my $k (qw(family task phase start end masked limit ignored head)) {
-        return (0, "$k changed") unless ($old->{$k} // '') eq ($new->{$k} // '');
-    }
-    return (0, 'the lens set changed')
-        unless join(',', @{ $old->{lens_order} }) eq join(',', @{ $new->{lens_order} });
-    return (0, 'the skipped set changed')
-        unless join(',', map { "$_=$old->{skipped}{$_}" } sort keys %{ $old->{skipped} })
-            eq join(',', map { "$_=$new->{skipped}{$_}" } sort keys %{ $new->{skipped} });
-    my %want = map { $_ => 1 } @{ $old->{refreshed} // [] };
-    for my $lens (@{ $old->{lens_order} }) {
-        my ($o, $n) = ($old->{lenses}{$lens}, $new->{lenses}{$lens});
-        next if $o eq $n && _detail_key($old, $lens) eq _detail_key($new, $lens);
-        return (0, "$lens changed from $o") unless $o eq 'capture-absent' && $n ne 'capture-absent';
-        $want{$lens} = 1;
-    }
-    my %got = map { $_ => 1 } @{ $new->{refreshed} // [] };
-    return (0, 'refreshed does not name exactly the lenses taken in')
-        unless join(',', sort keys %want) eq join(',', sort keys %got) && %got;
-    return (1);
-}
-
-sub _detail_key {
-    my ($rec, $lens) = @_;
-    my $d = $rec->{lens_detail}{$lens} or return '';
-    return join '|', $d->{count} // '', join(',', @{ $d->{security} // [] }),
-                     $d->{body} ? "@{ $d->{body} }" : '';
 }
 
 =head2 round_record_parse($octets, family => …, num => …, letter => …, key => …, version => …)
@@ -1946,86 +1784,6 @@ sub _review_run_names {
     return (\@entries);
 }
 
-=head2 review_runs_unaccounted($task_dir)
-
-Every preserved review run directory of the task that its phase file does not
-name, and every entry of the reviews tree that cannot be judged, as a list of
-C<< { dir, wf, why } >> — C<dir> below the task directory, C<wf> the phase file
-or undef. A report (Task 302.3, C<b-> FR4): nothing here refuses. Only the
-task's own directory; a subtask is checked at its own retrospective.
-
-A phase file B<names> a run by its C<Run key:> line (the exec accessor, or the
-last plan-review block's) or by the run key inside any backtick span of its text.
-C<why>: C<later-unnamed> (an unnamed run newer than every named one),
-C<unordered> (an unnamed run whose key carries no epoch), C<skip> (the phase file
-names no run at all; one entry per phase), C<malformed> (a name that is not a
-run key, or not a directory), C<symlink>, C<unreadable>, or
-C<review_wf_file>'s own reason when the phase has no single phase file. Pure
-over the directory and the phase files: no git.
-
-=cut
-
-sub review_runs_unaccounted {
-    my ($task_dir) = @_;
-    my @out;
-    my $note = sub { push @out, { dir => $_[0], wf => $_[1], why => $_[2] } };
-    my %bad_kind = (symlink => 'symlink', unreadable => 'unreadable', other => 'malformed');
-    for my $family (@CWF::Common::REVIEW_FAMILIES) {
-        my $family_rel = CWF::Common::preserved_rel(family => $family);
-        my ($phases, $why) = _review_run_names($task_dir, $family_rel);
-        unless ($phases) { $note->($family_rel, undef, $why); next }
-        for my $p (@$phases) {
-            my $phase_rel = "$family_rel/$p->{name}";
-            if ($bad_kind{ $p->{kind} }) { $note->($phase_rel, undef, $bad_kind{ $p->{kind} }); next }
-            unless (defined CWF::Common::preserved_rel(family => $family, phase => $p->{name})) {
-                $note->($phase_rel, undef, 'malformed');
-                next;
-            }
-            my ($runs, $rwhy) = _review_run_names($task_dir, $phase_rel);
-            unless ($runs) { $note->($phase_rel, undef, $rwhy); next }
-            # The run records at phase level are not runs (Task 322); an entry
-            # of any other kind is still judged by its kind.
-            my @keys;
-            for my $r (@$runs) {
-                next if $r->{kind} eq 'other' && _is_run_record_file($r->{name});
-                my $kind = $r->{kind} eq 'dir' && $r->{name} !~ $CWF::Common::RUN_KEY_RE
-                         ? 'other' : $r->{kind};
-                if ($bad_kind{$kind}) { $note->("$phase_rel/$r->{name}", undef, $bad_kind{$kind}); next }
-                push @keys, $r->{name};
-            }
-            next unless @keys;
-            my ($wf, $wf_why) = review_wf_file($task_dir, family => $family, phase => $p->{name});
-            unless (defined $wf) { $note->($phase_rel, undef, $wf_why); next }
-            my $named = _wf_named_keys($wf, $family);
-            unless ($named) { $note->($phase_rel, $wf, 'unreadable'); next }
-            unless (%$named) { $note->($phase_rel, $wf, 'skip'); next }
-            my $newest = List::Util::max(grep { defined }
-                                         map { CWF::Common::run_key_epoch($_) } keys %$named);
-            for my $k (grep { !$named->{$_} } @keys) {
-                my $epoch = CWF::Common::run_key_epoch($k);
-                if    (!defined $epoch)                         { $note->("$phase_rel/$k", $wf, 'unordered') }
-                elsif (!defined $newest || $epoch > $newest)    { $note->("$phase_rel/$k", $wf, 'later-unnamed') }
-            }
-        }
-    }
-    return @out;
-}
-
-# Every run key the wf file names, as a set, or undef when it cannot be read:
-# its `Run key:` line's, and each whole key inside a backtick span.
-sub _wf_named_keys {
-    my ($wf, $family) = @_;
-    my ($found, $key, $octets) = _wf_run_key($wf, $family);
-    return undef unless defined $found;
-    my %named;
-    $named{$key} = 1 if $found && defined $key && $key =~ $CWF::Common::RUN_KEY_RE;
-    for my $span ($octets =~ /`([^`\n]+)`/g) {
-        $named{$1} = 1
-            while $span =~ /(?<![0-9a-f])($CWF::Common::RUN_KEY_ATOM)(?![0-9a-f-])/g;
-    }
-    return \%named;
-}
-
 # The run key a wf file's `Run key:` line names, read once: ($found, $key,
 # $octets) as exec_run_key_get (changeset) or plan_review_header_get (plan)
 # answer, with the file's octets; the empty list when the file cannot be read (a
@@ -2187,69 +1945,6 @@ sub decline_reason_of {
     return $DECLINE_OF{$why} // 'record-field-invalid';
 }
 
-=head2 review_block_set($file_path, phase => $round_phase, key => $run_key, lenses => [...])
-
-Writes a v2.2 round's record into its wf file (Task 302.6, D3a): one
-C<## Review: E<lt>round phaseE<gt>> block holding the C<Run key:> line and, per
-lens in order, C<### E<lt>LensE<gt> Review>, its C<**State**:>, its C<Summary:>
-when one is given in the strict form the mask hides, and its C<Report:> when one
-is given in that form. Each lens is C<[lens, state, summary|undef,
-report|undef]>; the summary is decoded characters, and one holding a line break or
-a character in C<$INVISIBLE_OR_UNASSIGNED> is left out. The block replaces the
-file's one C<## Review:> block wholesale, or is inserted before C<## Status> (else
-appended). The file is read as strict UTF-8 and written back the same way. Dies on
-an empty file, a symlink, a file that is not valid UTF-8, two blocks, a block a
-C<# x> cut short, an unknown lens or state, or a bad key: a record this cannot
-place exactly is never written beside another. Code, not the skill, writes it,
-so the reader and the mask always meet the form they parse. Returns 1.
-
-=cut
-
-sub review_block_set {
-    my ($file_path, %a) = @_;
-    check_named_args('review_block_set', \%a, [qw(phase key lenses)], []);
-    croak 'review_block_set: bad run key' unless ($a{key} // '') =~ $CWF::Common::RUN_KEY_RE;
-    croak 'review_block_set: bad phase' unless ($a{phase} // '') =~ /\A[a-z][a-z-]*\z/a;
-    my %ok_state = map { $_ => 1 } @CWF::Common::ROUND_LENS_STATES;
-
-    my @block = ("## Review: $a{phase}\n", "\n", "Run key: `$a{key}`\n", "\n");
-    for my $l (@{ $a{lenses} }) {
-        my ($lens, $state, $summary, $report) = @$l;
-        my $heading = $lens_of{ $lens // '' } or croak "review_block_set: unknown lens";
-        croak "review_block_set: unknown state for $lens" unless defined $state && $ok_state{$state};
-        push @block, "### $heading Review\n", "\n",
-                     "**State**: $state\n", "\n";
-        push @block, "Summary: $summary\n", "\n"
-            if record_free_text_ok($summary) && "Summary: $summary" =~ $SUMMARY_LINE_RE;
-        push @block, "Report: `$report`\n", "\n"
-            if defined $report && masked_report_ok("Report: `$report`");
-    }
-
-    my ($lines) = _read_normalised_for_write($file_path);
-    croak "review_block_set: $file_path is empty" unless @$lines;
-    my @lines = @$lines;
-    my $fence = scalar fence_map(\@lines);
-    my @spans = _plan_review_spans(\@lines, headings(\@lines, $fence), '2.2');
-    croak "review_block_set: $file_path holds " . scalar(@spans) . ' review blocks; exactly one'
-        . ' may be replaced. Move the earlier ones under a plain heading by hand'
-        if @spans > 1;
-    croak "review_block_set: a heading cuts the review block in $file_path short"
-        if @spans && $spans[0][2];
-    if (@spans) {
-        splice @lines, $spans[0][0], $spans[0][1] - $spans[0][0] + 1, @block;
-    }
-    else {
-        my ($at) = section_bounds(\@lines, $STATUS_SECTION_RE, $fence);
-        if (defined $at) { splice @lines, $at, 0, @block }
-        else {
-            $lines[-1] .= "\n" if @lines && $lines[-1] !~ /\n\z/;
-            push @lines, "\n", @block;
-        }
-    }
-    _write_normalised($file_path, \@lines);
-    return 1;
-}
-
 =head2 previous_round($task_dir, family => $f, phase => $p)
 
 THE selector of a phase's previous round (Task 302.6, D4): the latest listed
@@ -2273,20 +1968,14 @@ sub previous_round {
     my $letter = round_phase_letter($args{family}, $args{phase});
     croak "previous_round: no round record for family '$args{family}' phase '$args{phase}'"
         unless defined $letter;
-    my ($runs, $why) = phase_round_records($task_dir, family => $args{family}, letter => $letter);
-    return {kind => 'unusable', reason => decline_reason_of($why)} unless $runs;
-    return {kind => 'none'} unless @$runs;
-    my ($migrated, $mwhy) = run_record_keys($task_dir, $letter);
-    return {kind => 'unusable', reason => 'record-unreadable'} unless $migrated;
-    my $latest = latest_run($runs, $migrated) or return {kind => 'migrated'};
-    my $rec = $latest->{record}
-        or return {kind => 'unusable', reason => decline_reason_of($latest->{why}), key => $latest->{key}};
-    return {kind => 'unusable', reason => 'end-malformed', key => $latest->{key}}
-        unless defined $rec->{end} && $rec->{end} =~ $CWF::Common::REV_RE;
-    my (undef, $code) = CWF::Common::pinned_git($task_dir, 'cat-file', '-e', $rec->{end});
-    return {kind => 'unusable', reason => $code == 1 ? 'tree-absent' : 'probe-failed',
-            key => $latest->{key}} if $code;
-    return {kind => 'round', key => $latest->{key}, record => $rec};
+    # Task 324: the phase's newest review seal since the chain's newest waiver.
+    my ($c) = _round_count($task_dir, $args{family}, $letter, "$task_dir/round",
+                           CWF::TaskPath::detect_format($task_dir));
+    return {kind => 'unusable', reason => 'record-unreadable'} unless $c;
+    my $latest = $c->{runs}[-1] or return {kind => 'none'};
+    return {kind => 'unusable', reason => 'record-unreadable', key => $latest->{key}}
+        unless $latest->{record};
+    return {kind => 'round', key => $latest->{key}, record => $latest->{record}};
 }
 
 =head2 latest_run(\@runs, \%migrated)
@@ -2806,49 +2495,6 @@ strict form only.
 
 =cut
 
-=head2 reviewers_launched_set($file_path, \@names)
-
-Records the reviewer roster a phase's MAP actually launched as
-C<**Reviewers launched**> in C<$file_path>'s C<## Task Reference> section, using
-the same single-key replacement rule as C<anchor_set>.
-
-B<The names are validated before the line is formed>, exactly as C<anchor_set>
-validates its sha. C<\@names> comes from a harness-supplied skill variable, and a
-name containing a newline would otherwise write a second physical line into
-C<## Task Reference> — including a forged C<< - **Review Anchor**: <sha> >>.
-Read-side validation cannot catch that, because the injected line is not the
-roster line.
-
-Emitted lowercase and B<without spaces> (C<security,best-practice>): the same
-string is passed to C<security-review-classify --expect>, whose C<split /,/> does
-not trim.
-
-Dies on an empty list, on any name outside the lens vocabulary, and on a file with
-no C<## Task Reference> section. Returns 1 when the file was written, 0 when it
-already carried this roster.
-
-=cut
-
-sub reviewers_launched_set {
-    my ($file_path, $names) = @_;
-
-    croak 'reviewers_launched_set: reviewer list must be a non-empty arrayref'
-        unless ref $names eq 'ARRAY' && @$names;
-
-    my @canon;
-    for my $name (@$names) {
-        my $key = _roster_key($name);
-        # Names the vocabulary does not know are refused rather than passed
-        # through: this is the write-side guard against injection, so it must
-        # reject the whole call, not skip the element.
-        croak 'reviewers_launched_set: unknown reviewer name' unless defined $key;
-        push @canon, $key;
-    }
-
-    return _task_reference_set($file_path, 'Reviewers launched', $ROSTER_KEY_RE,
-                               $ROSTER_LOOSE_RE, join(',', @canon));
-}
-
 =head2 reviewers_skipped_set($file_path, \@pairs) / reviewers_skipped_get(\@lines)
 
 The lenses a phase recorded B<without launching> an agent (Task 302.2), as
@@ -2903,17 +2549,6 @@ sub wf_lens_set {
     my $both = reviewers_overlap($roster, $skipped);
     return (undef, undef, "'$both' is both launched and skipped") if defined $both;
     return ($roster, $skipped, undef);
-}
-
-sub reviewers_skipped_set {
-    my ($file_path, $pairs) = @_;
-    croak 'reviewers_skipped_set: pairs must be an arrayref' unless ref $pairs eq 'ARRAY';
-    return _task_reference_delete($file_path, $SKIPPED_LOOSE_RE) unless @$pairs;
-    my $value = join ',', map { join ':', map { $_ // '' } @$_[0, 1] } @$pairs;
-    my (undef, $why) = CWF::Common::parse_skipped($value);
-    croak "reviewers_skipped_set: $why" if defined $why;
-    return _task_reference_set($file_path, 'Reviewers skipped', $SKIPPED_KEY_RE,
-                               $SKIPPED_LOOSE_RE, $value);
 }
 
 sub reviewers_skipped_get {
@@ -3061,346 +2696,8 @@ sub task_type_header_set {
     return 1;
 }
 
-=head2 review_complete($file_path, $repo_root, $phase_letter)
-
-Returns true when every review lens C<$phase_letter>'s MAP declares — plus every
-lens C<$file_path> actually records — is B<terminal>. This is the question
-C<cwf-checkpoint-commit> must answer before it may advance the review anchor past a
-phase.
-
-C<$phase_letter> is B<required> and must match C<[a-j]>; anything else C<croak>s.
-That is a caller-contract assertion, not a runtime condition: the letter is the
-caller's own already-validated argument, and a phase cannot be judged against a
-denominator without knowing which phase it is. It is unreachable from
-C<cwf-checkpoint-commit>, which validates C<$letter> at parse time — but that
-helper documents every failure in its anchor path as "a silent no-op or a warning,
-never an exit", and a croak here would abort I<after> a successful commit. A second
-caller must validate the letter itself or wrap the call in C<eval>.
-
-B<Terminal is C<no findings> or C<findings>, and nothing else.> C<error>,
-C<capture-absent>, a qualified C<< <token>: <reason> >>, an absent section, and
-B<C<deferred>> are all incomplete. C<deferred> matters specifically: a
-C<## Changeset Review — Code (Deferred)> section means the code was I<not> reviewed,
-and it does not look like an error — omitting it from this list would drop unreviewed
-code out of every later window, which is the one forbidden direction.
-
-B<The denominator is a three-way union, and it can only widen>: the lens set the
-phase's MAP declares (C<%PHASE_LENS_OVERRIDE>, defaulting to the canonical five),
-plus the roster the phase recorded as C<**Reviewers launched**>, plus every lens
-the record carries a section for. It is B<never> the sections present alone. A
-lens that died before its section was written must read as a missing state, not as
-an absent lens — which is exactly what the first two terms preserve.
-
-Nothing here can shrink the denominator. That is the invariant: a window judged
-too wide costs tokens, a window judged too narrow drops unreviewed content out of
-every later reviewer's view.
-
-The recorded roster is B<evidence of what ran>, written by
-C<reviewers_launched_set> at MAP launch. A roster that is a strict subset of the
-map changes nothing. An B<absent> line is the normal state of every wf file
-written before this field existed and contributes nothing. An B<invalid> line —
-empty, naming anything outside the lens vocabulary, or sited outside
-C<## Task Reference> — is B<incomplete with a C<carp> diagnostic>, never a
-degrade to the map alone: otherwise malforming the line would be the way to
-defeat it. The diagnostic names the field and a failure I<class>, never the
-offending text, because that text is model-written markdown and the sink is read
-by an agent.
-
-Two record shapes, because CwF does not have one:
-
-=over 4
-
-=item * B<plan shape> — the B<last> C<< ## Plan Review — <type> >> block, whose
-C<< ### <Lens> Review >> subsections carry the states. A C<findings> lens must also
-have its C<Report:> file on disk: the report is preserved for plan phases, so its
-absence means the record outran what was kept.
-
-=item * B<exec shape> — top-level C<< ## <Lens> Review >> sections. B<No disk
-corroboration>: exec reports were scratch-only and never preserved, so requiring
-one would make C<f> and C<g> permanently incomplete and every later window would
-re-ship the whole implementation phase. The closed token set already carries that
-signal — C<capture-absent> is non-terminal.
-
-=back
-
-A phase with no review concept at all (C<a>, C<e>, C<h>, C<i>, C<j>) keeps the
-five-lens default and so is never complete, which is intent rather than a defect:
-its content simply stays in the next window, and widening is the safe direction. A
-recorded roster is not a back door out of that — the map is a union term, not a
-default the roster replaces.
-
-C<$repo_root> resolves C<Report:> pointers for the plan shape. Without it the plan
-shape cannot be corroborated, so it reads incomplete.
-
-=cut
-
-sub review_complete {
-    my ($file_path, $repo_root, $phase_letter) = @_;
-
-    croak 'review_complete requires a phase letter a-j'
-        unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
-
-    return (_judge_round($file_path, $repo_root, $phase_letter))[0] eq ROUND_COMPLETE ? 1 : 0;
-}
-
-=head2 review_round_state($file_path, $repo_root, $phase_letter)
-
-Returns the round's C<ROUND_*> classification — the taxonomy C<review_complete>
-collapses into a boolean. Same arguments, same C<croak> contract.
-
-C<ROUND_COMPLETE> is exactly C<review_complete>. The other four are the shapes of
-its false, and they are not interchangeable:
-
-=over 4
-
-=item * C<ROUND_EVIDENCE_FREE> — a round B<was> launched and B<no> lens recorded a
-terminal state. This is the condition that must stop a phase closing: the phase
-produced no review evidence at all.
-
-=item * C<ROUND_PARTIAL> — some evidence, not all of it. One terminal lens among
-four C<capture-absent> is B<partial>, and clears the evidence-free floor. That is
-the floor's scope (a round that produced I<no> evidence, not one that produced
-I<poor> evidence), stated here so a later reader does not "fix" the floor. Since
-Task 302.4 a partial B<recorded> round in C<g-> is refused by
-C<closure_refusal>'s own clause (C<round-not-terminal>) until the owner waives
-it; in C<f-> it still closes.
-
-=item * C<ROUND_NONE> — no round was launched: neither a usable roster nor any
-lens carrying a C<< **State**: >> line. C<a>, C<e>, C<h>, C<i> and C<j> reach this
-for free, without a phase-set constant to maintain.
-
-B<C<b>, C<c> and C<d> are deliberately not in that list, and the omission is
-load-bearing.> A plan phase carries a C<< ## Plan Review — <type> >> block whose
-lens sections hold real C<< **State**: >> lines, so it reaches a genuine round
-state — commonly C<ROUND_COMPLETE> — and the review anchor advances past it.
-Reading the list above as "every phase that runs no B<changeset> review" is the
-available misreading, and it is wrong in the direction that matters: it makes a
-plan phase look like it confers nothing, when in fact it is the reason the anchor
-sits where it does by the time C<f> runs. (Recorded because CwF's own task 276 made
-exactly this error while reasoning about what a recorded window start is. Task
-numbers are per-project, so that is CwF's history, not a path to look up here.)
-
-=item * C<ROUND_UNDECIDABLE> — the record cannot be read as a round: an empty or
-unreadable file, an unclosed fence, a heading inside the review record, an
-empty declared lens set, or an unusable roster. It B<gates>; a record that
-cannot be parsed is not a clean one.
-
-=back
-
-=cut
-
-sub review_round_state {
-    my ($file_path, $repo_root, $phase_letter) = @_;
-
-    croak 'review_round_state requires a phase letter a-j'
-        unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
-
-    return (_judge_round($file_path, $repo_root, $phase_letter))[0];
-}
-
-=head2 closure_refusal($file_path, $phase_letter)
-
-The gate's answer: C<undef> when C<$phase_letter> may be closed, or one of the
-C<REFUSAL_*> classes when it may not.
-
-B<The order is the correctness argument>: the undecidable floor; then a
-code-review disposition record that does not verify
-(C<REFUSAL_DISPOSITION_UNVERIFIED>); then a verified C<(Halted)> record
-(C<REFUSAL_CODE_REVIEW_HALTED>) B<whatever the round's shape>; then the
-evidence-free floor; then the configured layer. A halt refuses in every round
-because it is the bar itself — it barring only C<ROUND_COMPLETE> let a partial
-round close over code no reviewer saw.
-
-B<Context-sensitive return, deliberately.> In scalar context the class; in list
-context C<($class, \%detail)>, where C<%detail> carries what a message needs and
-a bare class cannot hold — the roster for C<REFUSAL_EVIDENCE_FREE>, the failure
-class for C<REFUSAL_MARKER_UNUSABLE> and C<REFUSAL_DISPOSITION_UNVERIFIED>, the
-lens and token for C<REFUSAL_CONFIGURED_STATE>. Both enforcement points take the list form; the
-scalar form exists so a caller that only asks "may this close?" reads as one.
-Note the consequence a dual-context return always has: C<my $c = closure_refusal(…)>
-and C<my ($c) = closure_refusal(…)> agree, but C<return closure_refusal(…)> from
-a list-context sub propagates the pair.
-
-B<Two arguments, no C<$repo_root>> — unlike its C<review_complete> and
-C<review_round_state> siblings. B<The FLOOR is root-independent>:
-C<ROUND_EVIDENCE_FREE> is judged on bare C<%REVIEW_TERMINAL> membership, and the
-fence, roster and marker classes do not consult a root either. So no argument any
-caller could pass would change a floor refusal, and the parameter would be one
-every caller must compute, one caller (C<cwf-set-status>) cannot compute without
-a subprocess it does not otherwise need, and no caller can influence.
-
-B<The configured layer above the floor is NOT root-independent>, and saying
-otherwise would be false. C<_refuse_on_states> reaches C<load_config>, whose
-search path ends in three B<cwd-relative> names pushed unconditionally — no git
-root is required for them. So the strictness list is read from B<the process's
-current directory>, which need not be a repository at all: any directory holding
-a C<cwf-project.json> supplies it. C<cwf-set-status> is the reachable caller
-because, given an absolute path, it anchors itself nowhere.
-
-B<One spawn> (Task 302.4): for C<f-> and C<g-> with a recorded round, the post-round
-clause runs C<security-review-changeset --probe> (C<$PROBE_HELPER>, absolute) in
-the wf file's own directory, with the git location variables (C<@GIT_LOCATION_VARS>)
-removed, so it measures the file's own repository whatever the caller's cwd or
-environment. Its failure refuses. The clauses then run in order: C<f>/C<g>
-post-round (D-E) or C<d> plan identity (D-I), then C<d>/C<g> finding resolution
-(D-J); each is skipped for a round that launched nothing.
-
-The direction is bounded: a wrong-source read can only B<lose> configured
-strictness or B<add> a refusal from a stray file. It can never close a round the
-floor would refuse. That is why this is characterised (C<t/closure-gate.t>,
-TC-53) rather than guarded — but "the list comes from the process's cwd" is a
-different statement from "may lose strictness", and it is the one that matters
-when config tiering lands: design for I<any cwd>, not for
-repository-to-repository trust.
-
-The floor is unconfigurable: C<ROUND_EVIDENCE_FREE> and C<ROUND_UNDECIDABLE>
-always refuse. Above it, C<< workflow.closure.refuse-on-states >> may add lens
-states a project wants closure refused on — see C<_refuse_on_state>. A project
-may only ever raise the strictness, never lower it.
-
-B<The off-record evidence marker clears the C<evidence-free> floor case only.> A
-configured-state refusal is deliberately not markable: the marker is a
-self-certification, and letting it clear the owner's own configured strictness
-would put that strictness back within reach of the thing it was set to constrain.
-
-=cut
-
-sub closure_refusal {
-    my ($file_path, $phase_letter) = @_;
-
-    # A format version that cannot be read refuses with its class (Task 302.6):
-    # it never reads as a phase that keeps no rounds, so no gate is skipped.
-    unless (eval { _deprecation_notice(CWF::TaskPath::detect_format($file_path)); 1 }) {
-        my ($class, $detail) = CWF::TaskPath::trap_format_version($@);
-        return _refusal($class, {detail => $detail});
-    }
-
-    my ($round, $lines, $states, $disposition, $undecidable) =
-        _judge_round($file_path, undef, $phase_letter);
-
-    # --- The floor -------------------------------------------------------
-    if ($round eq ROUND_UNDECIDABLE) {
-        # Both classes come from the SAME read the judgement used. Re-reading
-        # the file to tell them apart would let the two answers disagree.
-        return _refusal(REFUSAL_UNDECIDABLE_FENCE)
-            if @$lines && (fence_map($lines))[1];
-        # Script-built ("orphan-state at line N"), never file text, so safe to echo.
-        return _refusal(REFUSAL_UNDECIDABLE_HEADING, {at => $undecidable})
-            if defined $undecidable;
-        # Everything else undecidable — an empty or unreadable file, an empty
-        # declared lens set, an unusable roster — lands here. The message says
-        # so rather than naming only the roster, which would send an operator
-        # looking for a line that may not exist.
-        return _refusal(REFUSAL_UNDECIDABLE_ROSTER);
-    }
-
-    # Nothing below may act on what an unverified record says, so it refuses
-    # before its kind is consulted. An unverified `(Halted)` refuses here too;
-    # only the diagnosis differs.
-    return _refusal(REFUSAL_DISPOSITION_UNVERIFIED, {class => $disposition->{why}})
-        if $disposition && !$disposition->{verified};
-
-    # THE HALT REFUSES IN EVERY ROUND SHAPE. It used to be answered only inside
-    # the evidence-free arm, so a halt beside earlier terminal lens sections read
-    # PARTIAL and closed.
-    return _refusal(REFUSAL_CODE_REVIEW_HALTED)
-        if $disposition && $disposition->{kind} eq 'halted';
-
-    if ($round eq ROUND_EVIDENCE_FREE) {
-        my ($roster) = reviewers_launched_get($lines);    # same lines, no second read
-        my ($value, $why) = off_record_evidence_get($lines);
-        return _refusal(REFUSAL_EVIDENCE_FREE, {roster => $roster})
-            unless defined $value;
-        return _refusal(REFUSAL_MARKER_UNUSABLE, {class => $why}) if $why;
-        # Bound to the file as it stood when the marker was recorded, so an edit
-        # between marking and closing invalidates it. Friction in the safe
-        # direction, and it makes a marker effectively single-use.
-        return _refusal(REFUSAL_MARKER_UNUSABLE, {class => '<stale>'})
-            unless off_record_evidence_verify($lines);
-        return _refusal(undef);
-    }
-
-    # --- The round's own gates (Task 302.4), in this order: D-E or D-I, then
-    # D-J. `control` relies on the order: a pending fix refuses first.
-    # In v2.2 (Task 302.6, D5) one path serves every round-keeping letter: the
-    # probe, then D-J. v2.1 keeps its letter switch (D8).
-    if ($round ne ROUND_NONE) {
-        my $v22 = _block_for_every_letter(CWF::TaskPath::detect_format($file_path));
-        # At the round limit (Task 305, c- D1), one decision replaces both
-        # clauses; below it, nothing here changes.
-        my $family = $v22 ? round_family($phase_letter, $file_path) : undef;
-        my $ans = 'not-at-limit';
-        if (defined $family) {
-            my $abs = File::Spec->rel2abs($file_path);
-            ($ans, my $ad) = limit_decision(dirname($abs), $family, $phase_letter, $abs);
-            return _refusal(REFUSAL_LIMIT_NEEDS_OWNER, $ad) if $ans eq 'owner';
-            return _refusal(REFUSAL_FINDING_UNRESOLVED, {route => 'flag'})
-                if $ans eq 'flags-pending';
-        }
-        if ($ans eq 'not-at-limit') {
-            my @r = $v22 ? (defined $family ? _post_round_refusal($file_path, $phase_letter) : ())
-                  : $phase_letter eq 'd' ? _plan_round_refusal($file_path)
-                  : $phase_letter =~ /\A[fg]\z/ ? _post_round_refusal($file_path, $phase_letter)
-                  : ();
-            return _refusal(@r) if @r;
-            if (resolves_findings($phase_letter, $file_path)) {
-                my @j = eval { finding_resolution_refusal($file_path, $phase_letter) };
-                return _refusal(REFUSAL_FINDING_UNRESOLVED,
-                                {route => 'unreadable', cause => _one_cause($@)}) if $@;
-                return _refusal(@j) if @j;
-            }
-        }
-    }
-
-    # --- The configured layer, above the floor ---------------------------
-    my $listed = _refuse_on_states();
-    return _refusal(undef) unless @$listed;
-
-    # `deferred` and `waived` are never lens states: the over-cap disposition is
-    # written under `## Changeset Review — Code (<Kind>)`, a heading that does
-    # not end in " Review" and so is never collected as a lens. Without these
-    # clauses the tokens are dead and the over-cap case — the one an operator
-    # configuring them means — still closes.
-    #
-    # Each reads the VERIFIED record's kind, never a heading scan: an unverified
-    # record has already refused above, and a halt has too, so neither token can
-    # be asked about one.
-    my $kind = $disposition ? $disposition->{kind} : '';
-    for my $token (qw(deferred waived)) {
-        next unless $kind eq $token && grep { $_ eq $token } @$listed;
-        return _refusal(REFUSAL_CONFIGURED_STATE,
-                        {token => $token,
-                         where => '## Changeset Review — Code (' . ucfirst($token) . ')'});
-    }
-
-    # The domain is the recorded states of the union denominator — NEVER the
-    # roster. A roster-scoped test would make a deleted `- **Reviewers
-    # launched**:` line a silent off switch: an absent roster returns
-    # `([], undef)`, the normal non-diagnostic state, so nothing else would fire.
-    for my $lens (sort keys %$states) {
-        my $state = $states->{$lens}{state};
-        next unless defined $state;
-        for my $token (@$listed) {
-            next unless _state_matches($state, $token);
-            return _refusal(REFUSAL_CONFIGURED_STATE, {token => $token, where => $lens});
-        }
-    }
-
-    return _refusal(undef);
-}
-
 # --- The round's own gates (Task 302.4, parent c- D-E, D-I, D-J) -------------
 
-
-# The probe: `security-review-changeset --probe`, an absolute path resolved
-# relative to this module, as $CWF::SecurityReview::CLASSIFIER is. Tests override
-# it with `local`; no environment variable can.
-our $PROBE_HELPER = File::Spec->rel2abs(
-    File::Spec->catfile(dirname(__FILE__), '..', '..', 'scripts', 'command-helpers',
-                        'security-review-changeset'));
-
-# The probe's one-line answer.
-my $PROBE_OUT_RE = qr/\A(?:post-round files ([0-9]+) worktree ([0-9]+) index ([0-9]+) integrity ([0-9]+|unreadable)|end-unusable ([a-z-]+))\n\z/a;
 
 # A die message as one line, by the one sanitiser for this sink: refusal details
 # and control's line 2 reach a terminal and a transcript.
@@ -3412,127 +2709,6 @@ sub _phase_runs {
     my $abs = File::Spec->rel2abs($file_path);
     return phase_round_records(dirname($abs), family => round_family($letter, $abs),
                                letter => $letter);
-}
-
-=head2 owner_round_record($file_path, \@runs)
-
-The owner's answer for the phase's latest round: C<'waived'>, C<'re-review'> or
-C<undef> (no owner record, or one naming another round). It names the latest
-round when its C<round> is the latest run directory's key and, where that round
-has a verified record, its C<round_digest> is that record's digest — so a record
-rewritten after the answer no longer has one. A Waived answer always needs a
-verifying round. Dies when the file's disposition record cannot be read or does
-not verify: an owner answer that cannot be read is never "no answer".
-
-=cut
-
-sub owner_round_record {
-    my ($file_path, $runs) = @_;
-    return undef unless $runs && @$runs;
-    my $d = code_review_disposition_get($file_path);
-    return undef unless $d;
-    die "the owner record in " . basename($file_path) . " does not verify ($d->{why})\n"
-        unless $d->{verified};
-    return undef unless defined $d->{round} && ($d->{kind} eq 'waived' || $d->{kind} eq 're-review');
-    my $latest = $runs->[-1];
-    return undef unless $d->{round} eq $latest->{key};
-    my $rec = $latest->{record};
-    if ($rec) {
-        return undef unless defined $d->{round_digest} && $d->{round_digest} eq $rec->{digest};
-    }
-    else {
-        return undef if $d->{kind} eq 'waived' || defined $d->{round_digest};
-    }
-    return $d->{kind};
-}
-
-# D-E (f, g): content after the round's reviewed end refuses, by asking the probe.
-# Nothing is added when the phase has no run directory and its file names no
-# round: the existing gates govern a phase that never preserved one.
-sub _post_round_refusal {
-    my ($file_path, $letter) = @_;
-    my ($runs) = _phase_runs($file_path, $letter);
-    return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-unreadable'}) unless $runs;
-    unless (@$runs) {
-        my ($found) = _wf_run_key(File::Spec->rel2abs($file_path),
-                                  round_family($letter, $file_path));
-        return () unless $found;
-        return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-absent'});
-    }
-    my ($class, $detail) = _probe_post_round($file_path, $letter);
-    return () unless defined $class;
-    # A covered round's record git still holds (Task 322): name it, with how to
-    # show and restore it, when the cover still says so.
-    if ($class eq REFUSAL_ROUND_END_UNUSABLE && ($detail->{reason} // '') eq 'record-deleted') {
-        my $cover = eval { waiver_cover($file_path, $runs) };
-        $detail->{deleted} = $cover if $cover && $cover->{kind} eq 'deleted';
-    }
-    if ($class ne REFUSAL_ROUND_END_UNUSABLE) {
-        my $owner = eval { owner_round_record($file_path, $runs) };
-        return () if defined $owner && $owner eq 'waived';
-    }
-    return ($class, $detail);
-}
-
-# Spawn the probe for the wf file's own phase and map its answer to a class:
-# (undef, \%detail) for no post-round content, or ($class, \%detail).
-sub _probe_post_round {
-    my ($file_path, $letter) = @_;
-    my $helper = $PROBE_HELPER;
-    return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'the probe helper path is not absolute'})
-        unless defined $helper && File::Spec->file_name_is_absolute($helper);
-    my $abs  = File::Spec->rel2abs($file_path);
-    my $task = _task_num_of_path($abs);
-    # The producer's --phase-stem for the phase, for a letter that keeps rounds here.
-    my ($stem) = defined round_family($letter, $abs) ? round_stem_of($letter) : ();
-    return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'no task number in the path'})
-        unless defined $task && defined $stem;
-    require CWF::Common;
-    my ($out, $code, $detail) = CWF::IO::capture_cmd(
-        { chdir => dirname($abs), unset => \@GIT_LOCATION_VARS },
-        $helper, '--probe', "--phase-stem=$stem", "--task-num=$task");
-    return (REFUSAL_POST_ROUND_PROBE_FAILED,
-            {cause => $code == -1 ? "the probe could not start ($detail)"
-                    : $code == -2 ? 'the probe did not exit normally'
-                                    . (defined $detail ? " (signal $detail)" : '')
-                    : "the probe exited $code"})
-        unless $code == 0;
-    return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'the probe answered outside its grammar'})
-        unless $out =~ $PROBE_OUT_RE;
-    return (REFUSAL_ROUND_END_UNUSABLE, {reason => $5}) if defined $5;
-    my %d = (files => $1, worktree => $2, index => $3, integrity => $4);
-    return (REFUSAL_POST_ROUND_CHANGE, \%d) if $1 > 0;
-    # No change the gate refuses below the limit, but the integrity count is
-    # still returned: at the limit it is read whatever `files` says (Task 305).
-    return (undef, \%d);
-}
-
-# D-I (d): the plan file as reviewed — its masked hash — against the latest
-# plan round's record.
-sub _plan_round_refusal {
-    my ($file_path) = @_;
-    my ($runs) = _phase_runs($file_path, 'd');
-    return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-unreadable'}) unless $runs;
-    return () unless @$runs;
-    my $latest = $runs->[-1];
-    my ($rec, $why, $key) = round_record_of_wf($file_path);
-    return (REFUSAL_ROUND_END_UNUSABLE, {reason => decline_reason_of($why)}) unless $rec;
-    return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-absent'}) unless $key eq $latest->{key};
-
-    my @lines = _lines_or_none($file_path);
-    my $root  = CWF::Common::find_git_root();
-    my $states = plan_review_states_get(join '', @lines);
-    for my $lens (grep { ($rec->{lenses}{$_} // '') eq 'findings' } keys %{ $rec->{lenses} }) {
-        my ($s) = map { $states->{$_} } grep { lc $_ eq $lens } keys %$states;
-        return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'reports-uncorroborated'})
-            unless _lens_corroborated('plan', $s, $root);
-    }
-    my $abs = File::Spec->rel2abs($file_path);
-    return () if review_record_masked_hash(join('', @lines), 'd', _task_num_of_path($abs))
-                 eq $rec->{masked};
-    my $owner = eval { owner_round_record($file_path, $runs) };
-    return () if defined $owner && $owner eq 'waived';
-    return (REFUSAL_POST_ROUND_CHANGE, {});
 }
 
 # Whether a phase's latest round must be terminal before its findings are
@@ -3564,20 +2740,20 @@ C<closure_refusal> and C<workflow-manager control> both call this.
 =cut
 
 sub finding_resolution_refusal {
-    my ($file_path, $letter) = @_;
+    my ($file_path, $letter, %o) = @_;
     croak "finding_resolution_refusal: phase '" . ($letter // '') . "' resolves no findings"
         . " in this task's format version" unless resolves_findings($letter, $file_path);
-    my ($runs, $why) = _phase_runs($file_path, $letter);
-    die "cannot list the phase's review rounds ($why)\n" unless $runs;
-    return () unless @$runs;
-    my $latest = $runs->[-1];
-    my $rec = $latest->{record} or return ();
-    my $owner = owner_round_record($file_path, $runs);
-    return () if defined $owner && $owner eq 'waived';
+    # The tip seal's round (Task 324, c- D8): its round file from the seal's own
+    # commit; only the resolutions come from the working tree. No review tip
+    # (a waiver, or none) leaves nothing to resolve.
+    my $seal = $o{seal};
+    return () unless $seal && ($seal->{kind} // '') eq 'review';
+    my $rec = _sealed_round($file_path, $letter, $seal, $o{root});
+    my $latest = { key => $seal->{key}, record => $rec };
 
     my $every_terminal = _terminal_round_owed($letter, $file_path);
     return (REFUSAL_ROUND_NOT_TERMINAL, {}) if $every_terminal && round_shape($rec) ne ROUND_TERMINAL;
-    my @findings = _flags_owed_round($letter, $runs, $owner, $every_terminal);
+    my @findings = _flags_owed_round($letter, [$latest], $every_terminal);
     return () unless @findings;
 
     my $task_dir = dirname(File::Spec->rel2abs($file_path));
@@ -3611,6 +2787,22 @@ sub finding_resolution_refusal {
               : (grep { $_->{resolution} ne 'applied' } @open)      ? 'owner'
               :                                                      'fix';
     return (REFUSAL_FINDING_UNRESOLVED, {route => $route});
+}
+
+# The verified round record a seal commits, read from the seal's commit; dies
+# when it cannot be read or does not parse, so closure refuses.
+sub _sealed_round {
+    my ($file_path, $letter, $seal, $root) = @_;
+    return $seal->{record} if $seal->{record};    # verified by CWF::Seal::records
+    my $task_dir = dirname(File::Spec->rel2abs($file_path));
+    $root //= CWF::Common::find_git_root();
+    my ($octets, $code) = CWF::Common::pinned_git($root, 'cat-file', 'blob', "$seal->{sha}:$seal->{dir}/round");
+    die "the round file of seal $seal->{sha} cannot be read\n" if $code;
+    my ($rec, $why) = _round_parse($octets, family => round_family($letter, $task_dir),
+        num => _task_num_of_path(File::Spec->catfile($task_dir, 'round')), letter => $letter,
+        key => $seal->{key}, version => CWF::TaskPath::detect_format($task_dir));
+    die "the round file of seal $seal->{sha} does not verify ($why)\n" unless $rec;
+    return $rec;
 }
 
 # The route for a below-limit round holding a decline, or undef when every
@@ -3661,9 +2853,8 @@ sub _flag_owner_cause {
 # $terminal_owed: the round must be terminal (v2.1 g-; every v2.2 letter).
 # Callers have already asked resolves_findings.
 sub _flags_owed_round {
-    my ($letter, $runs, $owner, $terminal_owed) = @_;
+    my ($letter, $runs, $terminal_owed) = @_;
     return () unless $runs && @$runs;
-    return () if defined $owner && $owner eq 'waived';
     my $rec = $runs->[-1]{record} or return ();
     return () if $terminal_owed && round_shape($rec) ne ROUND_TERMINAL;
     my @lenses = sort grep { $rec->{lenses}{$_} eq 'findings' } keys %{ $rec->{lenses} };
@@ -3673,21 +2864,17 @@ sub _flags_owed_round {
 =head2 phase_review_audit($wf_file)
 
 The status walk's roll-up of one phase's review rounds (Task 302.5, FR11):
-C<(\@rounds, undef, $owner)> in run order, or C<(undef, 'enumeration-failed',
-$owner)>. Pure over the records: it spawns no git. Croaks on a phase letter
-C<round_family> gives no family.
+C<(\@rounds, undef, $limit)> in run order, or C<(undef, 'enumeration-failed')>.
+C<$limit> is C<limit_decision>'s answer, or undef when not at the limit. Pure
+over the records: it spawns no git. Croaks on a phase letter C<round_family>
+gives no family.
 
 Each round: C<< { key, shape, why, resolutions, resolutions_why, flags_owed } >>.
 C<shape> is C<round_shape>'s value, undef with C<why> set when the record does
 not verify. C<resolutions> is C<< { applied => n, backlog => [uids], raised => n, declined => n } >>,
 or undef: absent (no C<resolutions_why>), or unreadable (C<resolutions_why> its
 reason). C<flags_owed> is true only on the round the gate requires a record for
-(C<_flags_owed_round>, under a binding owner record only).
-
-C<$owner> is undef (no owner record), C<< { kind, round } >> (no judgement: the
-disposition does not verify, or the judgement died), C<< { kind, round,
-unverified => 'enumeration-failed'|'no-runs' } >>, or C<< { kind, round, binds
-=> 1|0 } >> from the gate's own C<owner_round_record>.
+(C<_flags_owed_round>).
 
 =cut
 
@@ -3697,13 +2884,11 @@ sub phase_review_audit {
     croak "phase_review_audit: no round family for phase '$letter'"
         unless defined round_family($letter, $wf_file);
     my ($runs, $why) = _phase_runs($wf_file, $letter);
-    my $owner = _audit_owner($wf_file, $runs, $why);
-    return (undef, $why, $owner) unless $runs;
+    return (undef, $why) unless $runs;
 
     my $task_dir = dirname(File::Spec->rel2abs($wf_file));
     my @owed = resolves_findings($letter, $wf_file)
-        ? _flags_owed_round($letter, $runs, $owner && $owner->{binds} ? $owner->{kind} : undef,
-                            _terminal_round_owed($letter, $wf_file))
+        ? _flags_owed_round($letter, $runs, _terminal_round_owed($letter, $wf_file))
         : ();
     my $owed = @owed;
     my @rounds;
@@ -3733,26 +2918,7 @@ sub phase_review_audit {
                                 File::Spec->rel2abs($wf_file), records_only => 1);
         $limit = \@ld unless $ld[0] eq 'not-at-limit';
     }
-    return (\@rounds, undef, $owner, $limit);
-}
-
-# The phase's owner record judged against its runs by the gate's own
-# owner_round_record, never a second copy of the binding rule. A disposition
-# that does not verify is decided first and gets no judgement; the outcome of
-# the call is read from its success flag, never from $@.
-sub _audit_owner {
-    my ($wf_file, $runs, $why) = @_;
-    my $d = eval { code_review_disposition_get($wf_file) };
-    return undef unless $d && defined $d->{round} && defined $d->{kind}
-                     && ($d->{kind} eq 'waived' || $d->{kind} eq 're-review');
-    my %o = (kind => $d->{kind}, round => $d->{round});
-    return \%o unless $d->{verified};
-    return { %o, unverified => $why } unless $runs;
-    return { %o, unverified => 'no-runs' } unless @$runs;
-    my $res;
-    my $ok = eval { $res = owner_round_record($wf_file, $runs); 1 };
-    return \%o unless $ok;
-    return { %o, binds => defined $res ? 1 : 0 };
+    return (\@rounds, undef, $limit);
 }
 
 # The UIDs of BACKLOG.md's entries, at the root of the wf file's own working
@@ -3915,32 +3081,6 @@ sub record_in_git {
     return { at => $at, rel => $rel };
 }
 
-=head2 record_deleted_text(\%deleted)
-
-The one wording of a C<deleted> answer from C<waiver_cover>: what git holds, and
-the commands that show and restore it, run from the repository root.
-
-=cut
-
-sub record_deleted_text {
-    my ($d) = @_;
-    # Printed for a person to paste: every argument quoted, as the repo path
-    # carries whatever --show-prefix gave.
-    # A control byte would reach the terminal, so such a path is shown escaped.
-    my $q = \&CWF::Common::shell_quote;
-    my $p = $d->{rel} =~ /[[:cntrl:]]/ ? CWF::Common::printable($d->{rel}) : $d->{rel};
-    my $rel = $q->($p);
-    my ($where, $show, $restore) =
-          $d->{at} eq 'index' ? ('the index', $q->(":$p"), "git checkout -- $rel")
-        : $d->{at} eq 'HEAD'  ? ('HEAD', $q->("HEAD:$p"), "git checkout HEAD -- $rel")
-        :                       ("commit $d->{at}", $q->("$d->{at}:$p"),
-                                 'git checkout ' . $q->($d->{at}) . " -- $rel");
-    return "round $d->{key}'s record was deleted, but git still holds it in $where, so a"
-         . " waiver cannot settle it.\n"
-         . "  Show it:    git show $show\n"
-         . "  Restore it: $restore\n";
-}
-
 =head2 owner_question(\@dj, $dj_error, \&third_round)
 
 C<workflow-manager control>'s routing for C<d-> and C<g-> (Task 302.4), pure so
@@ -3960,7 +3100,7 @@ C<third_round_refusal>'s answer (or dies).
 otherwise C<ask-user> / owner-choice naming the stop or the failed count
 
 =item * C<round-not-terminal> or route C<owner> → C<ask-user> / C<owner-choice:
-waive or re-review (E<lt>classE<gt>)>
+the owner waives the range (E<lt>classE<gt>)>
 
 =back
 
@@ -3986,7 +3126,7 @@ sub owner_question {
         if (my $repair = limit_repair_text($d->{condition})) {
             return ['ask-user', "$repair ($text: " . _one_cause($d->{detail}) . ')'];
         }
-        return ['ask-user', "owner-choice: waive or re-review ($text: "
+        return ['ask-user', "owner-choice: the owner waives the range ($text: "
                           . _one_cause($d->{detail}) . ')'];
     }
     return ['ask-user', 'owner-choice: a review record cannot be read: ' . _one_cause($dj_err)]
@@ -4008,7 +3148,7 @@ sub owner_question {
                  . ($sd->{source} eq 'default' ? 'the default' : $sd->{source})
                : $stop;
     }
-    return ['ask-user', "owner-choice: waive or re-review ($class)"];
+    return ['ask-user', "owner-choice: the owner waives the range ($class)"];
 }
 
 =head2 max_review_rounds_invalid($stem, $value)
@@ -4135,11 +3275,23 @@ sub third_round_refusal {
     my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version);
     return ('count-failed', {cause => $cause}) unless $c;
     return () if $c->{counted} < $limit;
-    my $owner = eval { _count_owner($c, $file_path) };
-    return ('count-failed', {cause => _one_cause($@)}) if $@;
-    return () if defined $owner && $owner eq 're-review';
     return ($class, {rounds => $c->{counted},
                      (defined $source ? (limit => $limit, source => $source) : ())});
+}
+
+# third_round_refusal's answer in words, ending in the route (Task 324: at the
+# limit the owner's route is a waiver seal). $waive is the printed `!` line.
+sub round_limit_text {
+    my ($class, $detail, $waive) = @_;
+    return 'the round limit cannot be read: ' . _round_limit_problem($detail)
+         . ".\n  No review round opens until it is fixed.\n"
+        if $class eq REFUSAL_ROUND_LIMIT_INVALID;
+    my $n = $detail->{rounds} // '?';
+    my $limit = $detail->{limit} // 2;
+    my $src = ($detail->{source} // 'default') eq 'default' ? 'the default' : $detail->{source};
+    return "this phase has had $n review rounds, and the round limit is $limit (set by $src).\n"
+         . "  Launch no reviewer. The owner waives the range"
+         . (defined $waive ? ":\n  $waive\n" : " with cwf-seal waive.\n");
 }
 
 # The phase's round count, the one count the run boundary and the limit rule
@@ -4149,43 +3301,34 @@ sub third_round_refusal {
 # `rereview` is a binding Re-review owner record naming the latest round.
 sub _round_count {
     my ($task_dir, $family, $letter, $file_path, $version) = @_;
-    my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
-    return (undef, $why) unless $runs;
-    my ($migrated, $mwhy) = shared_rounds($version) ? run_record_keys($task_dir, $letter) : ({});
-    return (undef, "the migrated-rounds record cannot be read ($mwhy)") unless $migrated;
-    # Read whatever the version: v2.1 phases keep rounds too, and only the
-    # discard tool writes this record, so a discard there must still count.
-    my ($discarded, $dwhy) = run_record_keys($task_dir, $letter, kind => 'discarded');
-    return (undef, "the discarded-rounds record cannot be read ($dwhy)") unless $discarded;
-    # An empty lens set still counts, so a damaged record pushes towards asking.
-    my @counted = grep {
-        !$migrated->{ $_->{key} }
-        && (!$_->{record} || !%{ $_->{record}{lenses} } || round_shape($_->{record}) eq ROUND_TERMINAL)
-    } @$runs;
-    # A discarded round whose directory is gone still counts one; one whose
-    # removal has not finished is a run above and counts there.
-    my %present = map { $_->{key} => 1 } @$runs;
-    my $gone = grep { !$present{$_} } keys %$discarded;
-    return ({ runs => $runs, counted_runs => \@counted, counted => @counted + $gone }, undef);
-}
-
-# The binding owner answer for the latest round, or dies one line: read only at
-# the limit, as the run boundary always has.
-sub _count_owner {
-    my ($c, $file_path) = @_;
-    my $owner = eval { owner_round_record($file_path, $c->{runs}) };
-    die _one_cause($@) . "\n" if $@;
-    return $owner;
+    # Task 324 (c- D4): every review seal of the phase, passing or not, since the
+    # chain's newest passing waiver seal (at the signing level in force: a
+    # failing waiver lifts no limit); oldest first, each with its round record
+    # (undef when it does not read), so a damaged round still counts.
+    require CWF::Seal;
+    my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'round'));
+    my $recs = eval {
+        my $ctx = CWF::Seal::task_context({ full_path => $task_dir, num => $num });
+        CWF::Seal::records($ctx, CWF::Seal::chain_of($letter), CWF::Seal::level($ctx->{root}));
+    };
+    return (undef, _one_cause($@)) unless $recs;
+    my @runs;
+    for my $s (@$recs) {
+        last if ($s->{kind} // '') eq 'waiver' && $s->{pass};
+        next unless ($s->{kind} // '') eq 'review' && $s->{phase} eq $letter && defined $s->{key};
+        unshift @runs, { key => $s->{key}, seal => $s,
+                         record => scalar eval { _sealed_round($file_path, $letter, $s) } };
+    }
+    return ({ runs => \@runs, counted_runs => \@runs, counted => scalar @runs }, undef);
 }
 
 =head2 at_limit($task_dir, $family, $letter, $file_path)
 
 The one test of "at the limit" (Task 305, c- D5): 1 when the phase's counted
 rounds are at least the C<limit> recorded with its latest round (the current
-C<round_limit> when that round records none) and no binding Re-review names the
-latest round; else 0. A v2.1 task is never at the limit: its refusals stand.
-B<Dies> with a one-line cause when the rounds cannot be counted, the limit
-cannot be read, or the owner record does not verify.
+C<round_limit> when that round records none); else 0. A v2.1 task is never at
+the limit. B<Dies> with a one-line cause when the rounds cannot be counted or
+the limit cannot be read.
 
 =cut
 
@@ -4196,8 +3339,8 @@ sub at_limit {
     return $r[0];
 }
 
-# at_limit's answer with what it read: ($at, \%count, $owner), so the decision
-# reads the rounds and the owner record once. Croaks when $family is not the
+# at_limit's answer with what it read: ($at, \%count), so the decision reads
+# the rounds once. Croaks when $family is not the
 # letter's own: two adjacent string arguments are easily swapped.
 sub _at_limit {
     my ($task_dir, $family, $letter, $file_path) = @_;
@@ -4217,9 +3360,7 @@ sub _at_limit {
         $rl->{limit};
     };
     return (0, $c) if $c->{counted} < $limit;
-    my $owner = eval { _count_owner($c, $file_path) };
-    _at_limit_die('unreadable', $@) if $@;
-    return ((defined $owner && $owner eq 're-review') ? 0 : 1, $c, $owner);
+    return (1, $c);
 }
 
 =head2 is_security_finding($lens, $n, \%rec, \%resolutions)
@@ -4297,11 +3438,10 @@ failure is an C<owner> answer with a one-line C<detail>: condition C<uncountable
 when the rounds cannot be counted, C<limit-config> when the C<max_review_rounds>
 setting is invalid (both before any owner answer is read; C<limit_repair_text>
 names their repair), and C<unreadable> for a record the decision needs once it
-is at the limit. C<head> is a round that records no HEAD commit.
-C<agent-close> also carries C<security>, the security findings flagged
-C<applied> (fixed unreviewed). C<records_only =E<gt> 1> skips the glossary's
-conditions 8 and 9 and condition 10's commit comparison (no git is spawned): the
-status walk and C<validate> run that way. Any other C<%opt> key dies.
+is at the limit. C<agent-close> also carries C<security>, the security findings
+flagged C<applied> (fixed unreviewed). C<records_only =E<gt> 1> skips the backlog
+lookup and the deleted-record check (no git is spawned): the status walk and
+C<validate> run that way. Any other C<%opt> key dies.
 
 A clean round at the limit, or a binding owner waiver, is C<not-at-limit>: the
 existing rules govern both.
@@ -4311,7 +3451,7 @@ existing rules govern both.
 sub limit_decision {
     my ($task_dir, $family, $letter, $file_path, %opt) = @_;
     check_named_args('limit_decision', \%opt, [], ['records_only']);
-    my ($at, $c, $o) = eval { _at_limit($task_dir, $family, $letter, $file_path) };
+    my ($at, $c) = eval { _at_limit($task_dir, $family, $letter, $file_path) };
     if ($@) {
         my ($e, $condition) = _at_limit_failure($@);
         return ('owner', {condition => $condition, detail => _one_cause($e)});
@@ -4319,7 +3459,7 @@ sub limit_decision {
     return ('not-at-limit') unless $at;
     my @r = eval { _limit_decision(task_dir => $task_dir, family => $family, letter => $letter,
                                    file_path => $file_path, records_only => $opt{records_only},
-                                   count => $c, owner => $o) };
+                                   count => $c) };
     return ('owner', {condition => 'unreadable', detail => _one_cause($@)}) if $@;
     $r[1]{detail} = _one_cause($r[1]{detail}) if $r[0] eq 'owner';
     return @r;
@@ -4334,11 +3474,10 @@ sub limit_owner_text {
 sub _limit_decision {
     my (%arg) = @_;
     check_named_args('_limit_decision', \%arg, [qw(task_dir family letter file_path count)],
-                     [qw(records_only owner)]);
-    my ($task_dir, $family, $letter, $file_path, $records_only, $c, $o)
-        = @arg{qw(task_dir family letter file_path records_only count owner)};
+                     [qw(records_only)]);
+    my ($task_dir, $family, $letter, $file_path, $records_only, $c)
+        = @arg{qw(task_dir family letter file_path records_only count)};
     my $owner = sub { ('owner', {condition => $_[0], detail => $_[1]}) };
-    return ('not-at-limit') if defined $o && $o eq 'waived';
     my $latest = $c->{runs}[-1];
     my $rec = $latest->{record}
         or return $owner->('unreadable', "round $latest->{key}: " . ($latest->{why} // 'unusable'));
@@ -4366,15 +3505,8 @@ sub _limit_decision {
                              . ($frec->{limit} // 'none') . ", the latest $rec->{limit}")
         unless defined $frec->{limit} && $frec->{limit} == $rec->{limit};
 
-    # Step 3: the ignored digest recorded, readable, and the first round's.
-    return $owner->('ignored', "round $latest->{key} records no ignored digest")
-        unless defined $rec->{ignored};
-    return $owner->('ignored', "round $latest->{key} could not digest the ignored files")
-        if $rec->{ignored} eq 'unreadable';
-    return $owner->('ignored', 'the ignored files differ between the first and latest round')
-        unless defined $frec->{ignored} && $frec->{ignored} eq $rec->{ignored};
-
-    # Step 4: every lens a verdict.
+    # Step 4: every lens a verdict. (Steps 3 and 8-10 went with Task 324: a
+    # change after the round is the closure gate's, against the seal.)
     if (my @bad = grep { $rec->{lenses}{$_} ne 'findings' && $rec->{lenses}{$_} ne 'no findings' }
                   @{ $rec->{lens_order} }) {
         return $owner->('no-verdict', join(', ', map { "$_ $rec->{lenses}{$_}" } @bad));
@@ -4419,40 +3551,7 @@ sub _limit_decision {
                 return $owner->('flags', "$lens-$n names backlog UID $f->{uid}, not in BACKLOG.md");
             }
         }
-        # Steps 8-9: the integrity-relevant files, measured now.
-        # The wf file's own working tree, never the process's cwd (as backlog_uids).
-        require CWF::Validate::Security;
-        my ($root, $rcode) = CWF::Common::capture_git(
-            { chdir => dirname(File::Spec->rel2abs($file_path)), stderr => 'discard',
-              unset => \@GIT_LOCATION_VARS },
-            'rev-parse', '--show-toplevel');
-        chomp $root;
-        die "no repository root for the phase file\n" unless $rcode == 0 && length $root;
-        my $paths = CWF::Validate::Security::integrity_set($root, $rec->{end});
-        my $now = CWF::Validate::Security::ignored_digest($root, $paths);
-        return $owner->('ignored', 'the ignored integrity-relevant files cannot be digested now')
-            if $now eq 'unreadable';
-        return $owner->('ignored', 'the ignored integrity-relevant files changed after the round')
-            unless $now eq $rec->{ignored};
-        # The integrity count is read whatever `files` says: a change confined to
-        # integrity-relevant paths is still a change (Task 305 f- round 1).
-        my ($class, $pd) = _probe_post_round($file_path, $letter);
-        return $owner->('unreadable', $class eq REFUSAL_POST_ROUND_PROBE_FAILED
-            ? "the post-round check failed ($pd->{cause})"
-            : "the round's end cannot be used ($pd->{reason})")
-            if defined $class && $class ne REFUSAL_POST_ROUND_CHANGE;
-        my $integrity = $pd->{integrity};
-        return $owner->('unreadable', 'the post-round check could not read the manifest')
-            if $integrity eq 'unreadable';
-        return $owner->('integrity', "$integrity integrity-relevant file(s) changed")
-            if $integrity;
-        # A commit since the round: the trees above cannot see one whose working
-        # tree was reverted to the reviewed copy, so compare the commits.
-        my $committed = _committed_since($root, $rec->{head}, $rec->{end}, $paths);
-        return $owner->('integrity', $committed) if defined $committed;
     }
-
-    return $owner->('head', "round $latest->{key} records no HEAD commit") unless defined $rec->{head};
 
     my @missing = map { join '-', @{ $label{$_} } }
                   sort { $label{$a}[0] cmp $label{$b}[0] || $label{$a}[1] <=> $label{$b}[1] }
@@ -4460,31 +3559,6 @@ sub _limit_decision {
     return ('flags-pending', {labels => \@missing}) if @missing;
     return ('agent-close', {round => $latest->{key}, fixed => $fixed // 0, declined => $declined // 0,
                             security => \@sec_fixed});
-}
-
-# Why a commit made since the round touches the integrity set, or undef when
-# none does (or the round records no HEAD: the records-only check names that).
-# A recorded HEAD that is not a commit here is a cause too, never a pass.
-sub _committed_since {
-    my ($root, $head, $end, $paths) = @_;
-    return undef unless defined $head;
-    my $now = CWF::Common::head_commit($root) // return 'HEAD cannot be read';
-    return undef if $now eq $head;
-    delete local @ENV{@GIT_LOCATION_VARS};
-    my (undef, $tc) = CWF::Common::pinned_git($root, 'cat-file', '-e', "$head^{commit}");
-    return "the round's HEAD $head is not a commit here" if $tc;
-    my $listed = sub {
-        my ($out, $code) = CWF::Common::pinned_git($root, 'diff', '--name-only', '-z',
-                                                   '--no-renames', @_, '--', @$paths);
-        return $code ? undef : { map { $_ => 1 } grep { length } split /\0/, $out };
-    };
-    # Committed since the round, and not the reviewed content: committing
-    # exactly what E holds is no change.
-    my $since = $listed->($head, $now);
-    my $vs_end = $listed->($now, $end);
-    return 'the commits since the round cannot be compared' unless $since && $vs_end;
-    my $n = grep { $vs_end->{$_} } keys %$since;
-    return $n ? "$n integrity-relevant file(s) committed since the round" : undef;
 }
 
 =head2 run_record_keys($task_dir, $letter, kind => 'migrated'|'discarded')
@@ -4538,11 +3612,6 @@ sub run_record_names {
     my @n = (run_record_files(), 'blank');
     @n = sort @n;
     return @n;
-}
-
-sub _is_run_record_file {
-    my ($name) = @_;
-    return List::Util::any { $_ eq $name } run_record_names();
 }
 
 sub _run_record_kind {
@@ -4625,275 +3694,6 @@ sub parse_run_record {
     return (undef, 'digest-unverified') unless $digest eq record_digest($id, \@l);
     return (undef, 'phase-mismatch') unless $l[0] eq $id;
     return (\%keys, undef);
-}
-
-=head2 closure_refusal_explain($class, \%detail)
-
-The body of the refusal message for C<$class>: what happened, and what the
-operator can do about it. Each enforcement point supplies its own lead-in
-("refusing to close C<f>", "refusing to set Finished on I<file>") and appends
-this, so the two speak their own dialect while the B<remedy> — the part an
-operator acts on — cannot drift between them.
-
-What is never echoed: a marker's reason, and a lens's recorded qualifier. Both
-are model-written text and the sink is read by an agent. What is always named:
-the configured token and its key, which are owner-written config.
-
-Returns a string ending in a newline. Never returns empty, for any class — an
-empty C<warn> beside a correct exit code is the C<use constant> hash-key trap,
-and it is indistinguishable from a silent success.
-
-=cut
-
-sub closure_refusal_explain {
-    my ($class, $detail) = @_;
-    $detail ||= {};
-
-    # `CONSTANT() =>`, never a bare name: `use constant` names are inlined subs
-    # and a bare one autoquotes to the literal NAME. That failure is silent.
-    my %BODY = (
-        REFUSAL_EVIDENCE_FREE() => sub {
-            my $roster = $detail->{roster} || [];
-            my $who = @$roster ? scalar(@$roster) . " launched reviewers ("
-                               . join(',', map { lc } @$roster) . ')'
-                               : 'the launched reviewers';
-            return "the review round produced no evidence: all $who are non-terminal.\n"
-                 . "  Why: read the last lines of .cwf/changeset-review-capture.log.\n"
-                 . "  Then either re-run the review round, or ask the owner to record an\n"
-                 . "  off-record evidence marker:\n"
-                 . "  .cwf/scripts/command-helpers/cwf-mark-off-record-evidence"
-                 . " --file=… --phase=… --reason=…\n";
-        },
-        REFUSAL_UNDECIDABLE_FENCE() => sub {
-            return "the review round cannot be judged (undecidable-fence:"
-                 . " an unclosed \`\`\` fence). Fix the file, then re-run.\n";
-        },
-        REFUSAL_UNDECIDABLE_ROSTER() => sub {
-            return "the review round cannot be judged (undecidable-roster: the file is"
-                 . " empty or unreadable,\n  or its **Reviewers launched** line is"
-                 . " unusable). Fix the file, then re-run.\n";
-        },
-        REFUSAL_UNDECIDABLE_HEADING() => sub {
-            my $at = $detail->{at} // '<unknown>';
-            return "the review round cannot be judged (undecidable-heading: $at).\n"
-                 . "  A heading inside the review record makes it unreadable as a"
-                 . " round.\n  Fix the file, then re-run.\n";
-        },
-        REFUSAL_MARKER_UNUSABLE() => sub {
-            my $why = $detail->{class} // '<unusable>';
-            return "an off-record evidence marker is present but unusable ($why).\n"
-                 . "  It is not being read as an exemption. A marker is bound to the file as\n"
-                 . "  it stood when it was recorded, so any later edit invalidates it.\n";
-        },
-        # ADDRESSED TO A HUMAN, THROUGH AN AGENT. The reader of this message is
-        # almost always a model, and the one thing it must not do is find a way
-        # onward — so the message says plainly that going on is not available to
-        # it, names the four things that ARE, and does not offer a diagnostic to
-        # go and investigate. There is nothing wrong to find: the round did not
-        # happen because the changeset was too large to review, which is a
-        # decision, not a fault.
-        REFUSAL_CODE_REVIEW_HALTED() => sub {
-            return "code review is HALTED — a human needs to step in and take"
-                 . " over here.\n"
-                 . "  The changeset exceeded the review cap, so NO reviewer saw"
-                 . " the code. This is\n"
-                 . "  not a fault to diagnose and not a step to work around:"
-                 . " the review process has\n"
-                 . "  reached a point where a person has to decide what happens"
-                 . " next.\n"
-                 . "  Do NOT hand-roll a commit, re-run reviewers by hand, raise"
-                 . " the cap, or judge\n"
-                 . "  the code yourself. Put these four routes to the owner and"
-                 . " wait:\n"
-                 . "    review  — split the changeset and review the code for"
-                 . " real, then --clear\n"
-                 . "    waive   — accept the risk, with a stated reason"
-                 . " (the anchor advances)\n"
-                 . "    defer   — review it later in a smaller changeset"
-                 . " (the anchor is held)\n"
-                 . "    discuss — none of the above fits; the halt stands\n"
-                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                 . " --help\n"
-                 . "  An off-record evidence marker does NOT clear this: it is for"
-                 . " a round that\n"
-                 . "  happened off the record, and this is a round that did not"
-                 . " happen.\n";
-        },
-        # The class is from a closed set and is safe to echo; the record's text
-        # is not, and is never read here.
-        #
-        # THE REMEDY IS PER CLASS, because two classes refuse the re-halt this
-        # message would otherwise prescribe for them: the writers refuse a
-        # duplicated section, and they refuse a path with no identity. "A
-        # refusal whose advice cannot be followed teaches the reader to ignore
-        # refusals" — the argument the halt's own class was given for.
-        REFUSAL_DISPOSITION_UNVERIFIED() => sub {
-            my $why = $detail->{class} // '<unverified>';
-            my $remedy =
-                  $why eq '<duplicated>'
-                ? "  Two disposition sections in one file cannot be superseded:"
-                . " remove the extra\n  section by hand, then re-halt.\n"
-                : $why eq '<no identity>'
-                ? "  This record's own path yields no task number and phase letter, so no"
-                . " record\n  written here could verify and every writer refuses it."
-                . " Remove the section by\n  hand, and move the file into a"
-                . " <num>-<type>-<slug> task directory before recording\n"
-                . "  a disposition against it.\n"
-                : "  Record a fresh halt over it, which keeps it as unverified history,"
-                . " then put\n  the routes to the owner:\n"
-                . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
-                . " --halt --file=…\n";
-            return "the code-review disposition record does not verify ($why).\n"
-                 . "  It was edited after it was recorded, or it was not written for"
-                 . " this file — the\n"
-                 . "  two cannot be told apart. It is not being read as a disposition"
-                 . " at all.\n"
-                 . $remedy
-                 . "  An off-record evidence marker does NOT clear this refusal.\n";
-        },
-        # Task 302.4. Plain words: the reader is an agent, and the route is the
-        # part it acts on. Only closed-set tokens and counts are echoed.
-        REFUSAL_POST_ROUND_CHANGE() => sub {
-            my $n = defined $detail->{files}
-                  ? " ($detail->{files} file(s): $detail->{worktree} in the working tree,"
-                  . " $detail->{index} staged)" : '';
-            return "content changed after the last review round$n, and no reviewer has"
-                 . " seen it.\n"
-                 . "  Re-run the review step (Step 8): that is the fix round, and it reviews"
-                 . " only what\n  changed since the last round. Or the owner waives the"
-                 . " round:\n"
-                 . $OWNER_CHOICE_TEXT;
-        },
-        REFUSAL_ROUND_END_UNUSABLE() => sub {
-            my $why = $detail->{reason} // 'record-absent';
-            my $key = $detail->{key};
-            # A missing earlier record is settled by the owner's waiver of the
-            # latest round (Task 322, D4); a later round cannot rewrite it. A
-            # record git still holds is an integrity refusal, never waived.
-            if ($why eq 'record-deleted') {
-                return record_deleted_text($detail->{deleted}) if $detail->{deleted};
-                return "an earlier review round's record was deleted, but git still holds"
-                     . " it, so a waiver cannot settle it.\n  Which round, and where git"
-                     . " holds it, could not be told: restore the phase's run directories"
-                     . " from git, then retry.\n";
-            }
-            if (defined $key && $why eq 'record-absent' && $detail->{not_latest}) {
-                return "round $key has no record (record-absent), and a later round"
-                     . " exists, so re-running\n  the review step cannot write one. The"
-                     . " owner may waive the latest round, which\n  covers it:\n"
-                     . $OWNER_CHOICE_TEXT;
-            }
-            return "the last review round's record cannot be used ($why), so what it"
-                 . " reviewed is unknown.\n"
-                 . "  Re-run the review step (Step 8); the new round writes a usable"
-                 . " record.\n"
-                 . ($why eq 'record-absent'
-                    ? "  If that halts over the cap and the owner waives the window, the"
-                    . " next round opens after it.\n" : '');
-        },
-        # Addressed to a human through the agent, as the halt is: retrying closure
-        # refuses again, so the agent is told to stop rather than to retry.
-        REFUSAL_POST_ROUND_PROBE_FAILED() => sub {
-            my $cause = $detail->{cause} // 'unknown';
-            return "the check for changes since the last review round failed ($cause).\n"
-                 . "  Closure cannot tell whether unreviewed content would be committed."
-                 . " Do not retry\n"
-                 . "  closure: it will refuse again. If the helper printed a cause you can"
-                 . " fix (for\n"
-                 . "  example a configured clean filter), fix it. Otherwise put the waiver"
-                 . " to the owner\n  and wait:\n"
-                 . $OWNER_CHOICE_TEXT;
-        },
-        REFUSAL_ROUND_NOT_TERMINAL() => sub {
-            return "the last review round is incomplete: a launched reviewer has no"
-                 . " findings / no findings verdict.\n"
-                 . "  Put the choice to the owner: waive the round, or re-review it:\n"
-                 . $OWNER_CHOICE_TEXT;
-        },
-        REFUSAL_FINDING_UNRESOLVED() => sub {
-            my $route = $detail->{route} // 'flag';
-            my $how =
-                  $route eq 'flag'
-                ? "  Record how each finding is resolved, one flag per finding:\n"
-                . "  .cwf/scripts/command-helpers/cwf-record-finding-resolution"
-                . " --task-num=… --phase=… --run-key=… --lens=… --finding=…"
-                . " --resolution=applied|backlog|raised\n"
-                : $route eq 'owner'
-                ? "  A finding is raised for the owner, or is not resolved by a backlog"
-                . " entry. Backlog it,\n  or put the choice to the owner — waive the"
-                . " round, or re-review it:\n"
-                . $OWNER_CHOICE_TEXT
-                : $route eq 'fix'
-                ? "  Every open finding is marked applied: run the fix round (re-run the"
-                . " review step,\n  Step 8), which reviews the fixes.\n"
-                : undef;
-            if (!defined $how) {    # route `unreadable`: the check itself could not run
-                return "a record the finding check needs cannot be read ("
-                     . ($detail->{cause} // 'unknown') . "), so whether the last review"
-                     . " round's\n  findings are resolved is unknown. Nothing rewrites it"
-                     . " automatically: put this to the owner.\n";
-            }
-            return "the last review round has findings that are not resolved.\n" . $how;
-        },
-        # Task 305: the condition is a closed-set key; its detail is one line,
-        # built by limit_decision through _one_cause.
-        REFUSAL_LIMIT_NEEDS_OWNER() => sub {
-            my $c = $detail->{condition} // '';
-            my $text = limit_owner_text($c);
-            # A waiver or re-review is read only once the count is made.
-            if (my $repair = limit_repair_text($c)) {
-                return ucfirst($text) . ' (' . ($detail->{detail} // 'unknown') . ").\n"
-                     . '  ' . ucfirst($repair) . ".\n";
-            }
-            return "the phase is at its review round limit, and $text ("
-                 . ($detail->{detail} // 'unknown') . ").\n"
-                 . "  Only the owner settles this. Put the choice to the owner — waive the"
-                 . " round, or re-review:\n"
-                 . $OWNER_CHOICE_TEXT;
-        },
-        REFUSAL_THIRD_ROUND_NEEDS_OWNER() => sub {
-            my $n = $detail->{rounds} // 'two';
-            return "this phase has already had $n review rounds; a third opens only at"
-                 . " the owner's choice.\n"
-                 . "  Launch no reviewer. Put the choice to the owner — waive the last"
-                 . " round, or re-review:\n"
-                 . $OWNER_CHOICE_TEXT;
-        },
-        REFUSAL_ROUND_LIMIT_REACHED() => sub {
-            my $n     = $detail->{rounds} // '?';
-            my $limit = $detail->{limit}  // '?';
-            my $src   = ($detail->{source} // 'default') eq 'default'
-                      ? 'the default' : $detail->{source};
-            return "this phase has had $n review rounds, and the round limit is $limit"
-                 . " (set by $src);\n  another opens only at the owner's choice.\n"
-                 . "  Launch no reviewer. Put the choice to the owner — waive the last"
-                 . " round, or re-review:\n"
-                 . $OWNER_CHOICE_TEXT;
-        },
-        REFUSAL_ROUND_LIMIT_INVALID() => sub {
-            return 'the round limit cannot be read: ' . _round_limit_problem($detail) . ".\n"
-                 . "  No review round opens until it is fixed.\n";
-        },
-        REFUSAL_CONFIGURED_STATE() => sub {
-            my $where = $detail->{where} // 'a review record';
-            my $token = $detail->{token} // '?';
-            return "$where recorded a state named in"
-                 . " workflow.closure.refuse-on-states ($token).\n"
-                 . "  Either act on that review state, or change the setting. An off-record\n"
-                 . "  evidence marker does NOT clear this refusal.\n";
-        },
-    );
-
-    # Task 302.6: the format-version refusals, one body for the three classes.
-    if (($class // '') =~ /\Aformat-version-(?:mixed|unknown|mismatch)\z/) {
-        return "this task's format version cannot be read ($class): "
-             . one_line($detail->{detail} // 'no detail') . ".\n"
-             . "  No review gate can be judged until it can. Fix the Template Version"
-             . " headers, then re-run.\n";
-    }
-    my $body = $BODY{ $class // '' };
-    return $body ? $body->() : "closure was refused (unrecognised class: "
-                             . (defined $class ? $class : 'undef') . ").\n";
 }
 
 =head2 off_record_evidence_get(\@lines)
@@ -4993,52 +3793,6 @@ sub _off_record_evidence_reseal_acknowledged {
 sub _marker {
     my ($value, $why) = @_;
     return wantarray ? ($value, $why) : $value;
-}
-
-=head2 off_record_evidence_set($file_path, $reason)
-
-B<The digest is computed here, not passed in.> C<_task_reference_set> NORMALISES
-line terminators on the way through, so a digest computed by the caller from its
-own read describes the file B<before> that normalisation — and on a CRLF file the
-marker would be stale the instant it was written. Computing it from the same
-normalised lines the write is about to produce is the only shape in which a
-freshly recorded marker is guaranteed to validate.
-
-That costs one extra read of the file on the WRITE path. The "one read" rule this
-module holds to is about the JUDGEMENT path, where two reads can disagree about
-whether a phase may close; here both reads precede a write that has not happened
-yet, and the second is the write's own.
-
-
-Records C<< - **Off-record evidence**: <digest> <reason> >> in C<$file_path>'s
-C<## Task Reference> section, under the same single-key replacement rule as
-C<anchor_set> and C<reviewers_launched_set>.
-
-B<The reason is validated before the line is formed.> C<_task_reference_set>
-forms its line from the value verbatim and documents that it does not guard it,
-so this is the caller-side guard it names. C<croak>s — refusing the whole call,
-never sanitising — when C<$reason> contains a C0 control character, C<\x{2028}>
-or C<\x{2029}>; matches C<< /\A- \*\*/ >>; has no non-whitespace character; or
-exceeds 200 characters.
-
-The newline case is the one that matters: a reason carrying C<\n> writes a second
-physical line into C<## Task Reference>, and that line can be a forged
-C<< - **Review Anchor**: <sha> >>. That advances the anchor past unreviewed
-content, is invisible in the rendered document, and is unreachable by any
-read-side check, because the injected line is not the marker line.
-
-=cut
-
-sub off_record_evidence_set {
-    my ($file_path, $reason) = @_;
-
-    _validate_reason($reason, 'off_record_evidence_set');
-
-    my ($lines) = _read_normalised_for_write($file_path);
-    my $digest = _marker_digest($lines);
-
-    return _task_reference_set($file_path, 'Off-record evidence', $MARKER_KEY_RE,
-                               $MARKER_LOOSE_RE, "$digest $reason");
 }
 
 =head2 The code-review disposition record
@@ -5515,71 +4269,6 @@ sub code_review_disposition_get {
     return {map { $_ => $state->{$_} }
             qw(kind window end end_kind end_reason round round_digest path phase why verified
                superseded)};
-}
-
-=head2 code_review_disposition_clear($file_path, %args)
-
-Discharges a C<(Halted)> or C<(Deferred)> bar — the review route, taken when the
-code was reviewed after all — by rewriting the section as C<(Reviewed)>. Returns 1
-if it discharged one, 0 if there was no record or the record is a waiver. An
-optional C<reason> is validated as C<set> validates one.
-
-B<A discharge leaves a record.> Removing the section left nothing to say the
-phase had ever been halted. C<(Reviewed)> is not evidence of review — the lens
-sections are — so the round judges it exactly as it would a file with no record.
-
-B<A C<(Waived)> section is never discharged>, and its presence is not an error. A
-waiver is an accepted risk that must survive the review recorded alongside it,
-or the waiver rate stops being honest. A second discharge is a C<transition>
-refusal.
-
-=cut
-
-sub code_review_disposition_clear {
-    my ($file_path, %args) = @_;
-
-    _refuse(usage => 'file path is required')
-        unless defined $file_path && length $file_path;
-    # The same guard its sibling carries, for the same reason: `clear($p,
-    # resaon => …)` would otherwise record no reason at all, and an old-contract
-    # `clear($p, phase => 'f')` would be accepted where the identical call to
-    # `set` is refused.
-    _refuse_unknown_args('code_review_disposition_clear', \%args, \@CLEAR_ARGS);
-    my $reason = $args{reason};
-    _validate_disposition_reason($reason, 'code_review_disposition_clear')
-        if defined $reason;
-
-    my $lines = _disposition_read($file_path);
-    _disposition_require_identity($file_path);
-    my ($start, $end, $existing, undef, undef, $unclosed) =
-        _disposition_locate($lines, $file_path);
-    _disposition_require_closed_fence($unclosed, $file_path);
-
-    return 0 unless defined $existing;
-
-    # BEFORE the waiver short-circuit, not after. A record whose heading has been
-    # edited from `(Halted)` to `(Waived)` would otherwise be honoured as a
-    # waiver and silently left in place — the bar removed by editing the word
-    # rather than by reviewing the code.
-    my $state = _disposition_state($lines, $file_path);
-    _disposition_require_verified($state, $file_path);
-    return 0 if $existing eq 'waived';
-    _refuse(transition =>
-            "a '$existing' disposition is already recorded; it may not become"
-          . " 'reviewed'")
-        unless $DISPOSITION_TRANSITION{$existing}{reviewed};
-
-    my @section = _disposition_render(kind => 'reviewed', window => $state->{window},
-                                      reason => $reason,
-                                      head => _disposition_head($file_path, 0),
-                                      superseded => [_disposition_carry($state)],
-                                      digest => '0' x 12);
-    _disposition_splice($lines, $start, $end, \@section);
-    _disposition_seal($lines, $file_path);
-    eval { _write_normalised($file_path, $lines); 1 }
-        or _refuse(io => "cannot write $file_path");
-
-    return 1;
 }
 
 =head1 THE v2.1 TO v2.2 CONVERTERS (Task 302.6, D10)
@@ -6430,369 +5119,6 @@ sub _lines_or_none {
     return defined $text ? split(/^/, $text) : ();
 }
 
-# The round taxonomy, in one walk. Returns ($round, \@lines, \%states,
-# $disposition) so that closure_refusal can consult the marker, the fence, the
-# recorded states and the disposition record from the SAME read that produced the
-# judgement. Two reads is the defect this shape exists not to introduce: they can
-# disagree, and the disagreement is invisible.
-#
-# $disposition is _disposition_state's answer, computed right after the fence
-# check and returned on EVERY later path — including the empty-lens-set,
-# unusable-roster and ROUND_NONE returns. Computed beside the tally instead, those
-# shapes would carry no disposition, and a halt on a phase with no roster and no
-# lens states would close.
-#
-# ORDER IS THE CORRECTNESS ARGUMENT, and each step is load-bearing:
-#
-#   1. the phase letter is a caller-contract assertion, so it croaks;
-#   2. an empty or unreadable file is UNDECIDABLE, not clean. `_lines_or_none`
-#      returns () for empty, missing and unreadable alike, so this one branch is
-#      the gate's answer to "the wf file could not be read" — it must gate;
-#   3. an unclosed fence means every review record after it reads as fenced, so
-#      the file would judge as "no record at all" rather than "unreviewed";
-#   4. the empty declared lens set. This guard is NOT subsumed by the tally: with
-#      an empty override and terminal sections, %want would be keys %$states,
-#      $full would equal $seen, and the round would newly read COMPLETE — the
-#      worst reachable value. It runs BEFORE the launch test so it fires whatever
-#      shape the file has;
-#   5. an unusable roster is UNDECIDABLE with a diagnostic, never a degrade to
-#      the map alone: otherwise malforming the line would be the way to defeat it.
-#
-# Only then the launch test, and only then the tally. The tally is not
-# round_shape's: its denominator is the phase file's rosters and sections, and it
-# adds corroboration. round_shape is the same rule over round records.
-# The format version a round is judged under. A file with no phase evidence at
-# all (format-version-unknown: not in a task directory, and not itself
-# phase-named) is judged as it always was, at 2.1; a mixed or mismatched task
-# throws. closure_refusal has refused every unreadable version before this runs.
-sub _judged_version {
-    my ($file_path) = @_;
-    my $v = eval { CWF::TaskPath::detect_format($file_path) };
-    return $v if defined $v;
-    my $err = $@;
-    die $err unless CWF::TaskPath::is_format_version_refusal($err)
-                 && $err->class eq 'format-version-unknown';
-    return '2.1';
-}
-
-sub _judge_round {
-    my ($file_path, $repo_root, $phase_letter) = @_;
-
-    croak '_judge_round requires a phase letter a-j'
-        unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
-
-    my @lines = _lines_or_none($file_path);
-    return (ROUND_UNDECIDABLE, \@lines, {}) unless @lines;
-    return (ROUND_UNDECIDABLE, \@lines, {}) if (fence_map(\@lines))[1];
-
-    my $disposition = _disposition_state(\@lines, $file_path);
-    my ($shape, $states, $undecidable) =
-        _collect_review_states(\@lines, _judged_version($file_path));
-
-    # Before the roster and the launch test: an inserted heading must not reach
-    # the roster-less ROUND_NONE path or the partial path, both of which close.
-    if (defined $undecidable) {
-        carp "review round: a heading inside the review record in $file_path makes it"
-           . " unreadable: $undecidable";
-        return (ROUND_UNDECIDABLE, \@lines, $states, $disposition, $undecidable);
-    }
-
-    # `//`, not `||`: behaviourally identical today, but it is what makes a
-    # future empty entry take the guard below instead of silently falling back
-    # to the default set.
-    my $vintage = _wf_file_task_num($file_path);
-    my $expected = expected_lenses($phase_letter, $vintage);
-    return (ROUND_UNDECIDABLE, \@lines, $states, $disposition) unless @$expected;
-
-    my ($recorded, $why) = reviewers_launched_get(\@lines);
-    if ($why) {    # $why is a CLASS, never the offending text
-        carp "review round: unusable **Reviewers launched** line in $file_path: $why";
-        return (ROUND_UNDECIDABLE, \@lines, $states, $disposition);
-    }
-    # The privacy lens is not optional where it is expected (Task 317, D-O1): a
-    # round launched without it, and not recording it skipped, cannot be read as
-    # this phase's round, so the phase does not close until one runs it.
-    if (@$recorded && grep { $_ eq 'Privacy' } @$expected) {
-        my ($skipped) = reviewers_skipped_get(\@lines);
-        unless (grep { $_ eq 'Privacy' } @$recorded, map { $_->[0] } @{ $skipped || [] }) {
-            carp "review round: the round in $file_path did not launch the privacy lens";
-            return (ROUND_UNDECIDABLE, \@lines, $states, $disposition);
-        }
-    }
-
-    # A phase bears a round when the FILE carries evidence one was launched: a
-    # usable roster, or at least one lens with a recorded `**State**:` line.
-    # This replaces a hardcoded set of review-bearing phases — it is FR1's own
-    # wording, and it covers a/e/h/i/j for free.
-    #
-    # The `**State**:` qualifier is load-bearing, not defensive: a bare
-    # `## Security Review` heading quoted as PROSE (a j-retrospective discussing
-    # the mechanism, say) gives _collect_review_states a shape with no state, and
-    # without this qualifier such a file would tally zero members and be REFUSED
-    # closure — a new false failure on a phase that has no review concept.
-    #
-    # Accepted loss, stated: a review-bearing phase whose sections AND roster
-    # line were both removed reads NONE. The roster is written at MAP launch and
-    # alone makes the denominator non-empty, so deleting sections with the roster
-    # intact is still caught.
-    my $launched = (@$recorded ? 1 : 0)
-                || (grep { defined $states->{$_}{state} } keys %$states);
-    return (ROUND_NONE, \@lines, $states, $disposition) unless $launched;
-
-    # Judge the union of "what this phase must record", "what it recorded that it
-    # launched" and "what it did record". Nothing here can shrink it: a window
-    # judged too wide costs tokens, a window judged too narrow drops unreviewed
-    # content out of every later reviewer's view.
-    #
-    # A TALLY, not an early return: telling "no evidence at all" from "some
-    # evidence" needs both counts, and the early-return form could not produce
-    # either.
-    my %want = map { $_ => 1 } (@$expected, @$recorded, keys %$states);
-
-    # Tracked-ness is resolved ONCE, for every recorded pointer at the same time,
-    # so the exec rule below costs one git call per phase rather than one per
-    # lens. See _tracked_set.
-    # The root the REPORT POINTERS resolve against, which is not always the one
-    # the caller passed: closure_refusal passes undef. Resolved once here so the
-    # `-f` test and the tracked-ness test agree with each other and with the
-    # anchor path's answer.
-    my $root_for_reports = $repo_root;
-    unless (defined $root_for_reports) {
-        require CWF::Common;
-        $root_for_reports = CWF::Common::find_git_root();
-    }
-    # `$states->{$_} && ...`, never a bare `$states->{$_}{report}`: %want is the
-    # UNION of the expected roster, the recorded roster and the recorded states,
-    # so a bare subscript autovivifies an empty entry for every expected lens
-    # that has no section. That structure is returned to closure_refusal, and a
-    # returned structure changing shape as a side effect of an unrelated
-    # tracked-ness check is the kind of thing that stops being inert quietly.
-    my $tracked = _tracked_set($root_for_reports,
-                               [map { $states->{$_} ? $states->{$_}{report} : () }
-                                sort keys %want]);
-
-    my ($seen, $members, $full) = (0, 0, 0);
-    for my $lens (sort keys %want) {
-        $seen++;
-        my $rec = $states->{$lens};
-        next unless $rec && defined $rec->{state};
-        $members++ if $REVIEW_TERMINAL{ $rec->{state} };     # membership ONLY
-        $full++    if _lens_corroborated($shape, $rec, $root_for_reports,
-                                         $vintage, $tracked);
-    }
-
-    # THE BOUNDARY, stated so it is not "fixed" later: one terminal lens among
-    # four `capture-absent` is PARTIAL and closes. The requirement is a round
-    # that produced NO evidence, not one that produced POOR evidence. This branch
-    # also covers roster-present-with-zero-sections, which is the same condition.
-    #
-    # WHEN NO LENS PRODUCED EVIDENCE, THE DISPOSITION RECORD IS THE EVIDENCE.
-    # An over-cap breach now runs NO reviewers at all — not even on the docs —
-    # so `$members == 0` is the ordinary state of a breached phase rather than a
-    # fault, and the question "what happened to this review?" is answered by the
-    # record the owner wrote, not by lens sections that do not exist.
-    #
-    # The answers, and they are not interchangeable. ONLY A VERIFIED RECORD
-    # ANSWERS: one that does not verify is not evidence of anything.
-    #
-    #   (Halted)   — nobody has decided yet. EVIDENCE_FREE. (closure_refusal
-    #                refuses a halt in every round shape, this one included.)
-    #   (Deferred) — decided: review happens later, in a smaller changeset.
-    #                PARTIAL, so the phase closes and the anchor is HELD.
-    #   (Waived)   — decided: the code will not be reviewed, and that is
-    #                accepted. COMPLETE, so the anchor ADVANCES.
-    #   (Reviewed) — a discharged bar. Not evidence of review — the lens
-    #                sections are — so it answers exactly as no record would.
-    #
-    # The waiver MUST reach COMPLETE. `review_complete` is what lets the
-    # checkpoint advance the anchor, and a waiver that did not advance it would
-    # leave this code inside the next phase's window — which breaches, halts,
-    # and is waived again. That is the deferral loop Task 275 removes,
-    # re-entered through the other door.
-    #
-    # NARROW BY CONSTRUCTION: it is reached only when no lens carried a terminal
-    # state, so a round that really did review something is judged exactly as
-    # before and cannot have its verdict overridden by a record.
-    my $verified_kind = $disposition && $disposition->{verified}
-                      ? $disposition->{kind} : '';
-    if ($members == 0) {
-        return (ROUND_COMPLETE, \@lines, $states, $disposition)
-            if $verified_kind eq 'waived';
-        return (ROUND_PARTIAL, \@lines, $states, $disposition)
-            if $verified_kind eq 'deferred';
-        return (ROUND_EVIDENCE_FREE, \@lines, $states, $disposition);
-    }
-
-    # A record bars COMPLETE — never more — unless it is a verified waiver or
-    # discharge. It used to short-circuit the whole function, which would now
-    # make such a round with non-terminal lenses read PARTIAL instead of
-    # EVIDENCE_FREE.
-    # A Re-review owner record (Task 302.4) chose another round; it bars nothing.
-    my $bars = $disposition
-            && !($verified_kind eq 'waived' || $verified_kind eq 'reviewed'
-                 || $verified_kind eq 're-review');
-    return (ROUND_COMPLETE, \@lines, $states, $disposition)
-        if $full == $seen && !$bars;
-
-    return (ROUND_PARTIAL, \@lines, $states, $disposition);
-}
-
-# The FULL terminality test: %REVIEW_TERMINAL membership AND the shape's
-# corroboration. Split out from the membership test because the two notions are
-# not the same question, and conflating them is what would advance the review
-# anchor past uncorroborated content.
-sub _lens_corroborated {
-    my ($shape, $rec, $repo_root, $vintage, $tracked) = @_;
-
-    return 0 unless $rec && defined $rec->{state};
-    return 0 unless $REVIEW_TERMINAL{ $rec->{state} };
-
-    if (defined $shape && $shape eq 'plan') {
-        # Plan reports are PRESERVED, so a `findings` record whose report is not
-        # on disk means the record outran what was kept.
-        #
-        # `findings`-only here, while the exec rule below covers `error` as well.
-        # That asymmetry is a DECISION, not a leftover: the plan rule predates the
-        # preserve helper and widening it would retroactively refuse closure to
-        # every already-committed plan phase that recorded an `error` lens. It is
-        # left as it is and stated so.
-        return 1 unless $rec->{state} eq 'findings';
-        return 0 unless defined $repo_root && defined $rec->{report};
-        return -f "$repo_root/$rec->{report}" ? 1 : 0;
-    }
-
-    # Exec shape, VINTAGE-SCOPED (Task 274).
-    #
-    # Before Task 274 the exec phases had no preservation step: their reports were
-    # scratch-only files, so requiring one would have made `f` and `g`
-    # permanently incomplete and every later window would re-ship the whole
-    # implementation phase. Those records stay legitimate for ever, so the old
-    # best-effort rule still applies to them.
-    #
-    # From Task 274 the exec skills own preservation, so a recorded terminal lens
-    # with no preserved report means the step was not run.
-    #
-    # WHY THE DISCRIMINATOR IS THE TASK NUMBER AND NOT THE RECORD. A `Report:`
-    # line and a recorded run key are both MODEL-WRITTEN, so a post-cutover phase
-    # where the step was skipped records neither and presents as pre-cutover —
-    # passing the gate in exactly the case it exists to catch. The task number is
-    # structural: it comes from the directory the file is in, and a model that
-    # skips a step cannot also not be in its own task directory. An UNPARSEABLE
-    # number takes the old rule, because a file outside the standard layout is a
-    # shape this cannot judge, not a violation.
-    my $post_cutover = defined $vintage && $vintage >= _preserve_cutover();
-
-    unless ($post_cutover) {
-        # Residual of the old rule, stated rather than left to be found: a state
-        # recorded with NO `Report:` line at all still counts, because that is the
-        # legitimate shape for a phase that preserved nothing. What is
-        # closed is the case where a pointer IS recorded and does not resolve.
-        return 1 unless defined $rec->{report};
-        my $path = $rec->{report} =~ m{\A/}
-                 ? $rec->{report}
-                 : (defined $repo_root ? "$repo_root/$rec->{report}" : $rec->{report});
-        return -e $path ? 1 : 0;
-    }
-
-    # Post-cutover. `findings` AND `error` both require a report: an `error`
-    # report is precisely the one a later reader needs, since the state alone does
-    # not say what broke. `no findings` requires none — there is nothing to keep.
-    return 1 unless $rec->{state} eq 'findings' || $rec->{state} eq 'error';
-    return 0 unless defined $rec->{report} && defined $repo_root;
-
-    # SCOPED, not merely resolvable. The `Report:` line is model-written, so a
-    # bare "does this path exist" test is satisfied by any committed file in the
-    # repo — `README.md` would corroborate. The pointer must name a preserved
-    # report of THIS task, under the reviews tree, at a well-formed run key:
-    #
-    #   <base>/<num>-<type>-<slug>/<family>-reviews/<phase>/<run-key>/<lens>.md
-    #
-    # This is what D7 asked for and what an earlier revision of this sub left
-    # out. It still detects an ACCIDENT rather than defeating an assertion — a
-    # determined author can write a pointer to a real preserved report of the
-    # wrong lens — but it closes the case that costs nothing to hit.
-    # The run-key and family grammars are INTERPOLATED from CWF::Common, not
-    # respelled. `$RUN_KEY_RE` is `\A…\z`-anchored and cannot be used mid-path,
-    # which is why `$RUN_KEY_ATOM` exists — without it this would have been a
-    # third spelling of a grammar the same task relocated to have one home, and
-    # a later widening of the key would silently stop the gate corroborating.
-    # The tail below the task directory is CWF::Common's $REPORT_TAIL_RE, which
-    # round_record_of_wf matches too.
-    return 0 unless $rec->{report} =~ m{
-        (?:\A|/) \Q$vintage\E (?:\.[0-9]+)* - [a-z]+ - [^/]+ /
-        (?: (?: [0-9]+ (?:\.[0-9]+)* - [a-z]+ - [^/]+ ) / )*   # nested subtasks
-        $CWF::Common::REPORT_TAIL_RE
-    }x;
-
-    # BOUND TO THE ROUND (Task 318, FR7): from the round-binding cutover the
-    # pointer's run-key segment must be the record's own `Run key:`, so a
-    # pointer to another round's report never corroborates this one.
-    if ($vintage >= _cutover('round-binding-cutover-task')) {
-        my ($pkey) = $rec->{report} =~ /$CWF::Common::REPORT_TAIL_RE/ ? $+{key} : ();
-        return 0 unless defined $pkey && defined $rec->{round_key} && $pkey eq $rec->{round_key};
-    }
-    return 0 unless -f "$repo_root/$rec->{report}";
-    # TRACKED, not merely present. A preserved report that was written but never
-    # staged is exactly the failure the helper's staging verification exists to
-    # catch, and a gate that stopped at `-f` would pass it.
-    return $tracked && $tracked->{ $rec->{report} } ? 1 : 0;
-}
-
-# The task number of the directory a wf file sits in, or undef.
-#
-# STRUCTURAL, which is the whole reason the vintage rule uses it: it is a property
-# of where the file is, not of anything a model wrote into it. Returns undef for
-# any path outside the `<num>-<type>-<slug>/` layout, and the caller treats undef
-# as pre-cutover — an unrecognised layout is a shape this cannot judge.
-sub _wf_file_task_num {
-    my ($file_path) = @_;
-    my $num = _task_num_of_path($file_path);
-    return undef unless defined $num;
-    # A subtask (`274.1`) inherits its parent's vintage: the leading component is
-    # the task that introduced the step, and a subtask of a post-cutover task runs
-    # the same skills.
-    $num =~ s/\..*\z//;
-    return $num;
-}
-
-# Which of these repo-relative paths are in the index?
-#
-# ONE batched `git ls-files` for the whole phase, not one call per lens. Five
-# forks to answer five one-bit questions is the kind of cost that gets a check
-# removed later for being slow.
-#
-# FAIL-CLOSED: a git call that could not run returns an empty set, so every
-# pointer reads as untracked and the phase does not close. Broken must never read
-# as clean — the opposite convention would make "make git fail" the way to pass
-# the gate.
-sub _tracked_set {
-    my ($repo_root, $paths) = @_;
-    my @want = grep { defined $_ && length $_ && $_ !~ m{\A/} } @{ $paths || [] };
-    return {} unless @want && defined $repo_root;
-    require CWF::Common;
-    # LIST context, and the status is CHECKED. In scalar context `capture_git`
-    # returns '' on fork failure and '' on success-with-no-output alike — it
-    # never returns undef — so a `defined` guard here would be dead code and the
-    # fail-closed outcome would be obtained only incidentally, by `split` on an
-    # empty string. That is fine while every failure of `git ls-files` happens to
-    # emit nothing before exiting non-zero, and it stops being fine the moment
-    # one emits partial output: a partial read would then be authoritative about
-    # tracked-ness, which is the one direction that OPENS a preserved-evidence
-    # gate rather than closing it.
-    my ($out, $status) = CWF::Common::capture_git(
-        { chdir => $repo_root, stderr => 'discard' },
-        'ls-files', '-z', '--', @want);
-    return {} unless defined $status && $status == 0;
-    return { map { $_ => 1 } grep { length } split /\0/, $out };
-}
-
-# Scalar-or-pair return for closure_refusal, in one place so the two shapes
-# cannot drift.
-sub _refusal {
-    my ($class, $detail) = @_;
-    return wantarray ? ($class, $detail) : $class;
-}
-
 # The digest that binds a marker to the file it was recorded against.
 #
 # Over the wf file's LINES, with the marker's own line removed so it never
@@ -6816,134 +5142,6 @@ sub _marker_digest {
     # characters so the digest is the same either way.
     $buf = encode_text($buf, 'a marker') if utf8::is_utf8($buf);
     return substr(sha256_hex($buf), 0, 12);
-}
-
-# The vocabulary of `workflow.closure.refuse-on-states`. Every recorded state a
-# lens can carry EXCEPT `no findings`, which is the one value that must never
-# refuse — configuring it would turn the gate into a stop-everything switch.
-#
-# `capture-absent` IS accepted. It is not the floor (the floor is computed from
-# terminality and never read from this list), and barring it would leave a
-# four-clean-plus-one-absent round both closing by default and unconfigurable.
-# `waived` is here AND has its own clause in closure_refusal, for the same reason
-# `deferred` does: neither is ever a lens state, so a vocabulary entry alone
-# would make the token configurable without making it effective — a knob that
-# accepts the setting and then silently never fires, which is a fail-open on a
-# security gate's configuration. `halted` is deliberately absent: a halt is a
-# transient bar an operator resolves, not a disposition a project sets policy
-# about, and it refuses closure in every round shape before this list is read.
-# `reviewed` is absent for the same reason in reverse: a discharged bar is the
-# ordinary state of a phase whose code was reviewed.
-my %REFUSE_VOCABULARY = map { $_ => 1 }
-    ('findings', 'error', 'capture-absent', 'deferred', 'waived');
-
-my $_refuse_on_states_cache;
-
-# The ONE read of the strictness knob. Returns a validated arrayref of tokens;
-# the empty list is the default and means "floor only".
-#
-# PLURAL, matching the key it reads and the many-valued thing it returns. It is
-# not a predicate and it does not refuse anything — it answers "which states did
-# this project ask to be refused on?".
-#
-# Cached like _ensure_status_map: load_config caches the DOCUMENT but not the
-# validation, and this is consulted once per closure.
-#
-# DEGRADE PER ENTRY, NOT WHOLESALE. An unrecognised entry drops THAT ENTRY and
-# keeps the rest. The wholesale form — first bad token returns [] — is fail-open
-# on a security gate's configuration in the most likely operator error there is:
-# `["findings", "not-a-state"]` would silently stop refusing on `findings`
-# too, leaving a project that has configured strictness quietly back at the
-# floor. Per-entry is strictly stricter, and free.
-#
-# A STRUCTURAL fault (a non-array value) is different and still degrades whole:
-# there are no entries to keep.
-#
-# Diagnostics name the KEY and the ENTRY'S INDEX, never the offending value. The
-# index leaks nothing and is the difference between an operator who can fix a
-# four-entry list and one who must bisect it. `carp` rather than `warn` so the
-# diagnostic blames the caller holding the bad config, not this module.
-#
-# ROOT-DEPENDENT, and stated because a sibling claim in this module is not:
-# load_config resolves the git root from the process's cwd, so unlike the rest
-# of closure_refusal this read depends on where the caller was standing. The
-# cache below is unkeyed, so a process that changed root mid-run would inherit
-# the first root's policy. Both are boundaries rather than live defects — every
-# caller is a one-shot CLI — and both are recorded rather than designed around.
-sub _refuse_on_states {
-    return $_refuse_on_states_cache if $_refuse_on_states_cache;
-
-    my $key = 'workflow.closure.refuse-on-states';
-    my $config = load_config();
-
-    unless ($config) {
-        # load_config wraps decode_json in a bare eval and returns undef, so an
-        # unparseable cwf-project.json is otherwise indistinguishable from an
-        # unconfigured project — and silently drops a configured strictness back
-        # to the floor. Only the FIRST of those is a fault, which is why this
-        # asks whether a file exists at all.
-        carp "closure gate: cwf-project.json could not be read; $key ignored"
-            if config_file_present();
-        return $_refuse_on_states_cache = [];
-    }
-
-    my $raw = $config->{workflow} && ref $config->{workflow} eq 'HASH'
-            && $config->{workflow}{closure} && ref $config->{workflow}{closure} eq 'HASH'
-            ? $config->{workflow}{closure}{'refuse-on-states'}
-            : undef;
-    return $_refuse_on_states_cache = [] unless defined $raw;
-
-    unless (ref $raw eq 'ARRAY') {
-        carp "closure gate: $key must be an array; ignoring it";
-        return $_refuse_on_states_cache = [];
-    }
-
-    my @tokens;
-    for my $i (0 .. $#$raw) {
-        my $entry = $raw->[$i];
-        unless (defined $entry && !ref $entry) {
-            carp "closure gate: $key entry $i is not a string; ignoring that entry";
-            next;
-        }
-        my $tok = lc $entry;
-        $tok =~ s/\A\s+//;
-        $tok =~ s/\s+\z//;
-        unless ($REFUSE_VOCABULARY{$tok}) {
-            carp "closure gate: $key entry $i is not a recognised state"
-               . " (expected one of: "
-               . join(', ', sort keys %REFUSE_VOCABULARY)
-               . "); ignoring that entry";
-            next;
-        }
-        push @tokens, $tok;
-    }
-
-    return $_refuse_on_states_cache = \@tokens;
-}
-
-# Does a recorded state match a configured token?
-#
-# NOT a colon split — that rule was written against a premise the corpus refutes.
-# Measured over implementation-guide/: 446 bare `findings`, 288 `no findings`, 33
-# `error`, 15 `deferred`, and every qualified line uses an em-dash, period,
-# comma, arrow or parenthesis. Zero are colon-qualified. A colon split would have
-# closed a round recording `findings — <reason>`.
-#
-# The token must be the whole value, or be followed by a NON-ALPHANUMERIC, so
-# `findings` cannot match `no findings` (it is not a prefix of it) and cannot
-# match a longer word beginning with it.
-#
-# %REVIEW_TERMINAL is deliberately NOT loosened this way: it stays an exact
-# lookup on the whole value. Loosening THAT match would make
-# `no findings: <any reason>` terminal for every lens in every phase, deleting
-# the closed-token-set guarantee the review anchor rests on.
-sub _state_matches {
-    my ($state, $token) = @_;
-    return 0 unless defined $state;
-    my $lc = lc $state;
-    return 1 if $lc eq $token;
-    return 1 if $lc =~ /\A\Q$token\E[^a-z0-9]/;
-    return 0;
 }
 
 # --- The normalising write path ---------------------------------------------
@@ -7132,26 +5330,6 @@ sub _task_reference_set {
         }
     }
 
-    _write_normalised($file_path, $lines);
-    return 1;
-}
-
-# The removal twin of _task_reference_set: the section's line for $loose_re, the
-# one its reader takes, deleted. A line outside the section is left for the
-# reader to call invalid, as the setter leaves it. 1 when the file changed.
-sub _task_reference_delete {
-    my ($file_path, $loose_re) = @_;
-    my ($lines, $normalised) = _read_normalised_for_write($file_path);
-    my $loc = task_reference_locate($lines, $loose_re);
-    _refuse(io => "$file_path: $loc->{cut}; remove the heading inserted inside"
-                . " ## Task Reference, or close the fence, then re-run")
-        if defined $loc->{cut};
-    croak "No ## Task Reference section in $file_path" unless defined $loc->{insert};
-    unless (defined $loc->{in_idx}) {
-        _write_normalised($file_path, $lines) if $normalised;
-        return 0;
-    }
-    splice @$lines, $loc->{in_idx}, 1;
     _write_normalised($file_path, $lines);
     return 1;
 }

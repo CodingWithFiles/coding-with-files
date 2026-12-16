@@ -17,7 +17,7 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(run_cmd read_file write_file);
+use CWFTest::Fixtures qw(run_cmd read_file write_file baseline_line waive_seed);
 CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
@@ -35,18 +35,21 @@ sub fixture {
     git_ok($repo, 'init', '-q', '--initial-branch=main');
     git_ok($repo, 'config', 'user.email', 'test@example.com');
     git_ok($repo, 'config', 'user.name',  'Test');
+    my $base = baseline_line($repo);
+    write_file("$repo/.gitignore", ".cwf/task-stack\n");    # as an install writes it
     write_file("$repo/implementation-guide/cwf-project.json",
                qq({ "versioning": { "major_minor": "v1.0" } }\n));
     write_file("$task/a-task-plan.md",
                "# Plan\n\n## Task Reference\n- **Branch**: bugfix/294-demo\n"
-             . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
+             . "- **Template Version**: 2.2\n$base\n## Status\n**Status**: Finished\n");
     write_file("$task/f-implementation-exec.md",
-               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n"
+               "# Exec\n\n## Task Reference\n- **Template Version**: 2.2\n"
              . "- **Reviewers launched**: security\n\n"
              . "## Security Review\n\n**State**: no findings\n\n"
              . "## Status\n**Status**: Testing\n");
     git_ok($repo, 'add', '-A');
     git_ok($repo, 'commit', '-q', '-m', 'seed');
+    waive_seed($repo, $task);
     write_file("$repo/.cwf/task-stack", "294-bugfix-demo\n");
     return $repo;
 }
@@ -78,18 +81,6 @@ subtest 'TC-A1: a valid attribution is the sole final paragraph' => sub {
     my @paras = split /\n\n/, $msg =~ s/\n+\z//r;
     is($paras[-1], "Co-developed-by: $ATTR", 'and is the only line of the final paragraph');
     unlike($msg, qr/Co-Authored-By|Signed-off-by/i, 'no other attribution');
-};
-
-subtest '318 FR11: an unread State line is warned of by file and line, never echoed' => sub {
-    my $repo = fixture();
-    my $f = "$repo/$TP/f-implementation-exec.md";
-    my $t = read_file($f);
-    write_file($f, $t =~ s/(## Status)/## Robustness Review\n\n**state** SECRET-TEXT\n\n$1/r);
-    git_ok($repo, 'add', '-A');
-    git_ok($repo, 'commit', '-q', '-m', 'unread line');
-    my ($rc, undef, $err) = run_helper($repo, $TP, 'f', 'why', "--co-developed-by=$ATTR");
-    like($err, qr/state line not read: \S*f-implementation-exec\.md:\d+ \(malformed\) — /, 'named by file, line and class');
-    unlike($err, qr/SECRET-TEXT/, 'and the line\'s text is never echoed');
 };
 
 subtest 'TC-A1b: real model-id shapes are accepted' => sub {

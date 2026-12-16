@@ -20,13 +20,6 @@ our %EXEMPT = (
         # child's STDOUT is /dev/full and its STDERR a file; run_cmd captures both.
         { sub => '', call => qr/\Aopen STDOUT, '>', '\/dev\/full'\z/ },
         { sub => '', call => qr/\Aopen STDERR, '>', "\$leaf\/err\.txt"\z/ },    ],
-    't/closure-gate.t' => [
-        # LC-40: the stub probe's stderr reaches the gate's caller; the parent's
-        # own STDERR is redirected to a log, then restored, as t/common.t does.
-        { sub => '', call => qr/\Aopen my \$olderr, '>&', \\\*STDERR\z/ },
-        { sub => '', call => qr/\Aopen STDERR, '>', \$log\z/ },
-        { sub => '', call => qr/\Aopen STDERR, '>&', \$olderr\z/ },
-    ],
     't/common.t' => [
         # capture_git's stdin disposition: the parent's own STDIN must be a feed
         # the child could eat, then restored.

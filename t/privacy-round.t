@@ -171,64 +171,43 @@ subtest 'TC-3.4: discarding a round' => sub {
     like($why // '', qr/symlink is never followed/, 'a symlinked run directory: refused');
     unlink "$phase_dir/$link";
 
-    my $before = CWF::TaskState::counted_rounds($task_dir, 'changeset', 'f',
-                                                "$task_dir/f-implementation-exec.md");
+    # Task 324: a committed round is sealed history; only an unsealed one goes.
     ($plan, $why) = CWF::Privacy::discard_plan($repo, %a);
-    ok($plan, 'a round whose report holds a term: may be discarded') or diag $why;
+    like($why // '', qr/is sealed/, 'a committed round: refused');
+    my $unsealed = 'abcdefabcdef-1700000005';
+    preserved($repo, $unsealed, "the reviewer saw $TERM\n");
+    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a, key => $unsealed);
+    ok($plan, 'an unsealed round whose report holds a term: may be discarded') or diag $why;
     like(join("\n", @{ $plan->{reports} || [] }), qr/security\.md/, 'naming the report');
     unlike(join("\n", @{ $plan->{reports} || [] }), qr/\Q$TERM\E/, 'never the term');
+    my ($ok, $awhy) = CWF::Privacy::discard_apply($repo, $plan, %a, key => $unsealed);
+    ok($ok, 'and is discarded') or diag $awhy;
+    ok(!-e "$phase_dir/$unsealed", 'the run directory is gone');
 
-    # An injected failure after the record write: the round stays counted, and a
-    # re-run finishes the removal.
-    mkdir "$phase_dir/$key/obstacle" or die;
-    my ($ok, $awhy) = CWF::Privacy::discard_apply($repo, $plan, %a);
-    ok(!$ok, 'a removal that fails part-way reports it') and like($awhy, qr/obstacle/, 'naming the cause');
-    my ($keys) = CWF::TaskState::run_record_keys($task_dir, 'f', kind => 'discarded');
-    ok($keys->{$key}, 'the key was recorded first');
-    rmdir "$phase_dir/$key/obstacle";
-    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a);
-    ok($plan && $plan->{resume}, 'a re-run resumes') or diag $why;
-    ($ok, $awhy) = CWF::Privacy::discard_apply($repo, $plan, %a);
-    ok($ok, 'and finishes') or diag $awhy;
-    ok(!-e "$phase_dir/$key", 'the run directory is gone');
-    is(CWF::TaskState::counted_rounds($task_dir, 'changeset', 'f', "$task_dir/f-implementation-exec.md"),
-       $before, 'the discarded round still counts towards the limit');
-    ($plan) = CWF::Privacy::discard_plan($repo, %a);
-    ok($plan && $plan->{gone}, 'a third run says it is already discarded');
+    # f- round 3: a failure names the finish by hand, as a path, never a command.
+    my $part = 'abcdefabcdef-1700000006';
+    preserved($repo, $part, "the reviewer saw $TERM\n");
+    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a, key => $part);
+    ok($plan, 'another unsealed round may be discarded') or diag $why;
+    mkdir "$phase_dir/$part/sub" or die;
+    ($ok, $awhy) = CWF::Privacy::discard_apply($repo, $plan, %a, key => $part);
+    ok(!$ok, 'a run directory holding a directory: not removed');
+    like($awhy // '', qr{finish by hand: remove \S+/changeset-reviews/implementation-exec/\Q$part\E and stage its removal\z},
+         'naming the directory left to remove');
+    unlike($awhy // '', qr/git add/, 'and no command to paste');
+    rmdir "$phase_dir/$part/sub";
 
-    # A gone round still finishes its staging (f- round 3, robustness-3).
-    ($ok, $awhy) = CWF::Privacy::discard_apply($repo, $plan, %a);
-    ok($ok, 'finishing a gone round succeeds') or diag $awhy;
-
-    # A discard counts in a v2.1 task too (robustness-2).
-    my $wf = "$task_dir/f-implementation-exec.md";
-    write_file($_, must_read_text($_) =~ s/Template Version\*\*: 2\.2/Template Version**: 2.1/r)
-        for $wf, "$task_dir/a-task-plan.md";
-    is(CWF::TaskState::counted_rounds($task_dir, 'changeset', 'f', $wf), $before,
-       'in a v2.1 task, the discarded round still counts');
-    write_file($_, must_read_text($_) =~ s/Template Version\*\*: 2\.1/Template Version**: 2.2/r)
-        for $wf, "$task_dir/a-task-plan.md";
-
-    # A round an owner decision names is kept, read through the owner-record
-    # reader (misalignment-4, improvements-2, best-practice-1): a re-review with
-    # no digest; a waiver, also once superseded (a superseded waiver keeps its
-    # round; a superseded re-review keeps none, so names no round).
-    my $named = 'abcdefabcdef-1700000005';
-    preserved($repo, $named, "the reviewer saw $TERM\n");
-    CWF::TaskState::code_review_disposition_set($wf, kind => 're-review', round => $named);
-    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a, key => $named);
-    like($why // '', qr/owner decision/, 'a round a digest-less re-review names: refused');
-    my $waived = 'abcdefabcdef-1700000006';
-    preserved($repo, $waived, "the reviewer saw $TERM\n");
-    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
-                                                  key => $waived);
-    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $waived,
-        round_digest => $rec->{digest}, reason => 'owner accepts');
-    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a, key => $waived);
-    like($why // '', qr/owner decision/, 'a waived round: refused');
-    CWF::TaskState::code_review_disposition_set($wf, kind => 're-review', round => $clean);
-    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a, key => $waived);
-    like($why // '', qr/owner decision/, 'and once that waiver is superseded: still refused');
+    my $stuck = 'abcdefabcdef-1700000007';
+    preserved($repo, $stuck, "the reviewer saw $TERM\n");
+    ($plan, $why) = CWF::Privacy::discard_plan($repo, %a, key => $stuck);
+    ok($plan, 'a third unsealed round may be discarded') or diag $why;
+    CWFTest::Fixtures::write_file("$repo/.git/index.lock", '');
+    ($ok, $awhy) = CWF::Privacy::discard_apply($repo, $plan, %a, key => $stuck);
+    unlink "$repo/.git/index.lock";
+    ok(!$ok, 'a staging failure: reported');
+    like($awhy // '', qr{staging it failed: stage the removal under \S+/changeset-reviews/implementation-exec\z},
+         'naming the path to stage');
+    unlike($awhy // '', qr/git add/, 'and no command to paste');
 
     my ($rc, $out, $err) = run_cmd({ chdir => $repo, stdin => '' },
         "$REPO/.cwf/scripts/command-helpers/cwf-review-round-discard", '--task-num=9',
@@ -257,32 +236,34 @@ subtest 'TC-3.2: a location in a sealed body, with no scanner' => sub {
     $step = CWF::Privacy::privacy_step($repo, paths => [$rel]);
     is($step->{exit}, 6, 'an unlocatable region: the whole file is checked, and stops');
 
-    git_must($repo, 'add', '-A');
-    git_must($repo, 'commit', '-q', '-m', 'round');
+    # Left uncommitted: only an unsealed round is discarded (Task 324).
     my ($plan, $why) = CWF::Privacy::discard_plan($repo, task_dir => "$repo/implementation-guide/9-feature-x",
         task_num => '9', family => 'changeset', phase => 'implementation-exec', key => $key);
     ok($plan, 'with no scanner, a round holding a location may be discarded') or diag $why;
     unlike(join("\n", @{ ($plan // {})->{reports} || [] }), qr/\Q$tmp\E/, 'never naming the location');
 };
 
-subtest 'TC-3.1/3.2: the producer runs the step; --probe does not' => sub {
+subtest 'TC-3.1/3.2: the producer runs the step' => sub {
     my $tmp  = tempdir(CLEANUP => 1);
     my $repo = create_git_repo($tmp, unborn => 1) or die;
     my $home = $ENV{CWFTEST_PRIVACY_HOME} or return plan skip_all => 'no test privacy home';
     my $task = "$repo/implementation-guide/1-bugfix-fix-thing";
-    write_file("$task/a-task-plan.md", "# Plan\n\n## Task Reference\n- **Branch**: bugfix/1-fix-thing\n"
-                                     . "- **Template Version**: 2.1\n\n");
     write_file("$repo/README.md", "seed\n");
     git_must($repo, 'add', '-A');
     git_must($repo, 'commit', '-q', '-m', 'seed');
+    # An exec run needs a baseline and reviews committed work only (Task 324).
+    write_file("$task/a-task-plan.md", "# Plan\n\n## Task Reference\n- **Branch**: bugfix/1-fix-thing\n"
+                                     . CWFTest::Fixtures::baseline_line($repo)
+                                     . "- **Template Version**: 2.2\n\n");
+    git_must($repo, 'add', '-A');
+    git_must($repo, 'commit', '-q', '-m', 'plan');
     git_must($repo, 'branch', '-M', 'main');
     git_must($repo, 'checkout', '-q', '-b', 'bugfix/1-fix-thing');
     my $helper = "$REPO/.cwf/scripts/command-helpers/security-review-changeset";
     write_file("$repo/notes.md", "see $home/x\n");
-    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $helper, '--phase-stem=implementation-exec',
-                                   '--probe', '--task-num=1');
-    is(must_read_text("$repo/notes.md"), "see $home/x\n", '--probe leaves the tree byte-identical');
-    ($rc, $out, $err) = run_cmd({ chdir => $repo }, $helper, '--phase-stem=implementation-exec');
+    git_must($repo, 'add', '-A');
+    git_must($repo, 'commit', '-q', '-m', 'notes');
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $helper, '--phase-stem=implementation-exec');
     is($rc, 0, 'a clear finding fixed: the round opens') or diag $err;
     is(must_read_text("$repo/notes.md"), "see ~/x\n", 'the window file is fixed before capture');
     like($err, qr/privacy: fixed notes\.md/, 'and named');
@@ -293,6 +274,8 @@ subtest 'TC-3.1/3.2: the producer runs the step; --probe does not' => sub {
     write_file("$repo/kept.md", "see $home/y\n");
     write_file("$repo/.cwf/security/script-hashes.json", JSON::PP->new->encode(
         { docs => { t => { path => 'kept.md', sha256 => '0' x 64 } } }));
+    git_must($repo, 'add', '-A');
+    git_must($repo, 'commit', '-q', '-m', 'kept');
     ($rc, $out, $err) = run_cmd({ chdir => $repo }, $helper, '--phase-stem=implementation-exec');
     is($rc, 6, 'a location in a hash-tracked file: privacy-stop (exit 6)');
     like($err, qr/privacy-stop/, 'saying so') and unlike($out, qr/wrote \d+ lines/, 'with no round');
@@ -306,23 +289,6 @@ subtest 'TC-3.5: the privacy lens in the roster' => sub {
        'expected from Task 318');
     ok(!(grep { $_ eq 'Privacy' } @{ CWF::TaskState::expected_lenses('f', 317) }),
        'not before it (earlier records were reviewed before the lens existed)');
-
-    my $tmp = tempdir(CLEANUP => 1);
-    my $repo = create_git_repo($tmp, unborn => 1) or die;
-    my $file = "$repo/implementation-guide/318-feature-x/f-implementation-exec.md";
-    my $wf = sub {
-        write_file($file, "# F\n\n## Task Reference\n- **Template Version**: 2.2\n"
-                 . "- **Reviewers launched**: $_[0]\n\n## Security Review\n\n**State**: no findings\n\n"
-                 . "## Status\n**Status**: In Progress\n");
-    };
-    $wf->('security');
-    my ($round) = do { local $SIG{__WARN__} = sub {}; CWF::TaskState::_judge_round($file, $repo, 'f') };
-    is($round, 'undecidable', 'a round with no privacy lens does not close');
-    ok(defined do { local $SIG{__WARN__} = sub {}; CWF::TaskState::closure_refusal($file, 'f') },
-       'closure refuses it');
-    $wf->('security,privacy');
-    ($round) = do { local $SIG{__WARN__} = sub {}; CWF::TaskState::_judge_round($file, $repo, 'f') };
-    isnt($round, 'undecidable', 'with the privacy lens launched it is judged as usual');
 };
 
 done_testing();

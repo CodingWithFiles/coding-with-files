@@ -420,8 +420,8 @@ place that records it.
 converged reader ends a section at the next heading of the same or higher level,
 so a `# x` typed inside `## Task Reference` or inside the last `## Plan Review`
 block ends it early. Where that would read as absence and widen or close
-something, it is named instead: `<cut-short Task Reference>` (anchor and roster
-readers, and the three Task Reference writers refuse); `level1-in-block` and
+something, it is named instead: `<cut-short Task Reference>` (Task Reference
+readers refuse); `level1-in-block` and
 `orphan-state` (the review round reads undecidable and closure is refused).
 
 `CWF::Common::md_section` answers "where does this section end" too, so it is on

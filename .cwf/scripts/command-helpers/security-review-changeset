@@ -82,20 +82,11 @@
 # Usage:
 #   security-review-changeset --phase-stem=<stem> [--task-num=NUM]
 #                             [--max-lines=N] [--verbose]
-#   security-review-changeset --probe --phase-stem=implementation-exec|testing-exec
-#                             --task-num=NUM
 #
-# --probe (Task 302.4): the closure gate's question, "is there content after the
-#   last review round's end?". It resolves that end with step 0's own record
-#   builder (latest_end, gate acceptance), builds E from it, and prints ONE line:
-#   `post-round files <n> worktree <n> index <n> integrity <n>`, or
-#   `end-unusable <reason>` (integrity: changed integrity-relevant paths, Task 305)
-#   (a @DECLINE_REASONS token). It writes no .out, marker or ref, applies no cap
-#   and no third-round stop, and uses its own private index. Exit 0, or 1 on any
-#   error. The worktree side is E against the end; the index side counts a path
-#   whose live-index entry differs from HEAD and from the end. The wf file is
-#   compared masked, and BACKLOG.md as a parsed tree less the entries a `backlog`
-#   flag created.
+# A phase that keeps rounds (v2.2) reviews committed work from its chain's seal
+# tip to HEAD (Task 324): uncommitted work under review, untracked included,
+# refuses (exit 1, `uncommitted`), and the context block's `# end <sha>` names
+# the reviewed end the preserve step seals. A v2.1 task refuses: migrate it.
 #   <stem> is a phase stem of the installed template set
 #   (CWF::TaskLayout::known_phase_stems).
 #
@@ -132,15 +123,13 @@
 #     building E, etc.)
 #   2 production-weighted (code) line count exceeds --max-lines. The full .out
 #     and its confirmation are already written, so the caller can recover the
-#     path and read the `# breach` record for its `--window`. NO reviewer runs —
-#     not on the code and not on the docs. The exec skill records the halt and
-#     stops for the owner to pick a route (Task 275).
-#   3 third-round-needs-owner (testing-exec, not --probe): two rounds already,
-#     and no verified Re-review owner record names the latest. Nothing is
-#     written and no reviewer runs; the owner chooses waive or re-review.
+#     path. NO reviewer runs — not on the code and not on the docs. The exec
+#     skill records nothing and stops for the owner: a waiver, or split the work.
+#   3 round-limit-reached: nothing is written and no reviewer runs; the owner
+#     waives the range.
 #   4 the third-round count failed: the rounds could not be counted. Nothing is
 #     written; never read as "proceed". Put it to the owner.
-#   5 privacy-ask (not --probe; Task 317, c- C2): the privacy step fixed what it
+#   5 privacy-ask (Task 317, c- C2): the privacy step fixed what it
 #     could and lists, on stderr, findings that need the owner's judgement (and
 #     acceptance lines the owner's ledger does not vouch for). No round is
 #     opened. Put each to the owner, record the answer, run this again.
@@ -165,7 +154,7 @@ use CWF::IO qw(decode_text display encode_text init_script print_bytes read_byte
 use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::TaskState qw(anchor_get latest_end phase_round_records round_shape round_phase round_letter
                       round_record_of_wf code_review_disposition_get resolutions_read
-                      third_round_refusal closure_refusal_explain review_record_masked_hash
+                      third_round_refusal review_record_masked_hash
                       stem_round resolves_findings round_family previous_round
                       shared_rounds records_windows latest_run run_record_keys waiver_cover);
 use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
@@ -292,15 +281,7 @@ sub _builtin_review_excludes {
             # Run-directory contents only (Task 322, D6b): the phase-level run
             # records (CWF::TaskState::run_record_names) stay in review, so a
             # new or changed one shows in the next changeset.
-            # The post-round probe also leaves out the phase-level run records:
-            # an owner's discard, or the migration's record, written
-            # after the round is not content the round should have reviewed,
-            # and reading it as such would refuse the phase it unblocks. The
-            # next changeset still carries them.
-            my @rules = ("$p/**/$family-reviews/*/*/**",
-                         $o{probe} ? (map { "$p/**/$family-reviews/*/$_" }
-                                      CWF::TaskState::run_record_names()) : ());
-            for my $rule (@rules) {
+            for my $rule ("$p/**/$family-reviews/*/*/**") {
                 # Re-checked against $SAFE_RULE even though every component is
                 # already constrained: this is the one place a config-derived
                 # string reaches a pathspec, and the check costs nothing.
@@ -332,8 +313,7 @@ my $DEFAULT_MAX_LINES = 1000;
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
-my %opt = (phase_stem => undef, task_num => undef, max_lines => undef, verbose => 0, probe => 0,
-           measure => 0);
+my %opt = (phase_stem => undef, task_num => undef, max_lines => undef, verbose => 0, measure => 0);
 my $old_wf_step;
 for my $arg (@ARGV) {
     if    ($arg =~ /\A--phase-stem=(.+)\z/) { $opt{phase_stem} = $1 }
@@ -341,7 +321,6 @@ for my $arg (@ARGV) {
     elsif ($arg =~ /^--task-num=(.+)$/)  { $opt{task_num} = $1 }
     elsif ($arg =~ /^--max-lines=(.+)$/) { $opt{max_lines} = $1 }
     elsif ($arg eq '--verbose')          { $opt{verbose} = 1 }
-    elsif ($arg eq '--probe')            { $opt{probe} = 1 }
     elsif ($arg eq '--measure')          { $opt{measure} = 1 }
     elsif ($arg eq '--help' || $arg eq '-h') {
         print_usage();
@@ -355,9 +334,9 @@ for my $arg (@ARGV) {
 
 # --measure (Task 312.4) always measures f-'s window, so it fixes the stem
 # itself, before the mandatory-stem check; a caller-chosen stem is refused.
-my $MEASURE_USAGE = "$PROG: --measure needs --task-num and takes no --phase-stem or --probe\n";
+my $MEASURE_USAGE = "$PROG: --measure needs --task-num and takes no --phase-stem\n";
 if ($opt{measure}) {
-    if (defined $opt{phase_stem} || defined $old_wf_step || $opt{probe} || !defined $opt{task_num}) {
+    if (defined $opt{phase_stem} || defined $old_wf_step || !defined $opt{task_num}) {
         warn $MEASURE_USAGE;
         exit 1;
     }
@@ -396,15 +375,6 @@ if (defined $opt{task_num} && $opt{task_num} !~ /^\d+(?:\.\d+)*$/) {
 # A bad CLI value is fatal (exit 1) — direct interactive input fails loud.
 if (defined $opt{max_lines} && $opt{max_lines} !~ /^[1-9]\d*$/) {
     warn "$PROG: invalid --max-lines '$opt{max_lines}' (expected a positive integer)\n";
-    exit 1;
-}
-
-# --probe (Task 302.4) measures one reviewed phase's post-round content for the
-# closure gate. It names its task: the gate passes the wf file's own number. The
-# step must keep rounds in that task's format version, checked once it resolves.
-my $PROBE_USAGE = "$PROG: --probe needs --task-num and a --phase-stem that keeps review rounds\n";
-if ($opt{probe} && !defined $opt{task_num}) {
-    warn $PROBE_USAGE;
     exit 1;
 }
 
@@ -466,10 +436,6 @@ unless (eval { $format_version = CWF::TaskPath::detect_format($task_dir);
 # family in v2.2 (D2); in a v2.1 task (deprecated, D8) only the exec rounds,
 # plan-mechanical-check the plan one.
 my $owns_round = defined $round_family && records_windows($round_family, $format_version);
-if ($opt{probe} && !$owns_round) {
-    warn $PROBE_USAGE;
-    exit 1;
-}
 
 # ---------------------------------------------------------------------------
 # Resolve the repo-relative task directory once. Everything path-shaped below
@@ -495,11 +461,11 @@ measure_and_exit() if $opt{measure};
 
 # ---------------------------------------------------------------------------
 # The third-round stop (Task 302.4, parent c- D-J), `g-` review-opening runs
-# only — never the probe. Before any write: no marker, no .out, no reviewer.
-# Exit 3: two rounds already, and no Re-review owner record names the latest.
+# only. Before any write: no marker, no .out, no reviewer.
+# Exit 3: round-limit-reached; the owner waives the range.
 # Exit 4: the rounds could not be counted; never read as "proceed".
 # ---------------------------------------------------------------------------
-if (!$opt{probe} && $owns_round && resolves_findings($round_letter, $task_dir)) {
+if ($owns_round && resolves_findings($round_letter, $task_dir)) {
     my $wf_abs = defined $phase_file && defined $top ? "$top/$phase_file" : undef;
     my ($class, $detail) = defined $wf_abs
         ? third_round_refusal($task_dir, $round_family, $round_letter, $wf_abs)
@@ -510,7 +476,9 @@ if (!$opt{probe} && $owns_round && resolves_findings($round_letter, $task_dir)) 
         exit 4;
     }
     if (defined $class) {
-        warn "$PROG: $class: " . closure_refusal_explain($class, $detail);
+        require CWF::Seal;
+        warn "$PROG: $class: " . CWF::TaskState::round_limit_text($class, $detail,
+            CWF::Seal::waive_line($task_num, $round_letter, CWF::Common::head_commit('.')));
         exit($class eq 'round-limit-invalid' ? 4 : 3);
     }
 }
@@ -522,7 +490,41 @@ if (!$opt{probe} && $owns_round && resolves_findings($round_letter, $task_dir)) 
 # record is indistinguishable from an ordinary in-flight task, forever.
 # ---------------------------------------------------------------------------
 my (@anchor_note, $anchor, $anchor_step);
-($anchor, $anchor_step) = resolve_anchor_recorded($phase_file, \@anchor_note);
+# Task 324 (c- D2): a phase that keeps rounds starts at its chain's seal tip,
+# and reviews committed work only.
+require CWF::Seal;
+my $chain = defined $round_letter ? CWF::Seal::chain_of($round_letter) : undef;
+my $seal_ctx;
+if ($owns_round && defined $chain) {
+    $seal_ctx = eval { CWF::Seal::task_context($task_info) };
+    ($anchor) = eval { CWF::Seal::tip($seal_ctx, $chain) } if $seal_ctx;
+    unless (defined $anchor) {
+        warn "$PROG: the seal chain cannot be read: " . ($@ =~ s/\s+\z//r) . "\n";
+        exit 1;
+    }
+    # Inside an eval: a bare die would exit with $!, which can read as exit 2 (over the cap).
+    my ($dirty, $untracked) = eval { CWF::Seal::changed_since($seal_ctx, 'HEAD', $chain) };
+    unless ($dirty) {
+        warn "$PROG: the work under review cannot be read: " . ($@ =~ s/\s+\z//r) . "\n";
+        exit 1;
+    }
+    if (@$untracked) {
+        warn "$PROG: uncommitted: untracked files under review ("
+           . join(', ', map { CWF::Common::printable($_) } @$untracked)
+           . "); commit each with cwf-seal work --add=<path>, or remove or ignore it, then run this again\n";
+        exit 1;
+    }
+    if (@$dirty) {
+        warn "$PROG: uncommitted: work under review differs from HEAD ("
+           . join(', ', map { CWF::Common::printable($_) } @$dirty)
+           . "); commit it with cwf-seal work, then run this again\n";
+        exit 1;
+    }
+    ($anchor_step, @anchor_note) = (0, 'seal-tip');
+}
+else { ($anchor, $anchor_step) = resolve_anchor_recorded($phase_file, \@anchor_note) }
+# The work under review (c- D1): every diff below is limited to it.
+my @CHAIN = $seal_ctx ? CWF::Seal::chain_specs($seal_ctx->{rel}, $chain) : (':(top)');
 unless (defined $anchor) {
     $anchor = resolve_anchor_from_baseline($task_dir);
     $anchor_step = 2 if defined $anchor;
@@ -544,19 +546,9 @@ my ($credit, $credit_why);
 # v2.2 (Task 302.6, D4): the previous round, from the one selector, read once
 # and before the new marker is written. Step 0's credit and the reviewers'
 # prior_round_lens_review inputs both come from this answer.
-my $prev_round = (!$opt{probe} && $owns_round && shared_rounds($format_version))
+my $prev_round = ($owns_round && shared_rounds($format_version))
     ? previous_round($task_dir, family => $round_family, phase => $round_token) : undef;
-if ($opt{probe}) {
-    # The probe (Task 302.4 Decision 1) resolves the gate's end with the same
-    # builder, and measures from it: excluded paths then reset to the end's own
-    # versions, so they cannot differ from it.
-    my ($tip, $why) = resolve_anchor_end('gate', $anchor);
-    unless (defined $tip) {
-        print "end-unusable $why\n";
-        exit 0;
-    }
-    ($anchor, $anchor_step, @anchor_note) = ($tip, 0, 'probe');
-}
+if (defined $seal_ctx) { $credit_why = 'sealed' }
 else {
     ($credit, $credit_why) = resolve_anchor_end('mark', $anchor);
     if ($credit) {
@@ -596,15 +588,13 @@ unless (defined $scratch) {
 # Only ENOENT means "no index yet": any other answer copied nothing, and a run
 # against an empty index would review every tracked file as added.
 # ---------------------------------------------------------------------------
-# The probe has its own name, so it can never replace a real run's index.
 # HEAD before the live index is copied into the private one (Task 305): any
 # commit after this read counts as one since the round, and one whose content
 # ends in E is excused by the decision's E filter, so reading early fails safe.
 # The cwd is the worktree top (chdir above).
 my $round_head = CWF::Common::head_commit('.');
 
-my $private_index = "$scratch/security-review-changeset-$opt{phase_stem}"
-                  . ($opt{probe} ? '-probe' : '') . '.index';
+my $private_index = "$scratch/security-review-changeset-$opt{phase_stem}.index";
 my $live_index = capture_git('rev-parse', '--path-format=absolute', '--git-path', 'index');
 chomp $live_index;
 unless ($live_index =~ m{\A/[^\n]*\z}) {
@@ -643,14 +633,14 @@ $ENV{GIT_INDEX_FILE} = $private_index;
 # The privacy step (Task 317, c- C2), before anything of the round is written:
 # clear privacy findings in the window are fixed by code, so the end tree and
 # the reviewers see fixed bytes; what code cannot fix stops the round (exit 6)
-# and what needs a judgement is put to the owner (exit 5). The probe writes
-# nothing, so it skips the step. Read through the private index, so the live
+# and what needs a judgement is put to the owner (exit 5). Read through the private index, so the live
 # one is never touched. The window is listed once, here, before any add (see
 # below); a fix edits only files already in it, so the lists still hold after.
 # ---------------------------------------------------------------------------
 my @changed   = list_changed_files($anchor);
-my @untracked = list_untracked_files();
-unless ($opt{probe}) {
+# Under a seal untracked work under review has already refused (`uncommitted`).
+my @untracked = $seal_ctx ? () : list_untracked_files();
+{
     my %seen;
     my @window = grep { !$seen{$_}++ } @changed, @untracked;
     require CWF::Privacy;
@@ -813,13 +803,6 @@ capture_git('reset', '-q', $anchor, '--', @$_) for argv_batches(@reset);
 
 my $end = write_tree();
 
-# The probe stops here: no run boundary, no .out, no marker, no ref, no cap.
-if ($opt{probe}) {
-    my ($files, $wt, $ix, $integrity) = probe_measure($anchor, $end, \@body_specs, $live_index);
-    print "post-round files $files worktree $wt index $ix integrity $integrity\n";
-    exit 0;
-}
-
 # --- Run boundary (Task 239) ------------------------------------------------
 # This script is the one thing that runs exactly once per changeset-review MAP,
 # so it owns the run boundary. Two jobs, both here:
@@ -940,6 +923,7 @@ my %block_args = defined $rel_task_dir
        production => $production,
        cap        => $opt{max_lines},
        over_cap   => $over_cap,
+       head       => $round_head,
        masked     => \%masked)
     : ();
 my @base_notes = (@$verdict_notes, upstream_notes($upstream, \@rules));
@@ -985,7 +969,7 @@ my $keepalive_failed = 0;
         if !defined $run && $opt{verbose};
     $keepalive_failed = keep_end_alive($marker, $task_num, $end) if defined $run;
     warn "$PROG: warning: HEAD cannot be read (unborn, or git refused); this round "
-       . "records no HEAD commit, so at the round limit the phase goes to the owner\n"
+       . "records no HEAD commit\n"
         if defined $run && !defined $marker->{head};
 }
 
@@ -1009,7 +993,7 @@ my $block = %block_args
 # prior .out. It dies on failure; map that to this script's warn+exit-1
 # convention.
 my $body = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
-                       '--no-textconv', $anchor, $end);
+                       '--no-textconv', $anchor, $end, '--', @CHAIN);
 $body .= "\n" if length $body && $body !~ /\n\z/;
 
 # THE COUNT IS THE BODY, NOT THE FILE. The block is now unconditional, so a
@@ -1124,12 +1108,8 @@ Options:
                    flag value here is fatal (exit 1). When the count exceeds the
                    effective cap, exit 2 (the .out file is already written).
   --verbose        On stderr, list the included paths after the summary line.
-  --probe          The closure gate's measurement (implementation-exec or
-                   testing-exec, with --task-num): prints one line,
-                   `post-round files <n> worktree <n> index <n> integrity <n>` or
-                   `end-unusable <reason>`, and writes no .out, marker or ref.
-  --measure        f-'s size for cwf-exec-size (with --task-num; no --phase-stem
-                   or --probe): prints one line, `measured <n> <start> <end>`
+  --measure        f-'s size for cwf-exec-size (with --task-num; no
+                   --phase-stem): prints one line, `measured <n> <start> <end>`
                    or `measurement failed: anchor missing|anchor rejected`, and
                    writes nothing. Exit 0, or 1 on a git error or a
                    cut-short Task Reference.
@@ -1815,156 +1795,6 @@ sub probe_end {
     $r->{decline} = !$ok ? 'probe-failed' : $type eq "tree\n" ? undef : 'end-not-a-tree';
 }
 
-# ---------------------------------------------------------------------------
-# The probe's measurement (Task 302.4, parent c- D-E): what differs from the
-# gate's end $tip, on two sides, under the changeset's own membership and
-# exclusions. Returns (files, worktree, index) counts.
-#
-#   worktree  E (built above from the working tree, anchored at $tip) against
-#             $tip: what the next round would see.
-#   index     the LIVE index, read only: a path counts when its entry differs
-#             from HEAD AND from $tip — what the checkpoint would commit that no
-#             reviewer saw. The wf file and the task's review trees are left to
-#             the worktree side: cwf-checkpoint-commit stages them from there.
-#
-# The wf file is compared masked (CWF::TaskState::review_record_masked_hash), so
-# recording the round is not itself a change. BACKLOG.md is compared as a parsed
-# tree, less the entries a `backlog` flag created (backlog_differs). Every git
-# failure exits 1 through capture_git: the gate reads that as a failed probe.
-# ---------------------------------------------------------------------------
-sub probe_measure {
-    my ($tip, $end_tree, $body_specs, $live_index) = @_;
-    my $letter = phase_letter_of(basename($phase_file));
-    my @special = ($phase_file, 'BACKLOG.md');
-    my @excl = (@$body_specs, map { ":(top,literal,exclude)$_" } @special);
-    my $flagged = backlog_flagged_uids($letter);
-
-    my %wt = map { $_ => 1 } grep { length } split /\0/,
-        capture_git('diff', '--name-only', '-z', '--no-renames', $tip, $end_tree, '--', ':(top)', @excl);
-    my $masked = sub { review_record_masked_hash($_[0], $letter, $task_num, $format_version) };
-    $wt{$phase_file} = 1
-        if $masked->(blob_at($tip, $phase_file)) ne $masked->(blob_at($end_tree, $phase_file));
-    $wt{'BACKLOG.md'} = 1
-        if backlog_differs(blob_at($tip, 'BACKLOG.md'), blob_at($end_tree, 'BACKLOG.md'), $flagged);
-
-    my @ix_excl = (@excl, map { ":(top,literal,exclude)$rel_task_dir/$_" }
-                          qw(changeset-reviews plan-reviews));
-    my $live = sub {
-        my ($out, $code, $detail) = CWF::Common::capture_git(
-            { stderr => 'inherit', env => { GIT_INDEX_FILE => $live_index, GIT_OPTIONAL_LOCKS => '0' } },
-            @NO_HOOKS, @_);
-        if ($code != 0) {
-            warn "$PROG: git @_ failed (code $code" . (defined $detail ? ": $detail" : '') . ")\n";
-            exit 1;
-        }
-        return $out;
-    };
-    # The one definition of a post-round index change: a live-index path staged
-    # (differing from HEAD) and differing from $tip. Unstaged work leaves the
-    # live index behind $tip, and that is no change. Shared with integrity_changed.
-    my $staged_vs_tip = sub {
-        my %vs_head = map { $_ => 1 } grep { length } split /\0/,
-            $live->('diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--', @_);
-        return grep { $vs_head{$_} } grep { length } split /\0/,
-            $live->('diff', '--cached', '--name-only', '-z', '--no-renames', $tip, '--', @_);
-    };
-    my %ix = map { $_ => 1 } $staged_vs_tip->(':(top)', @ix_excl);
-    my $staged_backlog = $live->('ls-files', '-z', '-s', '--', ':(top,literal)BACKLOG.md');
-    if ($staged_backlog =~ /\A[0-7]+ ([0-9a-f]{40,64}) 0\t/) {
-        my $ix_blob = capture_git('cat-file', 'blob', $1);
-        $ix{'BACKLOG.md'} = 1
-            if $ix_blob ne blob_at('HEAD', 'BACKLOG.md')
-            && backlog_differs(blob_at($tip, 'BACKLOG.md'), $ix_blob, $flagged);
-    }
-    my %all = (%wt, %ix);
-    return (scalar keys %all, scalar keys %wt, scalar keys %ix,
-            integrity_changed($tip, $staged_vs_tip));
-}
-
-# How many integrity-relevant paths (CWF::Validate::Security::integrity_set,
-# c- D5) differ from the round end $tip, in the working tree or the live index.
-# Measured apart from the changeset's membership, so an exclusion hides neither
-# an edit nor a new file; --no-renames counts both sides of a rename. A manifest that cannot be read is
-# `unreadable`, never 0: only the limit decision reads this field, and it sends
-# that phase to the owner; below the limit the gate is unchanged (FR1).
-sub integrity_changed {
-    my ($tip, $staged_vs_tip) = @_;
-    require Cwd;
-    require CWF::Validate::Security;
-    # The cwd is the worktree top (chdir above): the tree under review.
-    my $set = eval { CWF::Validate::Security::integrity_set(Cwd::getcwd(), $tip) };
-    if (my $e = $@) {
-        die $e unless CWF::Validate::Security::is_manifest_failure($e);
-        return 'unreadable';
-    }
-    my @spec = map { ":(top,literal)$_" } @$set;
-    # The working tree against $tip, through the private index, whose entries
-    # the E build reset to the round end over every active exclusion: an edit or
-    # deletion of a path tracked there shows, as its worktree differs from the
-    # reset entry. A path new since the round under an exclusion has no entry
-    # at all, so `diff` cannot list it: the untracked listing does. Every other
-    # untracked path was added to E; ignored ones are ignored_digest's. Such a
-    # file that already stood at the round end counts too: no record holds its
-    # content then, so the owner is asked, the safe direction.
-    my %hit = map { $_ => 1 } grep { length } split /\0/,
-        capture_git('diff', '--name-only', '-z', '--no-renames', $tip, '--', @spec);
-    $hit{$_} = 1 for grep { length } split /\0/,
-        capture_git('ls-files', '-z', '--others', '--exclude-standard', '--', @spec);
-    # The live index by probe_measure's own rule. A commit since the round is
-    # the decision's (CWF::TaskState::_committed_since), from the recorded HEAD.
-    $hit{$_} = 1 for $staged_vs_tip->(@spec);
-    return scalar keys %hit;
-}
-
-# A path's blob at a tree-ish, or '' when the tree-ish has no such path. Any
-# other git failure exits 1 (the probe then fails, which refuses).
-sub blob_at {
-    my ($treeish, $path) = @_;
-    my $entry = capture_git('ls-tree', '-z', $treeish, '--', $path);
-    return '' unless length $entry;
-    return '' unless $entry =~ /\A[0-7]+ blob ([0-9a-f]{40,64})\t/;
-    return capture_git('cat-file', 'blob', $1);
-}
-
-# The UIDs a `backlog` flag of this phase's latest round names (only a phase
-# that resolves findings has a resolutions record: v2.1 g-, every v2.2 round
-# phase). A record that cannot be read names none, so every BACKLOG.md change
-# counts — the safe direction.
-sub backlog_flagged_uids {
-    my ($letter) = @_;
-    my $family = window_family($letter);
-    return {} unless defined $family && resolves_findings($letter, $task_dir);
-    my ($runs) = phase_round_records($task_dir, family => $family, letter => $letter);
-    return {} unless $runs && @$runs;
-    my ($res) = resolutions_read($task_dir, family => $family, letter => $letter,
-                                 key => $runs->[-1]{key});
-    return {} unless $res;
-    return { map { $_->{uid} => 1 } grep { $_->{resolution} eq 'backlog' } @{ $res->{flags} } };
-}
-
-# Whether BACKLOG.md's newer octets differ from the reviewed end's, as parsed
-# trees, less the entries a `backlog` flag created: an entry is removed only when
-# a flag names its UID and the UID is absent at the end, and only from a
-# lossless parse. A parse with errors, a structure error, or a non-canonical
-# source counts as changed: a parse that drops regions could hide text.
-sub backlog_differs {
-    my ($end_octets, $new_octets, $flagged) = @_;
-    return 0 if $end_octets eq $new_octets;
-    require CWF::Backlog;
-    my @trees;
-    for my $o ($end_octets, $new_octets) {
-        my ($tree, $errs) = CWF::Backlog::parse_tree_string($o, 'backlog');
-        return 1 if @$errs || $tree->{_structure_invalid} || CWF::Backlog::canonical_diff($tree);
-        push @trees, $tree;
-    }
-    my %at_end = map { $_ => 1 } CWF::Backlog::valid_uids($trees[0]);
-    $trees[1]{entries} = [grep {
-        my $uid = CWF::Backlog::valid_uid($_);
-        !(defined $uid && $flagged->{$uid} && !$at_end{$uid})
-    } @{ $trees[1]{entries} }];
-    return CWF::Backlog::serialize_tree($trees[0]) eq CWF::Backlog::serialize_tree($trees[1]) ? 0 : 1;
-}
-
 # The `# credited` record's text (after `# credited `). On a credit, how much it
 # took out of the window: the files and lines from the steps 1-3 start to the tip.
 sub credited_text {
@@ -2046,7 +1876,7 @@ sub declared_rules {
     # and this doc section separates "declared in cwf-project.json" from "shipped
     # built in" precisely so a reader can tell them apart.
     my @builtin = $which eq 'review'
-        ? _builtin_review_excludes($cfg, 'builtin-review', probe => $opt{probe})
+        ? _builtin_review_excludes($cfg, 'builtin-review')
         : ();
     # Every early exit yields the built-ins, not the empty list: an absent,
     # unreadable or partial config is exactly the case the built-in default
@@ -2316,7 +2146,7 @@ sub rule_matches {
     # index; undef keeps the normal run's anchor-to-worktree match.
     my ($out, $ok) = capture_git_soft(
         'diff', '--name-only', '-z', $anchor, (defined $end ? $end : ()),
-        '--', ":(top,glob)$r->{rule}");
+        '--', ":(top,glob)$r->{rule}", grep { /\A:\([^)]*\bexclude\b/ } @CHAIN);
     return ([], 0) unless $ok;
     return ([ grep { length } split /\0/, $out ], 1);
 }
@@ -2549,6 +2379,7 @@ sub context_block_records {
         '#   note agent-closed <phase> <run-dir> <label>...|none',
         '#   note agent-closed undetermined <phase>',
         '#   cap production <n> cap <n> breach <yes|no>',
+        '#   end <sha>   (the reviewed end commit, which the seal commit\'s parent must be)',
         '# See .cwf/docs/skills/security-review.md for what each field means.',
     );
 
@@ -2680,6 +2511,8 @@ sub context_block_records {
     # and `$breach ? 'yes' : 'no'` would write a confident `no` there.
     push @out, sprintf('# cap production %d cap %d breach %s',
                        $production, $cap, $scrub->($over_cap ? 'yes' : 'no'));
+    # The commit this changeset ends at (Task 324): the seal's parent must be it.
+    push @out, '# end ' . $scrub->($a{head}) if defined $a{head};
 
     push @out, '# changeset-context: end';
     return (\@out, \@aside);
@@ -2850,7 +2683,7 @@ sub resolve_anchor_from_fallback {
 # ---------------------------------------------------------------------------
 sub list_changed_files {
     my ($anchor) = @_;
-    my $out = capture_git('diff', '--name-only', '-z', "$anchor");
+    my $out = capture_git('diff', '--name-only', '-z', "$anchor", '--', @CHAIN);
     return () unless length $out;
     my @paths = split /\0/, $out;
     return grep { length } @paths;
@@ -2960,7 +2793,7 @@ sub count_production_lines {
     my ($anchor, $end, $exclude, %o) = @_;
 
     my @argv = ('diff', '--numstat', '-z', '--no-color', '--no-renames',
-                '--no-textconv', $anchor, $end, '--', ':(top)', @$exclude);
+                '--no-textconv', $anchor, $end, '--', @CHAIN, @$exclude);
     my ($out, $ok) = $o{soft} ? capture_git_soft(@argv) : (scalar capture_git(@argv), 1);
     return () unless $ok;
     my ($total, $files) = (0, 0);

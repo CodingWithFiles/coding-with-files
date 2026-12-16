@@ -157,8 +157,15 @@ subtest 'TC-5 (refusals): security-review-changeset' => sub {
         }
     }
     # An accepted value under either name: the same outcome, a warning only on the old.
-    my ($root) = make_task();
+    my ($root, $dir) = make_task();
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($root);
+    # The producer reads seals, which needs a Baseline Commit (Task 324).
+    system('git', '-C', $root, 'config', 'user.name', 't') == 0 or die "git config failed";
+    system('git', '-C', $root, 'config', 'user.email', 't@t') == 0 or die "git config failed";
+    CWFTest::Fixtures::write_file("$dir/a-task-plan.md", "## Task Reference\n"
+        . "- **Template Version**: 2.2\n" . CWFTest::Fixtures::baseline_line($root)
+        . "\n## Status\n**Status**: Backlog\n");
+    system('git', '-C', $root, 'add', '--', $dir) == 0 or die "git add failed";
     system('git', '-C', $root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q',
            '-m', 'task') == 0 or die "git commit failed";
     system('git', '-C', $root, 'branch', '-q', '-M', 'main') == 0 or die "git branch failed";

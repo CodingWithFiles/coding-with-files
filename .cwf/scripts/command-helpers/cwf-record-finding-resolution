@@ -17,7 +17,7 @@
 # The flags live in the round's preserved run directory, as a digest-bound
 # `resolutions` record (CWF::TaskState::compose_resolutions), staged with the
 # round. Recording a finding again replaces its line, except a `raised` one: only
-# the owner's record (waive or re-review) answers a question the author raised.
+# the owner's waiver answers a question the author raised.
 #
 # SEEDED in the allowlist: it records the author's judgement, which the owner
 # accepted as a risk; it cannot record an owner answer.
@@ -265,8 +265,8 @@ if (defined $res) {
                     :                                                 undef;
     }
     if (my ($was) = grep { $_->[0] eq $lens && $_->[1] eq $finding } @flags) {
-        refuse("finding $lens/$finding was raised for the owner; only the owner's record"
-             . ' (waive or re-review) answers it')
+        refuse("finding $lens/$finding was raised for the owner; only the owner's waiver"
+             . ' answers it')
             if $was->[2] eq 'raised';
         @$was[2, 3] = ($res, $uid);
     }
@@ -310,7 +310,7 @@ if (!defined $res) {
 elsif ($res eq 'raised') {
     print "ask-user\n";
     print "owner-choice: finding $lens/$finding of round $key is raised for the owner"
-        . " — waive or re-review\n";
+        . "; the owner waives the range\n";
 }
 else {
     print "$PROG: recorded $res for $lens finding $finding in round $key\n";
@@ -353,7 +353,7 @@ C<BACKLOG.md> entry first and pass its UID; C<BACKLOG.md> is staged with the fla
 
 =item B<raised> — an important, truly ambivalent finding, or the security
 exception; the glossary's C<flag> entry (C<.cwf/docs/glossary.md#flag>)
-is the one statement of when to raise. Prints C<ask-user> and C<owner-choice: …>: put waive or re-review to the
+is the one statement of when to raise. Prints C<ask-user> and C<owner-choice: …>: put the waiver to the
 owner. A raised flag is not replaced by this helper.
 
 =item B<declined> — weighed and not worth fixing, in any round

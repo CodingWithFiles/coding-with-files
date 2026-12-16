@@ -1,0 +1,13 @@
+task 324 phase c
+start f5f982bf7e48ec99288abc3b04ffedb7dfae90d7
+end cb815ee315eedff600037d8a546373582a088ff1
+lens improvements findings 4 body 5925 b3c94fa81612
+lens misalignment findings 4 security 1 body 5912 f76a0d396db7
+lens robustness findings 6 body 6325 6d6123497bf1
+lens security findings 5 security 1,2,3,4,5 body 6428 f402ae84bde6
+lens privacy no findings
+lens best-practice findings 4 security 1 body 5200 b6c6e22842d3
+limit 3
+ignored cc3d768c64ef
+head aaff504e906280ec2d1052727f4805bc3db20f87
+digest cb9d034ae67c

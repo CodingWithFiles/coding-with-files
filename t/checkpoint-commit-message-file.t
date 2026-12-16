@@ -15,7 +15,8 @@ use Cwd qw(abs_path);
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../.cwf/lib";
-use CWFTest::Fixtures qw(run_cmd read_file write_file scratch_leaf $FREE_TEXT_PROBE);
+use CWFTest::Fixtures qw(run_cmd read_file write_file scratch_leaf $FREE_TEXT_PROBE
+                         baseline_line waive_seed);
 CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
@@ -37,16 +38,19 @@ sub fixture {
     git_ok($repo, 'config', 'user.name',  'Test');
     write_file("$repo/implementation-guide/cwf-project.json",
                qq({ "versioning": { "major_minor": "v1.0" } }\n));
+    my $baseline = baseline_line($repo);
+    write_file("$repo/.gitignore", ".cwf/task-stack\n");    # as an install writes it
     write_file("$task/a-task-plan.md",
                "# Plan\n\n## Task Reference\n- **Branch**: bugfix/294-demo\n"
-             . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
+             . "- **Template Version**: 2.2\n$baseline\n## Status\n**Status**: Finished\n");
     write_file("$task/f-implementation-exec.md",
-               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n"
+               "# Exec\n\n## Task Reference\n- **Template Version**: 2.2\n"
              . "- **Reviewers launched**: security\n\n"
              . "## Security Review\n\n**State**: no findings\n\n"
              . "## Status\n**Status**: Testing\n");
     git_ok($repo, 'add', '-A');
     git_ok($repo, 'commit', '-q', '-m', 'seed');
+    waive_seed($repo, $TP);
     write_file("$repo/.cwf/task-stack", "294-bugfix-demo\n");
     return ($repo, scratch_leaf($repo, 294) . '/why.txt');
 }

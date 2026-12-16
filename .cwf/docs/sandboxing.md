@@ -137,47 +137,36 @@ sandboxed by the OS — this is a Claude Code permission/hook gate, not an
 enforced boundary. The `dangerouslyDisableSandbox` escape hatch and the
 agent-reachability caveats above apply here too.
 
-## The code-review waiver: what authenticates it (nothing)
+## The code-review waiver: what authenticates it
 
-The over-cap halt (`.cwf/docs/skills/security-review.md` § "The over-cap halt")
-lets the owner waive a changeset's review: record that its code will not be
-reviewed, and advance the review anchor past it. The owner gives that choice
-through [Putting an owner choice](skills/security-review.md#putting-an-owner-choice).
+A waiver is a [seal](glossary.md#seal) the owner writes with `cwf-seal waive` from
+their own terminal ([Putting an owner choice](skills/security-review.md#putting-an-owner-choice)):
+it records that a range will not be reviewed, and moves the chain's tip past it.
 This section records what that waiver is, and is not, because it is a
 security-posture statement and belongs where the rest of this feature's honest
 limits are.
 
-**An agent can still take the waiver.** There is no separate authority, no
-second party, and no credential. Since Task 319 a dialog waiver is verified from
-the session transcript, and the owner route is denied to an agent's Bash call by
-name; the residuals of both are listed in that section. Neither makes the record
-more than a self-certification.
+**At the default signing level it is a convention, not a control.** The
+`TrustFiles` rule denies `cwf-seal waive` to the agent's Bash tool by name, but
+the agent could write the same commit with plain git. Nothing authenticates who
+wrote it.
 
-**Nothing authenticates it.** It is a self-certification bound to a digest. The
-digest covers the record's own lines, prefixed with the task number and phase
-letter taken from the file's path. An edit inside the record, or the record
-copied into another task, a subtask or a sibling phase, does not verify; the
-closure gate then refuses the phase, and only a fresh halt can be written over
-it. An edit elsewhere in the file leaves the record verifying. That is the whole
-of what the binding buys. It is not a signature, it proves nothing about *who*
-wrote it, and it does not survive as evidence that the risk was ever examined.
+**At any level the owner's waive runs in-repo code the agent can edit, outside
+the sandbox**; at the `required` level it also signs with the owner's key. The
+residuals are those of [Seal signing](skills/security-review.md#seal-signing):
+trust holds only while `cwf-seal` and `.cwf/lib/` are unchanged since the tip,
+committed and in the working tree, and the owner checks both in plain git before
+waiving.
 
-**Two things it does not detect**, both accepted residual risks: deletion of the
-whole disposition section, and replay of an earlier honest record from the same
-file's history. An in-file control cannot close replay; that would need a store
-outside the record. What each covers is in
-[What the record's binding detects](skills/security-review.md#what-the-records-binding-detects).
-
-**What it does buy is a record**: which route was taken, on what stated reason,
-over which measured window (anchor sha, phase, production count), in a file
-under version control, surfaced again at the retrospective by
-`status-aggregator-v2.1`. That is the difference between an accepted risk and an
-unnoticed one, and it is the only claim made for it.
+**What it does buy is a record**: a commit naming its range, in history under
+version control, listed by `git log --grep='^CwF-Seal:'`. That is the difference
+between an accepted risk and an unnoticed one, and it is the only claim made for
+it at the default level.
 
 **Detection, not prevention** — the same posture as everything else on this
 page. The structural asymmetry is what the design leans on rather than the
-guard: reviewing costs nothing extra, waiving costs a distinct command with a
-mandatory reason that lands in a file a human reads.
+guard: reviewing costs nothing extra, waiving costs a distinct command the
+owner runs, which leaves a commit naming its range in history.
 
 **Owner acceptance (2026-09-09).** The trade-off above is accepted knowingly for
 CwF's single-developer scope: a second party to authenticate against does not

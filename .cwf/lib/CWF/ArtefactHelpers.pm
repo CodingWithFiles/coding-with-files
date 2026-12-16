@@ -518,9 +518,16 @@ sub stage_refusal {
 # Returns ($status, $stderr).
 sub _git_add_with_lock_retry {
     my ($paths) = @_;
+    return git_with_lock_retry({}, '--literal-pathspecs', 'add', '--', @$paths);
+}
+
+# The same retry for any git command: %$opt goes to capture_git (chdir, a
+# further env), stdout merged with stderr. Returns ($status, $output).
+sub git_with_lock_retry {
+    my ($opt, @args) = @_;
     for my $attempt (1, 2) {
         my ($err, $status) = CWF::Common::capture_git(
-            { env => { LC_ALL => 'C' }, stderr => 'merge' }, '--literal-pathspecs', 'add', '--', @$paths);
+            { %$opt, env => { %{ $opt->{env} // {} }, LC_ALL => 'C' }, stderr => 'merge' }, @args);
         return ($status, $err) if defined $status && $status == 0;
         return ($status, $err) if $attempt == 2;
         return ($status, $err)

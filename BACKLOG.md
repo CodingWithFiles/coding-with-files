@@ -9761,32 +9761,6 @@ In `.cwf/scripts/command-helpers/task-workflow.d/delete`, Check 9 (unmerged work
 
 In a repository created with `git init --separate-git-dir`, `git worktree list --porcelain` reports the git dir itself as the main worktree. Check 7 of `.cwf/scripts/command-helpers/task-workflow.d/delete` compares each worktree holding the task branch against `git rev-parse --show-toplevel`, so with the task branch checked out in the main tree it refuses: "task branch ... is checked out in worktree <git dir>; remove the worktree before deleting". Workaround: check out another branch first. Predates Task 284 (Check 7 was not changed there). Reproduced by t/task-workflow-delete-merged.t TC-22 without its `checkout main`.
 
-## Task: Exec-phase edits made after the last review round pass the checkpoint unreviewed
-
-### UID: y3G2sphql0mJRGU8rJqBDA
-### Task-Type: chore
-### Priority: High
-### Identified in: Task 284 retrospective (j-retrospective.md)
-
-When an exec phase applies fixes after its final changeset review round and then closes, `cwf-checkpoint-commit` records the next Review Anchor at the new checkpoint, so the following phase's changeset starts past those edits and no reviewer ever sees them. Task 284 closed implementation exec after round 4 with hardening edits applied; testing exec's changeset held only its own wf file, and an owner-requested supplementary review of the committed code then found a real fail-open (a merged task with a symlinked directory was deleted). Options: have the checkpoint refuse (or warn) when code changed after the last recorded round's changeset, or anchor the next phase at the last reviewed state rather than the checkpoint. Record which, and make the check mechanical.
-
-## Task: Fixes made after an exec changeset review reach the checkpoint unreviewed
-
-### UID: Zx8GRf2Ajcg8sbCmxzf-Zw
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 285 retrospective (recurrence of Task 284)
-
-In `cwf-implementation-exec`, fixes made after the changeset review round (acting on its findings) are committed in the same `cwf-checkpoint-commit` as the reviewed code. The checkpoint records that commit as the next phase's Review Anchor, so the fix diff sits BEFORE every later changeset window: no reviewer ever reads it. The next phase's review sees only its own files.
-
-It has happened two tasks running. In Task 284 an owner-requested supplementary review of the unreviewed edits found one more fail-open (CHANGELOG, Task 284 Deviations). In Task 285 the fixes for three real defects (TaskLayout `explained`, the migration's walk-failure handling, the phase-set writer's validation) went unreviewed, and f- wrongly claimed g-'s review would cover them.
-
-A skill instruction to "re-run the review" is prose an agent skips. Make it structural:
-- Option A: when an exec phase's working tree changes after the classify, `cwf-checkpoint-commit` refuses (or the anchor does not advance past the reviewed commit) until a review round covers the new diff. The run marker already dates the round.
-- Option B: review fixes land as their own commit, and the checkpoint records the anchor at the REVIEWED commit, not the checkpoint, so the next phase's window includes the fixes.
-
-Scope: pick the mechanism, implement it in the checkpoint/anchor path, add tests, and update the exec skills' Step 8/9 wording.
-
 ## Task: Consistency validator task-number check never fires (header is outside Task Reference)
 
 ### UID: qB9J0T9P8gWwLp-ul7kyoA
@@ -11666,3 +11640,24 @@ Task 322 added a third phase run record, `rested`, beside `migrated` and `discar
 ### Identified in: Task 322 retrospective (j-retrospective.md)
 
 In Task 322, after g-testing-exec was set Finished with every round terminal and every flag resolved, `workflow-manager control --current-phase=g-testing-exec` printed `ask-user` with `Next phase: /cwf-retrospective`, naming no owner condition. The closure gate then accepted the commit. An `ask-user` that names no condition gives the agent nothing to put to the owner. Find which branch emits it, and either name the condition or print `continue`.
+
+## Task: Verifiable owner answers to fixed questions (tap-to-waive)
+
+### UID: tyXOlMZdJZIPdhuupewBjQ
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 324
+
+Every owner decision (waivers, raised findings, privacy accepts, scope calls) should carry proof that the owner gave it. Today the waiver is a `!` line the owner types; nothing checks that the owner, not the agent, ran it, and a 40-hex `--end` is painful to paste from a phone, where tapping an answer to a fixed question is easy.
+
+Owner decision (Task 324, f-): build it as a new task after 324.
+
+Shape agreed in conversation: a general verification shim, not a check inside one program, so it serves third-party programs too.
+- `cwf-owner-approved --answer=<question id> -- <program> <args...>`.
+- The agent asks one fixed question through the question tool, its text printed by a helper from a template ("Run `<exact argv>`? Run / Don't"), so the agent cannot reword it.
+- The shim (`CWF::OwnerDialog`) finds that question's result in the session transcript and checks: the answer is the question tool's own result; it is newer than the question; the question names exactly this argv, byte for byte. Then it execs the program; otherwise it refuses.
+- The bypass is closed by the hook, not the shim: the bare command is denied, the shim form allowed. Guarding a new program is one deny entry, no code.
+- Evidence: the shim passes the verified answer (question id, answer, time) in the environment; `cwf-seal` writes it into its trailer, so a later clone keeps the record. Third-party programs ignore it, so the shim also appends a local log line under `.cwf/`.
+- `cwf-seal waive` keeps one mode; the owner's own `!` line stays as the fallback (the hook judges only the agent's commands). Signing still adds proof on top.
+
+Reuse the removed `CWF::OwnerDialog` (at the Task 324 Baseline, 94381391), a working transcript reader. Reverses Task 324 c- D5 (waiver from the owner's own terminal).

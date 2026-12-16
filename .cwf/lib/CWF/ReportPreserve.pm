@@ -53,7 +53,7 @@ our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_sta
                     previous_round_disposition body_bound author_response_line
                     author_response_region private_locations normalise_paths
                     archive_marker read_archived_marker held_read held_move_aside held_write
-                    remove_held held_path held_name aside_name sweep_runs
+                    held_path held_name aside_name sweep_runs
                     held_reports held_line resolve_task_dir
                     user_home home_locations source_form expand_home_form);
 
@@ -780,15 +780,6 @@ sub held_write {
     return $wrote ? (1, held_path($run_id, $name)) : (0, $why);
 }
 
-# remove_held($run_id, $lens, $phase) -> (1) / (0, $why). unlink never follows.
-sub remove_held {
-    my ($run_id, $lens, $phase) = @_;
-    my $name = held_name($lens, $phase) or return (0, 'bad-name');
-    my ($ok, $gone, $why) = _in_held_run($run_id, sub { unlink($name) ? (1) : (0, "$!") });
-    return (0, $gone) unless $ok;
-    return $gone ? (1) : (0, $why);
-}
-
 # The absolute path a held file is shown by. Display only: never opened by it.
 sub held_path {
     my ($run_id, $name) = @_;
@@ -868,12 +859,12 @@ sub _remove_run {
 #   -> (\@held, $why|undef), or (undef, $why); always a list
 #   each held: { run, key, epoch, lens, phase, path, octets, cause, admitted, admit_why }
 #
-# Every held report of this task and phase, and the ONE classification of what
-# a refresh would do with it, read by the refresh, the record step's notice and
-# cwf-checkpoint-commit alike, so no two of them can disagree:
+# Every held report of this task and phase, and the ONE classification of it,
+# read by the record step's notice and cwf-checkpoint-commit alike, so the two
+# cannot disagree:
 #   takeable            the phase's latest round, the lens recorded capture-absent
-#   refresh-incomplete  a refresh rewrote the round file (`refreshed:` names the
-#                       lens) and stopped before removing the held file
+#   refresh-incomplete  a round file from before Task 324 names the lens under
+#                       `refreshed:`
 #   superseded          an earlier round than the phase's latest
 #   not-recorded        the round has no record yet (run the record step)
 #   finished            the phase is Finished
@@ -951,8 +942,7 @@ sub _classify_held {
     my ($task_dir, $family, $phase, $held) = @_;
     require CWF::TaskState;
     my $pstate = _phase_state($task_dir, $family, $phase);
-    # An unreadable status is not "in progress": nothing is refreshed into a
-    # phase whose status cannot be read.
+    # An unreadable status is not "in progress".
     my %closed = (finished => 'finished', unreadable => 'phase-unreadable');
     if (my $c = $closed{$pstate}) { $_->{cause} = $c for @$held; return }
     my $latest = CWF::TaskState::previous_round($task_dir, family => $family, phase => $phase);
@@ -995,11 +985,12 @@ sub _phase_state {
     return $status eq 'Finished' ? 'finished' : 'open';
 }
 
-# held_line($h, %opt) -> the one `held:` line, keyed on the cause. Only
+# held_line($h) -> the one `held:` line, keyed on the cause. Only
 # grammar-checked fields are interpolated: the lens (closed roster), the run key
-# (its grammar) and the held path (built from those). %opt: task_num, phase,
-# for the refresh command.
+# (its grammar) and the held path (built from those).
 my %HELD_WHY = (
+    takeable      => 'the lens has no verdict; a new round reviews it',
+    'refresh-incomplete' => 'the lens has no verdict; a new round reviews it',
     superseded    => 'a later round was recorded',
     'not-recorded' => 'its round is not recorded yet; run the record step first',
     finished      => 'the phase is Finished',
@@ -1008,7 +999,7 @@ my %HELD_WHY = (
     'round-unusable'   => 'the phase\'s latest round record cannot be used; a new round is the recovery',
 );
 sub held_line {
-    my ($h, %opt) = @_;
+    my ($h) = @_;
     my $head = "held: $h->{lens} (round $h->{key}) — not recorded";
     # A file the capture record does not vouch for is given no path and no route
     # in: it may be a plant. Unknown provenance is said as unknown, not as absent.
@@ -1017,11 +1008,6 @@ sub held_line {
     return "$head; provenance unknown (the capture record could not be read: "
          . CWF::Common::printable($h->{admit_why} // 'unknown') . '); it is removed at retention'
         unless $h->{admitted};
-    if ($h->{cause} eq 'takeable' || $h->{cause} eq 'refresh-incomplete') {
-        return "$head; take it in with review-report-preserve --refresh "
-             . "--family=$opt{family} --task-num=$opt{task_num} --phase-stem="
-             . ($opt{family} eq 'plan' ? "$h->{phase}-plan" : $h->{phase});
-    }
     return "$head ($h->{cause}: $HELD_WHY{ $h->{cause} }); it is at $h->{path}; "
          . 'it is removed at retention';
 }

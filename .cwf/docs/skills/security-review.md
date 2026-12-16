@@ -36,16 +36,16 @@ This helper is the **single source of truth** for changeset construction (the di
 
 ### The rule
 
-> **A changeset contains what changed since that reviewer's predecessor last
-> looked, minus what the project declares is not worth reviewing. Prior reviews
-> cross the boundary as their summaries, never as their bodies.**
+> **A changeset contains what changed since the chain's last seal, minus what the
+> project declares is not worth reviewing. Prior reviews cross the boundary as
+> their summaries, never as their bodies.**
 
 Three axes, one answer each. Everything else in this section follows from them.
 
 | Axis | Answer |
 |---|---|
-| **When** — where the diff starts | the checkpoint commit that ended the **previous** wf phase (§ "The anchor") |
-| **What** — which files cross | every changed file, minus two **declared** glob lists and one **derived** one (§ "Exclusions") |
+| **When** — where the diff starts | the exec chain's tip seal, else the task's Baseline Commit (§ "The window") |
+| **What** — which files cross | the chain's work under review, minus two **declared** glob lists and one **derived** one (§ "Exclusions") |
 | **Prior reviews** — what of them crosses | their one-line `Summary:` per lens, never their report bodies (§ "The changeset context block") |
 
 Beyond the exclusions named there is no path, directory, or language filtering:
@@ -57,180 +57,50 @@ reviewed, but discounted from the cap's line count.
 **When the doc and a helper's POD disagree, this doc wins.** It is the contract
 consumers read; a POD describes an implementation.
 
-### The anchor
+### The window
 
-The window is the **phase**, not the task. Anchoring at the task baseline
-re-ships everything the task has written since it began — every earlier phase,
-every preserved report — not because a filter is missing but because the window
-says they are new.
+The window is `tip..HEAD`, limited to the chain's work under review. Seals are git
+commits; the chain, its tip rule and what makes a seal pass are defined once in the
+glossary ([seal](../glossary.md#seal)). For the exec chain the work under review is
+every tracked path except the task's `f-`…`j-` phase files, round output
+(`plan-reviews/`, `changeset-reviews/`) and `BACKLOG.md`, so `f-`'s first round also
+reviews the `e-` test plan.
 
-The helper resolves its anchor in three steps, each strictly wider than the last,
-so **every** failure over-includes — and then tries a **step 0** (Task 302.3)
-that is **narrower** than step 1, so "each strictly wider" holds for steps 1–3
-only:
+- **Committed work only.** The producer refuses `uncommitted` when the working tree
+  or index differs from `HEAD` in the work under review. Commit it first:
+  `.cwf/scripts/command-helpers/cwf-seal work <num> <letter> --co-developed-by='<Model> <model-id>'`
+  (name a new file with `--add=<path>`).
+- **The end is recorded.** The context block carries `# end <sha>`, the `HEAD` the
+  window ends at; preserve seals the round with that commit as parent.
+- **A broken seal widens, never narrows.** A seal that does not pass is skipped by
+  the tip walk, so its range falls into the next window.
+- **Inspect a chain** with `git log --grep='^CwF-Seal:'`.
 
-0. **The last disposition's end.** The latest end tree a terminal review round or
-   a waiver with an end recorded for this task, at or before the current phase
-   (`CWF::TaskState::latest_end`). The end must exist and be a tree; the round
-   record must verify, and the `round` file and every lens's report except a
-   `no findings` one (which is never preserved) must
-   be in the index and unchanged since — the digest is unkeyed, so an all-clean
-   `round` file anyone could write narrows nothing until it is staged. Staging is a
-   bar, not an authentication: what is staged is visible in `git status` and in
-   the commit that follows, which is the bound; its chain of starts must
-   begin at that phase's mark — the previous
-   phase's credited end, or that phase's own steps 1–3 start, which is never
-   narrower. Any failure keeps the steps 1–3 window and names the reason first in
-   `# anchor` and in `# credited none <reason>`. Step 0 does **not** inherit the
-   commit-shaped guards below: a tree is not an ancestor of `HEAD` and touches no
-   wf file.
-1. **`**Review Anchor**: <sha>`**, read from the wf file of the step being
-   reviewed. It is written there by the *previous* phase's
-   `cwf-checkpoint-commit`, which is the only moment the sha of that phase's own
-   checkpoint exists — a commit cannot contain its own sha, so the record goes
-   forward into the next phase's file rather than backward.
-2. **`**Baseline Commit**: <sha>`**, read from the task's `a-task-plan.md`
-   (written by `cwf-new-task` / `cwf-new-subtask` at branch creation). This is
-   the pre-anchor behaviour, and it is what in-flight tasks with no recorded
-   anchor still get.
-3. `git merge-base HEAD refs/heads/<trunk>`, where `<trunk>` is
-   `versioning.main_branch` in `cwf-project.json`, default `main`. The name is
-   validated via `git check-ref-format --branch` before use. A config that is
-   present but unusable, an invalid name, or a missing branch refuses.
+#### The reviewers-launched roster
 
-**A recorded anchor narrows, so it is validated before it is trusted.**
-Resolvability is not sufficient:
+The roster a round actually launched is `review-report-preserve`'s `--expect`
+value, the same string passed to `security-review-classify --expect` (lowercase,
+comma-separated, no spaces: classify's `split /,/` does not trim). It is written as
+the lens lines of the round file; there is no phase-file line. A seal passes only
+when its round names a state for every expected lens, with none `error` or missing.
+From Task 318 on (`PRIVACY_LENS_CUTOVER`), a round that neither launches nor skips
+`privacy` does not pass.
 
-```
-format:      \A[0-9a-f]{40}\z
-ancestry:    git merge-base --is-ancestor <sha> HEAD
-not too new: <sha> touches NO wf file of this task lettered at or after <step>
-is a ckpt:   <sha> touches AT LEAST ONE wf file lettered strictly earlier
-```
-
-**Ancestry is a lower bound only**, which is why the last two exist. Together
-they say one thing — *the recorded value must be a checkpoint commit of an
-earlier phase of this task* — and each half fails differently without the other:
-
-- **Without "not too new"**, a later phase's checkpoint, recorded by mistake or
-  by edit, is still an ancestor of `HEAD` and would narrow the window past the
-  current phase's own content.
-- **Without "is a checkpoint"**, an ordinary code-only commit part way through
-  the phase satisfies "touches no wf file at or after" *vacuously*, and narrows
-  the window past the author's own earlier code with no signal. The field is
-  hand-editable, so this input is reachable rather than theoretical.
-
-**Neither is phrased as "touches the immediately previous phase's file",** and
-that matters: an incomplete phase passes its predecessor's sha through
-unchanged, so a carried-forward anchor touches a file two or more phases back.
-A guard demanding the immediate predecessor rejects every carried-forward value,
-the window reverts to the task baseline whenever a phase was not reviewed, and —
-because that fails *wide* — the whole carry-forward mechanism becomes dead code
-that no test can see.
-
-Any check failing is a **fallback trigger, not an error**; the step used and the
-reason for any fall-through are recorded in the context block.
-
-**Residual, stated rather than left to be discovered.** The field is ordinary
-markdown in a file nobody's tooling write-protects, so the helper cannot tell a
-chain-written anchor from a hand-written one — which is why the block records
-`recorded-field` and never `recorded-checkpoint`. Two things bound it: the floor
-makes the `--phase-stem` file unexcludable, so the anchor line is always inside the
-changeset it governs; and the block states the sha, the step and the breadth the
-window withheld. The value is therefore always *visible* to the reviewer whose
-coverage it decides — but nothing tells that reviewer what the sha *should* have
-been, so visibility converts to detection only for a reader who knows the
-previous phase's checkpoint independently.
-
-**The anchor only advances past a phase whose review actually happened.**
-`cwf-checkpoint-commit` decides that once, at checkpoint time, and carries the
-answer forward: a complete phase records the new `HEAD`, an incomplete one
-copies its own inherited anchor unchanged. Complete means **every lens the
-phase's MAP declares is terminal, plus every lens the record carries a section
-for** — where terminal is `no findings` or `findings` and nothing else. `error`,
-`capture-absent`, a qualified `<token>: <reason>` on the `**State**:` line, a
-missing section, and **`deferred`** all count as incomplete. `deferred` matters
-specifically: it means the code was *not* reviewed, and it does not look like an
-error.
-
-**The denominator is per-phase, not a fixed five.** `implementation-exec` runs a
-five-reviewer MAP; `testing-exec` runs a deliberate two-reviewer one, and judging
-it against five made every `g-` phase structurally incomplete and its anchor
-permanently stalled. The declared sets live in one place —
-`.cwf/lib/CWF/TaskState.pm` — `%PHASE_LENS_OVERRIDE`, defaulting to
-`@REVIEW_LENSES`. A phase whose MAP narrows must be added there in the same
-change; **no phase may map to an empty set**.
-
-#### The `**Reviewers launched**` roster
-
-A reviewing phase records the roster it actually launched as a
-`## Task Reference` field, so the anchor decision rests on evidence of what ran
-and not only on an expectation:
-
-```
-- **Reviewers launched**: security,best-practice
-```
-
-- **Written by code, never hand-typed.**
-  `.cwf/scripts/command-helpers/cwf-record-reviewers --file=<wf file>
-  --reviewers=<comma,separated>`. The vocabulary is the lens names lowercased
-  (`security`, `best-practice`, `improvements`, `robustness`, `misalignment`,
-  `privacy`); anything else is refused at the write. From Task 318 on
-  (`PRIVACY_LENS_CUTOVER`), a roster that neither launches nor skips `privacy`
-  makes the round unreadable, so the phase does not close until one runs it.
-- **Emitted lowercase and without spaces.** The same string is passed to
-  `security-review-classify --expect`, whose `split /,/` does not trim, so a
-  spaced roster would pass the denominator and hard-error reconciliation.
-- **One line only**, replaced in place — two lines carrying the same key would
-  let a first-wins and a last-wins reader disagree.
-- **It may only widen the denominator.** The recorded roster is unioned with the
-  phase's declared set, never substituted for it. A roster naming fewer lenses
-  than the map changes nothing: otherwise a run that died before launching a
-  reviewer would advance the anchor past its own unreviewed content.
-- **Absent means the map alone**, silently — that is the normal state of every wf
-  file written before the field existed.
-- **Invalid means incomplete, with a diagnostic** on STDERR beside the helper's
-  other anchor lines, never a degrade to the map alone: otherwise malforming the
-  line would be the way to defeat it. The three classes, verbatim, are
-  `review_complete: unusable **Reviewers launched** line in <path>: <empty>`,
-  `… <unknown reviewer name>`, and `… <outside Task Reference>`. The diagnostic
-  names the field and the class and **never echoes the line** — that text is
-  model-written markdown from the artefact under review, and this sink is read by
-  an agent.
-- **Write ordering is a prohibition, not a preference.** The roster is written at
-  MAP launch, from the same value passed to `--expect`, **before** the checkpoint
-  commit, and is **never** recomputed from the reports that came back. A roster
-  recomputed after reconciliation is the set of sections present, and the roster
-  is supposed to be the set that *ran* — the two differ exactly when a reviewer
-  died before writing, which is the case the field exists to catch.
-- **The control is `%want` in `review_complete`, not this prohibition.** Under
-  the three-way union `keys %$states` is already a term, so a recomputed roster
-  adds nothing and can shrink nothing — the ordering rule is defence in depth
-  today. It becomes load-bearing the moment the union is weakened, which is why
-  it is stated rather than left implicit. Weaken the union and this instruction
-  is all that stands between the denominator and the sections present; it is not
-  enough on its own.
-- **A lens recorded without an agent is named beside it.** When a resolver decides
+- **A lens decided without an agent is named as skipped.** When a resolver decides
   a lens instead of a reviewer (best-practice-resolve matched nothing, or a
-  resolver exited 1), pass `--skipped=<lens>:<reason>[,…]` in the same call. It
-  writes `- **Reviewers skipped**: best-practice:no-applicable`. The reasons are
-  a closed set, each fixing the section's state: `no-applicable` → `no findings`,
-  `resolve-failed` → `error`. Only a resolver-decided lens may be skipped, for a
-  reason its resolver gives: `best-practice` (either) and `misalignment`
-  (`resolve-failed`). Security has no resolver, so a skip naming it is refused
-  everywhere. A `no-applicable` skip is checked, not taken on the model's word:
-  `review-report-preserve` refuses the round `skip-unverified` unless this run's
-  `best-practice-context-<phase>.out` in scratch is a regular file, no older than
-  the run marker, that records zero matches. That catches a mistaken skip (the
-  resolver not run, run earlier, or matching something), but any writer of the
-  scratch directory can satisfy it: it is detection, not authentication, and not
-  enough to make a lens that blocks skippable. A lens is never both launched and
-  skipped; a call without `--skipped` removes an earlier round's line.
-- **These two lines are the round's lens set, stated once.** `review-report-preserve`
-  reads them from the wf file rather than taking a second copy: its `--expect`
-  must equal the roster exactly, and the skipped set is never passed to it. A
-  disagreement refuses before any report or round is written, because the round
-  is write-once and a slip recorded there could only be repaired by a new round.
+  resolver exited 1), pass `--skipped=<lens>:<reason>[,…]` to
+  `review-report-preserve`. The reasons are a closed set: `no-applicable`,
+  `resolve-failed`. Only a resolver-decided lens may be skipped, for a reason its
+  resolver gives: `best-practice` (either) and `misalignment` (`resolve-failed`).
+  Security has no resolver, so a skip naming it is refused everywhere. A
+  `no-applicable` skip is checked, not taken on the model's word: preserve refuses
+  the round `skip-unverified` unless this run's `best-practice-context-<phase>.out`
+  in scratch is a regular file, no older than the run marker, that records zero
+  matches. Any writer of the scratch directory can satisfy that: it is detection,
+  not authentication. A lens is never both launched and skipped.
+- **Never recomputed from the reports that returned.** The roster is the set that
+  *ran*; the reports present differ from it exactly when a reviewer died before
+  writing, which is the case the roster exists to catch.
 
 ### Exclusions
 
@@ -245,11 +115,7 @@ security.review.exclude-paths.cap       # not counted toward the cap
 **The built-in `.review` list** (`@BUILTIN_REVIEW_EXCLUDES` in
 `security-review-changeset`) holds the preserved-review run directories,
 `<task-tree>/**/plan-reviews/*/*/**` and `<task-tree>/**/changeset-reviews/*/*/**`.
-The phase-level run records beside them (`migrated`, `discarded`, `blank`) are
-**not** excluded (Task 322): each is gate-relevant and sealed only by an unkeyed
-digest, so a new or changed one reaches the next round's reviewers. The post-round
-probe (`--probe`) alone also leaves them out, so an owner's discard written after
-the latest round is not read as content that round should have reviewed.
+(Round output is outside the exec chain's work under review in any case.)
 `<task-tree>` is **derived from `directory-structure.base-path`**, with
 `implementation-guide` as the fallback, and both are emitted when they differ —
 so a project that moves its task tree keeps the exclusion, and one that has
@@ -400,6 +266,7 @@ enumerates the record types:
 # note upstream-release <40-hex release commit>
 # note upstream-residual forged-local-commit-undetected
 # cap production 412 cap 1000 breach no
+# end <40-hex HEAD>
 # changeset-context: end
 ```
 
@@ -410,8 +277,9 @@ file, with excluded paths reset to the anchor — built in the private index by
 
 - **`window-record`** — on every run whose phase letter resolves: the `breach`
   identity plus `end <tree>`, the tree this round's reviewers were handed. The run
-  marker carries the same `end=`. `end` is **never** appended to `# breach`: the
-  route helper cross-checks `--window` whole-string against that record.
+  marker carries the same `end=`.
+- **`end <sha>`** — the `HEAD` commit the window ends at. Preserve seals the round
+  with this commit as the seal's parent (`CwF-End`).
 - **`unrepresentable <node> <n> paths`** — a device, FIFO or socket (in practice a
   sandbox mount) over a tracked path, or over a directory of them. Git cannot store
   one, so it is never the author's content. The `<n>` paths behind it keep their
@@ -509,15 +377,14 @@ recorded it, and how much it took out of the window measured from the steps 1–
 start. A reviewer told the window rests on a **waiver** is told something
 materially different from one told it rests on a review. Otherwise it reads
 `credited none <reason>`, `<reason>` from the one closed set
-(`CWF::TaskState::@DECLINE_REASONS`). A waiver recorded from this artefact copies
-that reason onto its window line as `reason <token>`.
+(`CWF::TaskState::@DECLINE_REASONS`).
 
 **The `cap` record is unconditional**, unlike `breach`, which appears only on an
 over-cap run whose phase letter resolved. `review-report-preserve` reads it for a
 preserved report's `Over cap` header, so that header states a recorded fact rather
 than inferring `no` from an absent `breach`. On the sanctioned path the value is
 `no`, because exit 2 launches no reviewer and leaves nothing to preserve; a `yes`
-means the halt was skipped.
+means the stop was skipped.
 
 **The `window` record is there because the anchor withholds more than every rule
 combined, and a sha is not a breadth.** The `excluded` records name a rule and a
@@ -617,7 +484,7 @@ The full changeset is always written to the `.out` file for the subagent. Indepe
 
 **Two discount layers.** On top of that *configurable* `max-lines-exclude-paths` list, the helper **always** discounts task-doc markdown under `directory-structure.base-path` (the `<base-path>/**/*.md` glob), independent of any configuration (Task 223). The rationale: CWF authors the a–j workflow markdown, and a consumer's cap must never be billed for CWF-authored process prose. The discount is **markdown-only** — a code file under the task-doc tree still counts (it is not a doc), which is what stops a `base-path` from becoming a whole-tree cap-bypass. The derivation is fail-safe toward *counting*: an absent, empty, or adversarial `base-path` (wildcards, `..`, absolute, `.cwf`, a trailing `/`, or a value carrying pathspec-magic) yields **no** discount, so ambiguity never widens the exclusion. A present-but-malformed value emits a one-line diagnostic (naming the key and that markdown will count as production); an absent one is silent.
 
-Contract: the cap counts the **code** portion only (task-doc markdown under `directory-structure.base-path` is discounted), and exceeding it **is** a hard stop. The helper exits `2` with the full `.out` and its confirmation already written — so the caller can recover the path and read the `# breach` record for its `--window` — and **no reviewer runs, on any artefact**. The exec SKILL records the halt through `cwf-record-code-review-disposition` and stops for the owner to pick a route (see § "Over-cap: the phase stops, and no reviewer runs"). Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, a malformed `max-lines-exclude-paths` pattern git rejects, a failure building E, or `clean-filter-configured <path> <driver>` — a path in scope whose `filter` attribute names a configured clean driver, refused before any add so E matches what a commit records; this is **not** an execution control, since the worktree diffs before it can already run a configured filter) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
+Contract: the cap counts the **code** portion only (task-doc markdown under `directory-structure.base-path` is discounted), and exceeding it **is** a hard stop. The helper exits `2` with the full `.out` and its confirmation already written — so the caller can recover the path and read the `# breach` record — and **no reviewer runs, on any artefact**. Nothing is recorded; the exec SKILL stops for the owner to pick a route (see § "Over-cap: the phase stops, and no reviewer runs"). Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, a malformed `max-lines-exclude-paths` pattern git rejects, a failure building E, or `clean-filter-configured <path> <driver>` — a path in scope whose `filter` attribute names a configured clean driver, refused before any add so E matches what a commit records; this is **not** an execution control, since the worktree diffs before it can already run a configured filter) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
 
 Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` defaults unset, so with no configuration there is no discount and the cap measures raw production lines (no regression for any repo). Any layout that is unconfigured or unmatched counts as *production* — the cap fires earlier, never later. Directory-based test layouts (e.g. `t/**`, `tests/**`) are covered cleanly; co-located suffix conventions (`**/*_test.go`, `**/*.spec.ts`) are expressible as globs but not exhaustively pursued. An uncovered test file is a *coverage* gap (counts as production), never an *unsafe* one. The helper (`.cwf/scripts/command-helpers/security-review-changeset`) is the source of truth for this count.
 
@@ -627,185 +494,53 @@ Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` de
 
 Single source of truth for the exit-2 path, referenced by both exec SKILLs (`cwf-implementation-exec` and `cwf-testing-exec`) so the two do not drift.
 
-**On exit 2, launch nothing.** Not the five reviewers, not the two, not a doc-scoped subset. Record the halt (§ "The over-cap halt" below) and **STOP** for the owner to pick a route. The helper prints exactly one confirmation line and writes one artefact, whatever the exit code.
+**On exit 2, launch nothing.** Not the five reviewers, not the two, not a doc-scoped subset. **Nothing is recorded**: no halt record, no disposition. The range simply has no seal, so closure refuses until it has one. **STOP** and put the routes to the owner: a waiver (the printed `!` line, § "Putting an owner choice"), or split the work so each window fits the cap. The helper prints exactly one confirmation line and writes one artefact, whatever the exit code.
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+
+**Raising the cap is not a route.** The signal disappearing is not the problem being solved. And the stop may not be skipped by concluding that the changeset "looks fine" — a conclusion reached by the same process that produced the code, about code no reviewer read.
 
 **Why the docs are no longer reviewed separately.** An earlier design split the changeset here and reviewed the docs while deferring only the code, on the reasoning that the cap gates code and the docs review was free. It was withdrawn, and the reasons are recorded because the split looks thrifty:
 
-1. **It made a partial round look like a whole one.** The docs round filled the same five `## <Lens> Review` sections, with the same `findings`/`no findings` tokens, that a full round fills. Nothing in those sections said the reviewers had never seen the code — the only thing that did was a `(Halted)` record elsewhere in the file. That is the indistinguishability this mechanism exists to remove, one layer up.
-2. **It put the phase in a catch-22.** Docs reviewed, code not, and no route out: the operator could re-run reviewers by hand (over cap, by hand, unrecorded) or fix the code with no review at all.
+1. **It made a partial round look like a whole one.** Nothing in the docs round said the reviewers had never seen the code.
+2. **It put the phase in a catch-22.** Docs reviewed, code not, and no route out.
 3. **It spent tokens on work most likely to be discarded.** The commonest resolution is to split the changeset, which changes the docs too — so the docs round is redone from scratch.
 
 The task-doc **discount** is unaffected: markdown under `directory-structure.base-path` is still subtracted from the production count, because that is cap arithmetic and has nothing to do with who reviews what.
 
 ### Putting an owner choice
 
-The one procedure for every choice only the owner makes on a review: waive or
-re-review a round, waive or defer an over-cap window (Task 319). The owner answers by
-tapping an option, so no command is copied or pasted. `<decision>` is the
-arguments that name it: `--file=<wf-file> --round=<run-key>`, or `--file=<wf-file>
---window='<record>' --from-changeset=<abs .out path>`, plus `--reason=<text>` when
-there is one to show the owner.
+The one owner choice on a review is a **waiver**: at the [round limit](../glossary.md#round-limit), after an over-cap stop, when the closure gate refuses and the owner will not have the range reviewed, and once after a history rewrite fails a seal. The agent never writes one. It relays the `!` line the refusal printed and stops:
 
-1. Run `.cwf/scripts/command-helpers/cwf-record-code-review-disposition --question <decision>`.
-   It prints the question as JSON.
-2. Call AskUserQuestion with that JSON **unchanged**: no rewording, no extra
-   question, no pre-filled answer. The options are fixed (`Waive round` /
-   `Re-review`, or `Waive` / `Defer`), and the label is the route.
-3. Run `.cwf/scripts/command-helpers/cwf-record-code-review-disposition --dialog <decision>`
-   **as the next call after the answer, and a lone one**: no other tool call
-   between them or in the same turn. It finds the owner's answer in the session
-   transcript and records the route it names.
-4. Branch on its exit:
-   - **0**: recorded. Carry on as `workflow-manager control` says.
-   - **6**: no matching question on the session's active chain (a rewind or
-     `/compact` can cause this), or another call came between the answer and
-     `--dialog`. Repeat steps 1–3 once; on a second 6, do as for 5.
-   - **5**: not verified. Its stderr line names why; its stdout is the owner
-     route for this decision, a staged `owner-route-<key>.sh` and one `!` run line
-     per choice. Relay both to the owner, then stop and wait for their reply.
-     Never run the owner route yourself.
-   - **1–3** after the answer was verified: the record was refused as the owner
-     route would refuse it (a stale artefact, an I/O fault, an existing record).
-     Report the stderr line to the owner and stop; nothing was recorded.
+```
+! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<HEAD>
+```
+
+The owner runs it from their own terminal; the `TrustFiles` rule denies `cwf-seal waive` to the agent's Bash tool, and skills name it only as the printed route. It prints the start, the baseline commit's subject, the end, the commit count and the changed paths, then writes a waiver seal with `git commit-tree <end>^{tree} -p <end>` and moves `HEAD` with `git -c core.hooksPath=/dev/null update-ref HEAD <new> <end>`. It refuses if `HEAD` is not `--end`. No index, worktree, filter, hook or pager runs.
 
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
-**What `--dialog` checks.** The project's settings must enable the sandbox and
-carry the transcript denies (`Edit`/`Write(~/.claude/projects/**/*.jsonl)`), and the
-Bash tool-check hook must be registered for Bash; otherwise it refuses (5) naming
-the repair, which is `cwf-claude-settings-merge` and then a new session. The
-transcript must be the session's own file under the home directory from the
-password database, reached through no symlink, a regular file the user owns. The
-answer must come from the latest bound question on the active chain (a rewound or
-pre-`/compact` answer does not count), answered with exactly one of its labels,
-with no tool call between it and `--dialog` (more than 1000 transcript records
-carrying a uuid after the latest matching question also count as not adjacent, which bounds the
-check's time on a long session). A window question names the window's
-start, end and size as the changeset artefact records them, so an answer does not
-carry over to a window the producer has since measured larger; a dialog waiver
-seals the end from the same artefact read its question was built from.
-`--question` and `--dialog` first run the recorder's file, phase-set,
-latest-round and artefact-match checks; the reason, the end tree, the `# credited`
-reason and, for `Waive round`, the round record's verification are checked only
-at the write, which refuses with 1–3 (step 4).
-Free text, a timeout and a decline are refused. A field the check relies on that
-is missing or of another type refuses too: the transcript format is the harness's
-own.
+### Seal signing
 
-**The record says how the choice arrived**, inside its sealed block: `path dialog
-session <id> call <id>` or `path owner-route`. A record with no `path` line is
-older than Task 319 and is read as before.
+Git config `cwf.reviewSigning` sets the level: `required`, or unset. It is read from system then global scope with `--no-includes` (global wins), with `HOME` taken from the account's own password entry, never the environment, and `XDG_CONFIG_HOME` and `GNUPGHOME` unset, so the global config and the gpg keyring are the account's defaults.
 
-**Residuals (owner-accepted, Task 319):**
+- **Unset (default).** Seals are written with `-c commit.gpgSign=false`; nothing verifies.
+- **`required`.** Closure and `cwf-seal waive` check that global config names `user.signingKey` (and `gpg.ssh.allowedSignersFile` for the ssh format). Any repo-local or worktree `gpg.*`, `user.signingkey`, `cwf.reviewsigning`, `commit.gpgsign`, `include.*` or `includeIf.*` refuses, naming it. Seals are written with `-S` and verified with `git verify-commit`; a seal that does not verify does not pass.
 
-- **A model can still reach the owner route through a script.** The owner forms
-  require `--owner-route`, which the `TrustFiles` rule denies in an agent's Bash
-  call and no allowlist grants. A model that writes the command into a script file
-  under another name and runs it evades the name match, and the permission prompt
-  can be approved in auto mode. That is the `--reseal-broken` limit. The staged
-  `owner-route-*.sh` scripts are denied to the file tools and named by the rule,
-  so a copy under another name is this same residual. A sandboxed Bash command
-  that reaches a staged script without naming it (a glob, a variable) can rewrite
-  it before the owner runs it; the recorder prints the script when it stages it,
-  but nothing binds that print to what later runs.
-- **The window figures come from a scratch artefact.** A window question's start,
-  end and size are read from the changeset artefact, which sandboxed Bash and the
-  file tools can rewrite without a prompt. A model that forges smaller figures and
-  a later end gets an answer to a window it misdescribed. The owner route before
-  Task 319 showed the same artefact figures; recomputing them would be a second
-  copy of the cap arithmetic.
-- **Bash outside the sandbox** can write a transcript without naming its path in
-  a way the rule sees. The transcript denies cover the file tools, the sandbox
-  covers sandboxed Bash, and `TrustFiles` covers the names as written; an
-  approved unsandboxed command that reaches the file another way is not covered.
-- **The control checks read the settings files, not the running session.** A
-  session keeps the denies and hooks it started with, so after a settings merge a
-  dialog decision is trusted only in a new session.
-- **Hook registration is checked in the project settings file only.** A hook
-  removed or overridden in another layer is not seen.
-- **Closure does not re-read the transcript** (owner decision, b-): the record's
-  `path` line is evidence of how it was made, checked when it was written.
+**Residual risks, stated plainly:**
 
-### The over-cap halt
+1. **At the default level the waiver is a convention, not a control.** The agent could write the same commit with plain git.
+2. **At any level the owner's waive runs in-repo code the agent can edit, outside the sandbox**; at the required level it also signs with the owner's key. Trust holds only while `cwf-seal` and `.cwf/lib/` are unchanged since the tip, committed and in the working tree. Before waiving, the owner runs, in plain git:
 
-**The breach stops the phase.** It used to append `## Changeset Review — Code (Deferred)` automatically and carry on, and that was a loop rather than a decision: the deferral barred `ROUND_COMPLETE`, so `review_complete` stayed false, so the checkpoint **inherited** the previous phase's review anchor instead of advancing it, so the next phase's window reached further back and breached again — each time recording a deferral nobody chose. The way out of the deferral was another deferral.
+   ```
+   git --no-pager -c core.fsmonitor= diff --no-ext-diff --quiet <tip> <end> -- .cwf/scripts/command-helpers/cwf-seal .cwf/lib/
+   git --no-pager -c core.fsmonitor= status --porcelain --untracked-files=all --ignored -- .cwf/scripts/command-helpers/cwf-seal .cwf/lib/
+   ```
 
-So the automatic write is gone. On exit 2 the SKILL records a provisional halt and **stops**:
+   The first must exit 0 and the second print nothing; otherwise read the change before waiving. `--no-pager` and the empty `core.fsmonitor` keep repository config from running a command in the owner's terminal.
+3. **Review seals are signed in the agent's session**, so a signature on a review proves the user's presence, not that a captured review ran.
+4. **Verification inside the agent's process is bounded by that process's environment.** `PATH` chooses `git`, `gpg` and `ssh-keygen`; a keyring kept outside the account's default `GNUPGHOME` does not verify (fails closed). A `cwf.reviewSigning` kept under a moved `XDG_CONFIG_HOME` is not read; when the environment's location says `required`, seals refuse until it is moved to `~/.gitconfig` (fails closed).
 
-```
-.cwf/scripts/command-helpers/cwf-record-code-review-disposition \
-    --halt --file=<wf-file> --window='<record>' --from-changeset=<abs .out path>
-```
-
-**The route flag leads, and that is not cosmetic.** The seeded allowlist grants this helper only its `--halt`, `--question` and `--dialog` routes — `Bash(….../cwf-record-code-review-disposition --halt:*)` and its two siblings — because `--halt` is the route that *records* a bar while `--waive`, `--defer` and `--clear` *discharge* one, and those three may not be taken by self-assessment (§ "The halt may not be skipped"). `--question` writes nothing, and `--dialog` records only what the owner tapped, verified from the transcript ([Putting an owner choice](#putting-an-owner-choice)). Two **mechanical** gates stop a model taking one unprompted: the permission prompt on `--clear`, and the TrustFiles hook's deny on `--owner-route`, which `--waive`, `--re-review` and `--defer` require outside `--dialog`; everything else in the mechanism is detection after the fact. Bash rules match literal command text, so writing the flags in another order simply misses the grant and prompts — the safe direction, and never a wrong result, since `GetOptions` is order-insensitive.
-
-**`<record>` is copied verbatim** from the `# breach ` line of the primary `.out`'s context block — everything after `# breach `, unaltered. Never re-derive it: re-deriving is a second implementation of the cap arithmetic the helper has already performed, and the two are then one edit away from disagreeing. There is exactly one source for the **window**. The `# cap` record in the same block also names `production` and `cap`, but it is not a window and `--window` refuses it — copy the `# breach ` line only.
-
-**`--from-changeset` names that same `.out`, and is how the copy gets checked.** The grammar cannot tell a faithful transcription from a mistyped one — a wrong sha is still 40 hex, a dropped digit is still `\d+` — and past this point the digest seals the value as a machine fact that the retrospective prints and [On resume](#on-resume) compares. The helper reads the `# breach ` record itself and refuses when the two disagree. It **cross-checks rather than sources**: `--window` stays required, so the record is readable without the artefact, which matters because the `.out` is regenerated on the next run and a halt re-recorded after that must still be recordable. The exec SKILLs pass it unconditionally — they always hold the path, having just parsed it from the helper's confirmation line.
-
-The helper also reconciles the window's own `phase` field against `--file`'s phase letter and refuses a mismatch. There is **one** authority for that letter — the basename, which also fixes the digest identity — and a `--phase` flag that duplicated it was removed: it was required, validated and then never read, so all it reconciled was itself.
-
-**If there is no `# breach ` line, run the same command with both `--window` and `--from-changeset` omitted.** The helper emits no record when it could not derive the phase letter from the resolved wf file, and `--halt` accepts none for exactly that case. The record then carries its digest alone and the reader surfaces it as `<no window>`. **Do not skip the halt, and do not invent or re-derive a window** — those are the only other two moves available, and skipping is a fail-open: a re-run phase still carries its earlier round's terminal lens sections, so the round is not evidence-free, an unrecorded halt reads `ROUND_COMPLETE`, and the anchor advances over code no reviewer read.
-
-The halt bar is written **before** the SKILL stops, not after the owner decides. That is the fail-safe direction and it was got wrong once: an earlier revision of this design had the breach record nothing and relied on `ROUND_EVIDENCE_FREE` to bar closure. It would not have — a phase re-run after an earlier round still carries that round's terminal lens sections, so the round is not evidence-free — and an ignored halt would have read `ROUND_COMPLETE` and advanced the anchor over code no reviewer ever saw. Strictly worse than the bug being fixed.
-
-#### The routes
-
-The owner picks one. Each is a single helper call; the SKILL writes no markdown.
-
-| Route | Command | What it records | Anchor | Choose it when |
-|---|---|---|---|---|
-| **Review** (default) | `--clear [--reason=<text>]` | `(Reviewed)` — the bar, discharged | advances | the changeset can be split, reviewed, and the code has now actually been reviewed |
-| **Waive** | the owner taps `Waive` ([Putting an owner choice](#putting-an-owner-choice), with `--window=<record> --from-changeset=<abs .out path> --reason=<text>`) | `(Waived)`; its window line ends `end <40-hex> kind waived` | **advances** | the changeset is large for a reason review would not have caught — a mechanical rename, generated fixtures — and you accept the risk once |
-| **Defer** | the owner taps `Defer` (same procedure and arguments) | `(Deferred)` | held | the work genuinely needs splitting and the code will be reviewed in a smaller changeset |
-| **Discuss** | — | nothing | held | you do not yet know. The halt stands; that is what it is for |
-
-**A waiver records the end it accepted unread.** `--waive` requires `--from-changeset`: the end tree comes from that artefact's one `# window-record`, whose window must equal its `# breach` window, and the recorded window line is the breach window followed by `end <40-hex> kind waived`, so a waived window is told from a reviewed one by the record alone. An absent artefact, or one with no `# window-record`, is refused with its recovery: re-run `security-review-changeset` for a fresh artefact. A waiver recorded before this carries no end and still reads.
-
-A `(Waived)` section is **never removed silently**. `--clear` leaves it in place, and a halt written over it keeps it as a `superseded waived` line. A waiver must survive the review recorded beside it, or the rate of waivers stops being honest — which is the only thing that makes a self-certification worth recording.
-
-`(Reviewed)` is a record that a bar was discharged, **not evidence of review** — the lens sections are that. The round judges a phase carrying one exactly as it would a phase with no record.
-
-#### What the record's binding detects
-
-Each record carries a digest over its own lines — heading through the closing fence of its one fenced block — prefixed with an identity `task <n> phase <x>` taken from the file's path. Detection, not prevention — see [The code-review waiver](../sandboxing.md#the-code-review-waiver):
-
-- **Detected**: an edit inside the record (reason, window, heading qualifier, a `superseded` line); the record copied into another task's file, a subtask's, or a sibling phase's — wherever the task number or phase letter differs, since those two are the whole of the identity, and a same-numbered task in another checkout is not distinguished; the digest line removed, the block truncated, or a second block or digest line added. Each reads as a failure class, closure refuses with `disposition-unverified`, and every route but a fresh halt refuses to act on it.
-- **Not detected**: deletion of the **whole section**, and **replay of an earlier honest record** from the same file's history. Both are visible only in `git log -p`. These are accepted residual risks; an in-file control cannot close replay.
-- **Not affected**: edits anywhere else in the file. An honest record keeps verifying as the phase proceeds.
-
-A record that does not verify is the case for a fresh `--halt`: it is written over any record, keeps the old one as a `superseded <kind> unverified` line, and the routes proceed from there. Two disposition sections in one file cannot be superseded — remove the extra one by hand, then re-halt.
-
-**The owner's answer for a round (Task 302.4)** is the same record with a `round <run-key> [digest-of-round <12hex>]` line in place of a window: `## Changeset Review — Code (Waived|Re-review)` in `f-`/`g-`, `## Plan Review — Owner Choice (Waived|Re-review)` in `d-`. Its binding detects the same edits, and the round line adds one: the digest of the round record it answered, so a round record rewritten afterwards makes the answer unusable. A superseded waiver keeps what made it a window start — an over-cap waiver its window start and end, a round waiver its key and round digest — inside the sealed block. **The residual is the waiver's**: the digest is unkeyed, so an agent with Edit and a sha256 tool can write a verifying owner record with no permission prompt. The owner forms are unseeded and need `--owner-route` (Task 319), and a dialog record names the transcript call it was verified from, so the prompt and the `path` line mark the owner's act; the compensating control is `git log -p`, until the retrospective's audit of every owner record lands (parent design D-H). **A `raised` flag has the same limit.** The helper will not replace one, and a `resolutions` record deleted from disk while still in the index or `HEAD` refuses closure; but one removed from disk *and* index before any commit (`git rm -f`) reads as never written, and no committed history shows it. The check also trusts git's discovery of the repository from the task directory: a `.git` inside the review tree is refused, and the repository found must track the task's files, but one planted above the task directory and populated to match can still answer instead. That is detection, not prevention, and it is accepted on the same footing.
-
-#### The account
-
-Waive and defer each carry a `--reason` of at most 200 characters, and the SKILL's own report of the halt is at most 20 lines. Three parts, in order: what the changeset contains (the file count and the production count, both from the window record — machine facts, checkable); why it is over the cap; and which route is proposed and why. The 20-line bound is advisory for the narrative and checkable for the machine facts.
-
-The reason is rejected outright — never sanitised — if it carries a control character, is blank, exceeds 200 characters, would open a fenced block, a heading or a bold run, or begins with one of the record's field names (`window `, `digest `, `path `, `round `, `superseded `). It lands at column 0 in a markdown document that fence-aware scanners read, so a reason that is *structure* rather than *data* desynchronises every scan after it.
-
-#### On resume
-
-A halted phase that is picked up again re-runs the changeset helper. If it breaches again, compare the new `# breach ` record with the one in the recorded window block: **the identity is the anchor sha, the phase letter and the production count**. If they differ, the changeset has moved and a fresh halt is recorded — `--halt` over an existing `(Halted)` is **allowed** and replaces the window, precisely so the bar never stands over a measurement that no longer describes the phase. (A recorded route may not become another route, exit `3`; any record may become a halt, which is the bar, not a route.)
-
-**If the recorded record does not verify** — the status walk or a refusal names a class such as `<digest mismatch>` or `<no digest>` — re-halt over it first, then take a route. No route acts on a record nothing can trust.
-
-**Any unparsable, absent or duplicated window block resolves to HALT.** The two directions are not symmetric — "differs, so re-halt" is safe; "matches, so proceed" is fail-open over unreviewed code — so the default is the safe one.
-
-#### Gotchas
-
-1. **A disposition recorded after the phase's checkpoint still counts.** The next review reads the latest recorded end when it runs (step 0, [The anchor](#the-anchor)), so a waiver taken late is read as surely as one taken early. Every route exits `0` with one plain sentence on what it means for the next review; exit `4` is retired.
-2. **A waiver is permanent.** It is not cleared by a later review, it appears in the retrospective's status walk, and it advances the anchor — so the risk is accepted once rather than re-charged to every later phase.
-3. **A route may not become another route; any record may be superseded by a fresh halt.** `(Halted)` may become any route; `(Waived)` → `(Deferred)`, the reverse, a second waiver, a route over `(Reviewed)`, and a second discharge all exit `3`. A halt over a route keeps that route as a `superseded` line, so nothing is lost by it. Changing an accepted risk into a postponement is a decision that deserves a human reading the record.
-4. **Raising the cap is not a route.** The signal disappearing is not the problem being solved.
-5. **A halted phase cannot be checkpoint-committed, and that is the point.** The closure gate refuses a `(Halted)` record **whatever else the file carries** — no lens sections, some, or a complete earlier round — and `cwf-checkpoint-commit` exits `4` and writes nothing. This is where a human steps in, at the place the process left the rails. Do **not** hand-roll a commit around it: take a route, and the gate opens on its own terms ([The closure gate](checkpoint-commit.md#an-over-cap-halt-is-refused-here-too-and-that-is-the-point)).
-
-#### The halt may not be skipped
-
-**This bar is not advisory and it is not a self-assessment.** It may not be skipped, rationalised away, or discharged by concluding that the changeset "looks fine" — a conclusion reached by the same process that produced the code, about code no reviewer read. There is no fifth route. If none of the four fits, the halt stands and the owner is asked.
-
-`**State**: halted|waived|deferred|reviewed` is a first-class, helper-written State (not a classifier token — the classifier's `no findings|findings|error` set is unchanged). It exists so a State-keyed reader sees the disposition structurally rather than mistaking an absent code review for a pass.
+A history scrub or amend that rewrites a seal fails it; the owner waives once after.
 
 ## Threat categories
 
@@ -907,13 +642,12 @@ one reads more into them:
   such as `ls -R ~/.cwf`; or a script file), and its script lives in the
   repository. Task 319 adds three rules with the same limits: a call naming the
   session transcripts (`~/.claude/projects`, in every home spelling, or
-  `$CLAUDE_CONFIG_DIR/projects`), one passing the disposition recorder's
-  `--owner-route`, and one naming a staged `owner-route-*.sh` script
+  `$CLAUDE_CONFIG_DIR/projects`), and one naming `cwf-seal waive`
   ([Putting an owner choice](#putting-an-owner-choice)). The transcript rule also
   stops a model reading a transcript through Bash; the Read tool and CwF's own
   helpers still read it. Task 322 adds one more with the same limits: a call
   naming a phase-level review run record as written,
-  `<family>-reviews/<phase>/{migrated,discarded,blank}`. The file
+  `<family>-reviews/<phase>/{migrated,blank}`. The file
   tools get the matching Edit and Write denies (`CWF::Privacy::run_record_denies`),
   scoped to the review layout so a same-named file elsewhere stays writable. A
   write that does not name the path as written is still possible; it is surfaced,
@@ -975,9 +709,9 @@ same window. After its confirmation line it prints one `prior_round_lens_review[
 line per lens (`none: first round`, `not supplied: <why>`, or the previous round's report
 path): add it to each reviewer's inputs as `prior_round_lens_review: <its lens's value>`.
 The round stop is the round limit (exit 3, `round-limit-reached`; exit 4 includes
-`round-limit-invalid`), and `review-report-preserve` writes the `## Review: <phase>` block.
-At the limit the phase is not re-reviewed: see [round limit](../glossary.md#round-limit) for
-when the agent closes it and when the owner is asked.
+`round-limit-invalid`), and `review-report-preserve` seals the round. At the limit the
+phase is not re-reviewed: see [round limit](../glossary.md#round-limit) for when the agent
+closes it and when the owner waives.
 
 ### Verdict container
 
@@ -1130,18 +864,17 @@ reviewers that were launched, comma-separated, each matching
 `[a-z-]+`; anything else is a usage error and **exit 1**. For each
 expected reviewer with no `.out`, the helper prints one
 `missing: <reviewer>` line and the SKILL records `**State**:
-capture-absent` for it — a distinct state from `deferred`, and never
+capture-absent` for it — never
 `no findings`. Without `--expect` an uncaptured reviewer is simply an
 absent line, indistinguishable from a reviewer that was never launched,
 which is exactly how a silent capture failure reads as a clean review.
 
 **A round in which EVERY reviewer is `capture-absent` stops the phase
-closing.** `capture-absent` is non-terminal, so it already refused to
-advance the review anchor; since Task 267 it also refuses closure — the
-phase cannot be marked Finished or committed until the round is re-run or
-the owner records an off-record evidence marker.
+closing.** A round with any lens `capture-absent` or `error` does not pass
+as a seal, so the tip does not move and closure refuses until the round is
+re-run or the owner waives.
 [The closure gate](checkpoint-commit.md#the-closure-gate) is where that
-rule is stated and where the marker is documented.
+rule is stated.
 
 Shortfall is not itself an error: `missing:` lines are reported with
 **exit 0**, because a missing report is a finding to record rather than a
@@ -1184,7 +917,7 @@ or non-token verdict surfaces as `error`, never silently downgraded to
 `no findings`. A tool-level failure (Agent call error, timeout,
 allowlist violation) is likewise recorded as `error`.
 
-### Late reports: held, then refreshed (Task 318)
+### Late reports: held (Task 318)
 
 A reviewer belongs to the run its launch was recorded against in the launch
 ledger, however long it runs. The marker's age limits only an *unledgered*
@@ -1192,29 +925,14 @@ reviewer: that is the **join limit**. A report that arrives for a run that is no
 longer current, or after its round was recorded, is a **late report**. It is
 **held** in `review-runs/<run-id>/` beside that run's archived marker, never
 written into the current round's slot. The record step and `cwf-checkpoint-commit`
-name each held report in a `held:` line saying what can be done with it.
+name each held report in a `held:` line.
 
-```
-.cwf/scripts/command-helpers/review-report-preserve --refresh --family=<family> --task-num=<n> --phase-stem=<stem>
-```
+A sealed round is never rewritten, so a held report never enters it: a late
+report's finding enters only through a new round. `review-report-preserve
+--refresh` is removed.
 
-The **refresh** takes a held report into its round when that round is the phase's
-latest and recorded the lens `capture-absent`. It preserves the report, rewrites
-the round record and the `## Review:` block, and removes the held file. It refuses,
-by name and leaving the report held:
-- a superseded round;
-- an unrecorded one (re-run the record step);
-- a Finished phase;
-- a phase file or status it cannot read (`refresh-phase-unreadable`);
-- a latest round record it cannot use (`refresh-round-unusable`; a new round is the
-  recovery);
-- a lens that already has a verdict;
-- a held file its run's capture record does not vouch for (`source-untrusted`).
-
-If it stops part way, run it again.
-
-A held file the capture record does not list is shown as `untrusted`, with no path
-and no route in. One whose record cannot be read is shown as `provenance unknown`.
+A held file the capture record does not list is shown as `untrusted`, with no path.
+One whose record cannot be read is shown as `provenance unknown`.
 `held: unknown (<why>)` means part of the listing failed, so a held report may be
 missing from the lines.
 
@@ -1236,10 +954,8 @@ code can log it.
   does not vouch for is renamed `.untrusted-*`, and the report is written. The
   file moved aside is no longer read.
 - **Unencodable message**: a report that cannot be encoded as UTF-8 is not written.
-- **Held, never refreshed**: a report held for a superseded round, a Finished phase,
-  an unreadable phase file, an unusable round record or a lens with a verdict, or one
-  that is untrusted or of unknown provenance, cannot be refreshed. It is removed with its run folder
-  at retention (`REVIEW_RETENTION`, 72 hours) without being recorded.
+- **Held**: a held report is removed with its run folder at retention
+  (`REVIEW_RETENTION`, 72 hours) without being recorded.
 - **An unusable lock file**: while a capture lock is `unlockable` (a directory at
   its path, say), every capture is held until the next run boundary replaces it.
 - **No task directory at capture**: a report arriving after the round was recorded
@@ -1272,12 +988,10 @@ One invocation:
 .cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase-stem=<phase_stem> --expect=<r1,r2,...>
 ```
 
-`--expect` is the launched roster, the same value the classify was given. Run it
-exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep`. It reads
-the round's lens set from the wf file, as
-[the roster](#the-reviewers-launched-roster) states; a disagreement exits 1
-before anything is written — fix the invocation, never the wf file. Each skipped
-lens prints `<lens>: skipped (<reason>)`, is recorded in the round, and never
+`--expect` is the launched roster, the same value the classify was given
+([the roster](#the-reviewers-launched-roster)); add `--skipped=<lens>:<reason>` for
+each lens decided without a reviewer. Run it exactly as shown, with no surrounding
+redirect / `wc` / `cat` / `grep`. Each skipped lens prints `<lens>: skipped (<reason>)`, is recorded in the round, and never
 counts in the tally. Report those lines to the operator: the lens was recorded
 without a reviewer. Its causes and exit codes are its `--help`.
 
@@ -1302,20 +1016,15 @@ carries a run epoch only the marker holds, so a hand-composed one names a
 directory that does not exist.
 
 **The `round` file.** Every round — an all-`no findings` one included — also
-writes and stages a `round` record in the run directory: `task <n> phase <x>`,
-then `start <tree>` and `end <tree>` (changeset) or `masked <sha256>` (plan
-`implementation`), one `lens <name> <state>` line per launched lens with the
-state this helper classified (`capture-absent` for a lens that produced nothing),
-then one `lens <name> skipped <reason>` line per skipped lens, and a `digest`
-binding it to its own task and phase. A wf file agrees with its round only when
-its roster and skipped line are the round's two lens sets, and a skipped lens's
-section carries its reason's state and no `Report:` line. It is not a lens: it never
-counts in the `preserved <n> of <m>` tally. Its line is one of:
+writes a `round` record in the run directory. In v2.2 it holds a `task <n> phase
+<x>` line, one `lens <name> <state>` line per launched lens with the state this
+helper classified (`capture-absent` for a lens that produced nothing), one `lens
+<name> skipped <reason>` line per skipped lens, the round's `limit`, and a
+`digest` binding them to the task and phase, which every reader checks. The range is not in it:
+the seal's trailers carry that. It is not a lens: it never counts in the
+`preserved <n> of <m>` tally. Its line is one of:
 
-- `round: recorded <path>` — written and confirmed in the index.
-- `round: re-staged (pre-existing) <path>` — a verifying record whose trees match
-  this run marker was already there, and this run only staged it. Expected on a
-  re-run; otherwise report it, since this run did not write that verdict.
+- `round: recorded <path>` — written.
 - `round: refused (<cause>)` — exit 3, and the lens reports are still kept.
 - `round: not recorded (<why>)` — a lens was refused, or the plan type carries no
   round.
@@ -1323,18 +1032,20 @@ counts in the `preserved <n> of <m>` tally. Its line is one of:
 The causes are defined in the helper's `--help`. Report a refused or unrecorded
 round to the owner: the round has no usable record.
 
-**Nothing authenticates it.** The digest is the disposition record's, unkeyed:
-it detects an edit to an honest record, or one copied to another task or phase,
-but anything that can run Bash, build a tree and recompute the digest can forge
-one. A verifying round says what was recorded, never that the reviewers ran —
-that evidence is the capture record's. Detection, not prevention, as for the
-waiver ([sandboxing.md](../sandboxing.md)).
+**Then preserve seals the round.** It writes no `## Review:` block into the phase
+file. It commits only the round directory, as a review [seal](../glossary.md#seal)
+whose parent is the window's `# end` commit, with hooks live and the privacy check
+run. A privacy refusal at the seal leaves the round unsealed; the route is
+discard-and-redo: the owner runs `cwf-review-round-discard` from their own
+terminal, which deletes the unsealed round directory, and the round is run again.
 
-**The exec wf file names its round.** Step 8b writes ``Run key: `<run-key>` ``,
-copied from the summary line above, on its own line immediately above the first
-lens section and in the same write as the lens states. It is never composed by
-hand; the round record is found by it, and every `Report:` pointer's run-key
-segment must equal it.
+**Nothing authenticates it.** Anything that can run git can write a round and a
+seal. A seal says what was recorded, never that the reviewers ran — that evidence
+is the capture record's. See [Seal signing](#seal-signing) for what a signature
+adds and what it does not.
+
+**The round file is the record.** Preserve prints the run key; nothing copies it
+into the phase file by hand.
 
 The exit mapping and the closed cause vocabulary are in the helper's POD, which is
 also its `--help`; they are not restated here, because a second copy is a thing
@@ -1351,9 +1062,8 @@ tokens mean to the phase:
 - **The recovery is to fix the named cause and re-run**, which reuses the same run
   directory and writes only the lenses still missing. **Hand-copying is not the
   recovery** — a hand-written copy has no run attribution, which is the property
-  the helper exists to supply. Recording evidence off-record is owner-authorised
-  only, and the marker is written by `cwf-mark-off-record-evidence`, never by hand;
-  see [The closure gate](checkpoint-commit.md#the-closure-gate).
+  the helper exists to supply. A round that cannot be preserved is the owner's to
+  waive; see [The closure gate](checkpoint-commit.md#the-closure-gate).
 - **`refused (source-untrusted)` and `refused (source-diverged)` are provenance
   refusals, not I/O failures.** The first means the scratch report is not in this
   run's capture record, so the capture path did not write it; its bytes are never
@@ -1405,52 +1115,25 @@ this step has preserved the `error` copy cannot be placed — recovery is a re-r
 
 ### What a refusal actually costs, stated precisely
 
-An uncorroborated post-cutover lens — a recorded `findings` or `error` with no
-preserved report resolving under this task's reviews tree — has two consequences.
+A round whose seal does not pass — a lens `error` or missing, a `findings` report
+absent from the seal, a diff of the wrong shape — is skipped by the tip walk. The
+chain's tip stays where it was, so the next window is wider and closure refuses
+until a later seal passes or the owner waives, so no phase closes over a failing
+seal. `git log --grep='^CwF-Seal:'` lists every seal; nothing else records the
+failure.
 
-**In a phase with a recorded round, it refuses closure** (Task 302.4). In `f-` and
-`g-` the closure gate trusts the round's reviewed end only while the round record
-and every kept report are staged as they are on disk — a report may differ only by
-what was written into its `# Author Response` block — so a missing, unstaged or
-edited report makes the end unusable: `round-end-unusable`. In `d-`, a `findings`
-lens whose report is not on disk refuses the same way. The remedy is the same:
-re-run the review step.
+### Closure, and what counts as a change after the round
 
-**It also stops `review_complete` returning true**, so `cwf-checkpoint-commit`
-**does not advance the review anchor**: the next phase's changeset is then
-measured from the older anchor, which widens it and can push its code review over
-the cap. In a phase with no recorded round (before Task 302.2's records, or one
-whose review tree is absent) that is the only consequence: `partial` closes there.
-
-This is written out because an earlier revision of this section claimed the
-refusal always blocked closure, and a later one that it never did. A doc that
-overstates a gate is worse than one that understates it.
-
-### The post-round gate, and what recording a round may change
-
-Closing `f-` or `g-` asks `security-review-changeset --probe` whether anything
-differs from the latest round's reviewed end — in the working tree, or staged
-(an entry that differs from both `HEAD` and the end) — and refuses when it does
-([The closure gate](checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024)).
-Writing the round's record into the phase file is not a change, but only in the
-strict form each line takes:
-
-- `**Status**:` naming a valid status;
-- `Summary:` and a `<state>: <reason>` qualifier of valid UTF-8, at most 500
-  octets, with no ```` ``` ````, no `<!--`, and no tab, control, invisible,
-  reordering or unassigned character (an emoji's variation selector counts);
-- `Report:` naming one backticked, repo-relative report path of path-safe
-  characters, at most 300 octets.
-
-Any other form stays in the comparison, so text hidden in a record line counts.
-**Finish the phase file's prose before Step 8**: an edit afterwards is content the
-round did not see, and the gate sends it to a fix round. `BACKLOG.md` is compared
-as parsed entries, less the entries a `backlog` flag created; the task's review
-trees are not compared (their files are owed to the round instead, staged as on
-disk). A kept report may gain text only right after its `# Author Response` line,
-against the copy the preserve step staged: fill the block before anything stages
-the report again, because an edit to a response that is already staged makes the
-round unusable until it is re-run.
+Closing a phase that keeps rounds (`b`, `c`, `d`, `f`, `g`) refuses when the chain's
+tip review seal has unresolved findings, or when any work under review differs
+from the tip, in the working tree, the index, or as an untracked file below the
+top level ([The closure gate](checkpoint-commit.md#the-closure-gate)). For the exec chain the
+task's `f-`…`j-` phase files, round output and `BACKLOG.md` are not work under
+review, so recording the round's outcome in the phase file is not a change. Any
+other edit after the seal is: commit it with `cwf-seal work` and run a review
+round, or the owner waives. Filling a kept report's `# Author Response` region is
+not a change either; the [body bound](../glossary.md#body-bound) keeps the
+reviewer's bytes fixed.
 
 ### The vintage rule, and its limit
 

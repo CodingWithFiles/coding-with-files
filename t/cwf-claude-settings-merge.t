@@ -1590,6 +1590,17 @@ subtest 'TC-ROUTE-SCOPE: the disposition helper is granted only its --halt route
        'and the wildcard that would also grant --waive/--defer/--clear is NOT');
 };
 
+# Task 324 (e- TC-36): cwf-seal is granted its work route only; waive is the owner's.
+subtest 'TC-36: cwf-seal is granted only its work route' => sub {
+    plan tests => 2;
+    my $path = '.cwf/scripts/command-helpers/cwf-seal';
+    my $tmp  = build_fixture(manifest => { 'cwf-seal' => mk_entry($path) });
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'merge succeeds');
+    is_deeply([grep { index($_, $path) >= 0 } @{ read_settings($tmp)->{permissions}{allow} }],
+              ["Bash($path work:*)"], 'only the work grant');
+};
+
 # TC-4.24 (Task 302.4): the owner's answers stay unseeded — no grant reaches
 # `--waive --round` or `--re-review` — while the judgement helper, which cannot
 # record an owner answer, is seeded like any helper.

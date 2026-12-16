@@ -144,8 +144,6 @@ subtest 'TC-4.3: a rewrite verifies, and the origin and the output hold no term'
     like($wf, qr/See commit \Q${\ substr($new_c1, 0, 7)}\E/, 'an abbreviation is remapped');
     like(git_output($dest, 'log', '-1', '--format=%s', 'HEAD'), qr/review of \Q${\ substr($new_c1, 0, 10)}\E/,
          'in a message too');
-    my $st = CWF::TaskState::code_review_disposition_get("$dest/$TASK/f-implementation-exec.md");
-    ok($st && $st->{verified}, 'the disposition, its reason relabelled, verifies');
     my ($rec, $why) = CWF::TaskState::round_record_read("$dest/$TASK", family => 'changeset',
                                                         letter => 'f', key => $KEY);
     ok($rec, 'the round record verifies') or diag $why;
@@ -360,27 +358,6 @@ subtest 'TC-4.1: a failing binding, an ambiguous and an unknown name are listed'
        'the failing record is unchanged');
 };
 
-subtest 'g-: a disposition written before records were sealed is rewritten and listed' => sub {
-    my ($tmp, $repo, $cfg) = origin();
-    seed($repo);
-    my $wf = "$TASK/g-testing-exec.md";
-    write_file("$repo/$wf", "# Testing\n\n## Review: Owner Choice (Deferred)\n\n"
-                           . "Deferred while waiting on $TERM.\n");
-    my $id = CWF::ArtefactHelpers::record_identity('9', 'g');
-    my $before = CWF::TaskState::disposition_seal_verifies([split /^/, must_read_text("$repo/$wf")], $id);
-    is($before && $before->{why}, '<no digest>', 'the fixture is an unsealed record');
-    commit_all($repo, 'an old owner choice', 1_700_000_200);
-    my $dest = "$tmp/dest";
-    my ($rc, $out, $err) = scrub($cfg, 'rewrite', $repo, $dest);
-    is($rc, 0, 'exit 0') or diag "$out\n$err";
-    my $report = must_read_text("$dest/.git/cwf-history-scrub/report");
-    like($report, qr{^unsealed-record\t\Q$wf\E$}m, 'it is listed as unsealed');
-    my $text = git_output($dest, 'show', "HEAD:$wf");
-    unlike($text, qr/\Q$TERM\E/, 'its text is rewritten');
-    my $after = CWF::TaskState::disposition_seal_verifies([split /^/, $text], $id);
-    is($after && $after->{why}, '<no digest>', 'and no seal is added: it is as unverified as before');
-};
-
 # g- security-1: the agent deny matches the `--` spelling, so it is the only one.
 subtest 'g-: an option takes only the -- prefix' => sub {
     my ($tmp, $repo, $cfg) = origin();
@@ -433,36 +410,10 @@ subtest 'g-: a report with an Author Response keeps a bound that verifies' => su
            'nothing in the run is listed as failing');
 };
 
-subtest 'g-: --reseal-broken reseals the seals the owner names, with a note' => sub {
-    my ($tmp, $repo, $cfg) = origin();
-    seed($repo);
-    my $rel = "$TASK/f-implementation-exec.md";
-    my $wf  = "$repo/$rel";
-    CWF::TaskState::off_record_evidence_set($wf, 'fixture evidence');
-    # Both seals broken, as a migration that edited the file without resealing would leave them.
-    write_file($wf, (must_read_text($wf) =~ s/^digest [0-9a-f]{12}$/digest 000000000000/mr)
-                    . "A later edit about $TERM.\n");
-    my @before = split /^/, must_read_text($wf);
-    is(CWF::TaskState::off_record_evidence_verify(\@before), 0, 'the fixture marker is broken');
-    commit_all($repo, 'a migration slip', 1_700_000_200);
-
-    my $dest = "$tmp/dest";
-    my ($rc, $out, $err) = scrub($cfg, 'rewrite', "--reseal-broken=$rel", $repo, $dest);
-    is($rc, 0, 'named: exit 0') or diag "$out\n$err";
-    like(must_read_text("$dest/.git/cwf-history-scrub/report"), qr{^resealed-broken\t\Q$rel\E$}m,
-         'it is listed as resealed');
-    my $text = git_output($dest, 'show', "HEAD:$rel");
-    unlike($text, qr/\Q$TERM\E/, 'its text is rewritten');
-    is(() = $text =~ /Resealed by the history rewrite at the owner's request/g, 2,
-       'each resealed record carries the note');
-    my @l = split /^/, $text;
-    is(CWF::TaskState::off_record_evidence_verify(\@l), 1, 'the marker verifies');
-    my $st = CWF::TaskState::code_review_disposition_get("$dest/$rel");
-    ok($st && $st->{verified}, 'the disposition verifies, note included') or diag explain $st;
-
+subtest 'g-: --reseal-broken naming no broken seal stops the run' => sub {
     my ($t2, $clean, $cfg2) = origin();
     seed($clean);
-    ($rc, $out, $err) = scrub($cfg2, 'rewrite', '--reseal-broken=nope/a-task-plan.md', $clean, "$t2/dest");
+    my ($rc, $out, $err) = scrub($cfg2, 'rewrite', '--reseal-broken=nope/a-task-plan.md', $clean, "$t2/dest");
     is($rc, 1, 'a name that matches no broken seal: exit 1');
     like($err, qr{names no file with a broken seal: nope/a-task-plan\.md}, 'and it is named');
 };
@@ -484,15 +435,7 @@ subtest 'TC-4.2: each of these stops the run' => sub {
         my $p = "$repo/$MANIFEST";
         write_file($p, must_read_text($p) =~ s/("path" : "tools\/run\.sh",\s*"sha256" : ")[0-9a-f]+/${1}${\('0' x 64)}/r);
     };
-    # A sealed disposition whose digest is wrong: unlike an unsealed one, it stops.
-    my $tamper_disposition = sub {
-        my ($repo) = @_;
-        my $p = "$repo/$TASK/f-implementation-exec.md";
-        write_file($p, must_read_text($p) =~ s/^digest [0-9a-f]{12}$/digest 000000000000/mr);
-    };
     for my $case (['a tampered preserved report', $tamper_report, qr/body bound does not verify/, qr/\Q$RUN\E/],
-                  ['a tampered disposition', $tamper_disposition, qr/disposition does not verify/,
-                   qr{\Q$TASK\E/f-implementation-exec\.md}],
                   ['a tampered round record', $tamper_round, qr/round record does not verify/, qr/\Q$RUN\E/],
                   ['a stale entry for a changed file', $stale_entry, qr/did not verify before the rewrite/,
                    qr{tools/run\.sh}]) {

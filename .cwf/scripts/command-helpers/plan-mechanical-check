@@ -43,9 +43,8 @@
 #   0 ok (including 0 findings; absent plan file; fail-open scan errors)
 #   1 resolution failure (bad args, unresolvable task/root, scratch/write
 #     failure), or a run-boundary failure (ledger compaction or marker write)
-#   3 third-round-needs-owner (implementation only, Task 302.4): two rounds
-#     already, and no verified Re-review owner record names the latest. Nothing
-#     is written; no reviewer runs; the owner chooses waive or re-review.
+#   3 round-limit-reached (implementation only, Task 302.4): nothing is
+#     written; no reviewer runs; the owner waives the range.
 #   4 the third-round count failed. Nothing is written; never "proceed".
 #
 use strict;
@@ -57,8 +56,7 @@ use CWF::Common qw(capture_git find_git_root scratch_dir scratch_fail_hint scrat
                    standing_requirements_path md_section path_contained $REV_RE);
 use CWF::IO qw(display init_script print_bytes read_bytes read_text write_text);
 use CWF::TaskPath qw(resolve_arg);
-use CWF::TaskState qw(review_record_masked_hash round_letter third_round_refusal
-                      closure_refusal_explain);
+use CWF::TaskState qw(review_record_masked_hash round_letter third_round_refusal);
 use CWF::ArtefactHelpers qw(begin_review_run);
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use List::Util qw(any);
@@ -145,7 +143,7 @@ my $scan_only = CWF::TaskState::shared_rounds($format_version);
 # ---------------------------------------------------------------------------
 # The third-round stop (Task 302.4, parent c- D-J), implementation plans only:
 # before any write, so a stopped run opens no round and leaves no marker.
-# Exit 3: two rounds already, and no Re-review owner record names the latest.
+# Exit 3: the round limit is reached.
 # Exit 4: the rounds could not be counted. Neither is exit 1, whose meaning in
 # plan-review.md step 0a is "proceed with the MAP".
 # ---------------------------------------------------------------------------
@@ -157,7 +155,7 @@ if (defined $round_letter && !$scan_only) {
         exit 4;
     }
     if (defined $class) {
-        warn "$PROG: $class: " . closure_refusal_explain($class, $detail);
+        warn "$PROG: $class: " . CWF::TaskState::round_limit_text($class, $detail);
         exit($class eq 'round-limit-invalid' ? 4 : 3);
     }
 }
