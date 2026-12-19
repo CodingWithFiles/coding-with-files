@@ -91,7 +91,8 @@ my $RESEAL_RE = qr{(?<!$COMP)[-+]+reseal-broken(?!$COMP)};
 my $SEAL_WAIVE_RE = qr{cwf-seal\s+waive(?!$COMP)};
 use constant SEAL_WAIVE_REASON =>
     'cwf-seal waive is the owner\'s: print the route for the owner to run in their own '
-  . 'terminal (! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<sha>). '
+  . 'terminal (! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<sha>, or for a '
+  . 'task\'s start: waive <num> start --start=<sha> --end=<sha>). '
   . 'If the name only appears in text, reword it or pass the text in a file.';
 
 # Task 322 (D6): the phase-level run records of the review layout, each sealed

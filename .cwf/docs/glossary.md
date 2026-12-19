@@ -1719,6 +1719,14 @@ subject, the end, the commit count and the changed paths. It is the route at the
 [round limit](#round-limit), after an [over-cap halt](#over-cap-halt), and once
 after a history rewrite fails a seal.
 
+**The start confirmation** (Task 326) is its one other form:
+`cwf-seal waive <num> start --start=<sha> --end=<HEAD>` writes `CwF-Seal: start` on
+phase `a`, the owner's word for where the task's chains start when none can be derived
+(see [seal](#seal)). It is accepted only while the start refuses, and only for a
+commit before the task's first commit and no later than the previous task's squash.
+It is the tip of both chains, so it waives everything from the confirmed start to
+`HEAD` on both; the refusal names that range before the owner runs it.
+
 An [agent close](#agent-close) is not a waiver: it writes nothing, and its fixes are
 reviewed by the next reviewed phase.
 
@@ -1727,7 +1735,7 @@ reviewed by the next reviewed phase.
 ## review window
 
 The range a single [seal](#seal) covers: from its `CwF-Start` (the previous tip, or
-the task's Baseline Commit) to its `CwF-End` (its parent). The producer's window is
+the task's start, derived from history) to its `CwF-End` (its parent). The producer's window is
 the chain's current tip to `HEAD`, limited to the chain's work under review; `j-`'s
 window is the bookkeeping only (see [seal](#seal)). A broken seal's range falls into
 the next window.
@@ -1739,9 +1747,9 @@ the next window.
 A git commit on the task branch, whose parent is the reviewed end, that records a
 review or a waiver of a range. Its message carries four trailers:
 
-- `CwF-Seal: review|waiver`
+- `CwF-Seal: review|waiver|start`
 - `CwF-Phase: <letter>`
-- `CwF-Start: <40-hex>` — the previous tip, or the baseline
+- `CwF-Start: <40-hex>` — the previous tip, or the task's start
 - `CwF-End: <40-hex>` — the parent
 
 A review seal's diff adds exactly one round directory
@@ -1758,13 +1766,22 @@ also reviews the `e-` test plan.
 **The retrospective's sign-off** (Task 325). `j-` keeps one-lens rounds: the privacy
 reviewer reads the bookkeeping (the task's phase files, `CHANGELOG.md`, `BACKLOG.md`
 and the project config) from the exec tip. A `j` seal passes only when its range
-changes nothing else: no other path, no config key but the released version, no moved
-Baseline Commit. After it, only `j-`'s masked Status and Next Action lines, its review
-records and its round's own directory may change; `closure(j)` and the squash both
+changes nothing else: no other path, no config key but the released version. After
+it, only `j-`'s masked Status and Next Action lines, its review records and its round's
+own directory may change; `closure(j)` and the squash both
 check that. With no `j` seal, both refuse while any bookkeeping is unread.
 
+**The start** (Task 326) comes from history, never from the working tree: for a
+top-level task, the previous task's squash commit, the newest below the task's
+[reference commit](#reference-commit), verified against its checkpoints branch; for a
+subtask, the parent's newest passing seal reachable from the subtask's first commit,
+else the parent's start. Once seals exist their recorded start must agree,
+and an owner's `start` seal ([code-review waiver](#code-review-waiver)) overrides. The
+a-task-plan Baseline Commit line is informational. Signing (`cwf.reviewSigning=required`)
+is what makes the start trustworthy end to end.
+
 **The tip** of a chain is the newest passing seal whose `CwF-Start` walk, through
-passing seals, reaches the task's Baseline Commit; else the baseline. A seal
+passing seals, reaches the task's start; else the start. A seal
 passes when its trailers parse, its parent is its `CwF-End`, its diff has the right
 shape, its [round record](#round-record) (read from the seal's own commit) names a
 state for every expected lens with none `error` or missing, each `findings` lens's

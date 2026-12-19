@@ -265,7 +265,12 @@ paragraph.
 .cwf/scripts/command-helpers/checkpoints-branch-manager verify
 ```
 
-Confirm all checkpoint commits preserved on checkpoints branch.
+Confirm all checkpoint commits preserved on checkpoints branch. After the squash,
+`verify` also verifies the squash commit as the next task's start will (Task 326):
+the same tree as the checkpoints branch, its seals starting at the squash's parent, and
+its exec chain closing. A refusal stops the step; it prints the cause, and the route is
+in [Where a task's chain starts](security-review.md#where-a-tasks-chain-starts).
+`verify <num>` checks an earlier task's squash the same way.
 
 ## Suggest Merge (Step 12)
 

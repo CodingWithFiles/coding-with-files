@@ -76,10 +76,27 @@ sub sweep_checkpoint_refs {
     exit(sweep_refs($num, create_gates($num)) ? 0 : 1);
 }
 
+# verify [<num>] (Task 326 D6): no number, or the current task's, checks the
+# current task as before and that its seal chain closes; another number finds
+# that task's squash commit on the first-parent history and verifies it as the
+# next task's start would. Exit 0 verified, 1 refused, with the cause.
 sub verify_checkpoints_branch {
+    my ($want) = @_;
     my $branch = get_current_branch();
     my ($num) = parse_branch($branch);
-    refuse_task_record_gaps($num, task_in_worktree($num)) if defined $num;
+    if (defined $want) {
+        die "$SCRIPT_PATH: error: '" . printable($want) . "' is not a task number\n"
+            unless $want =~ /\A$CWF::TaskPath::TASK_NUM_RE\z/;
+        return verify_squash_of($want) unless defined $num && $want eq $num;
+    }
+    # After the squash (retrospective § 10.3) HEAD is the task's squash commit, and
+    # its seals are on the checkpoints branch only: verify it as a squash.
+    if (defined $num) {
+        my ($top, $sq) = find_squash_of($num);
+        return verify_squash_of($num, $top, $sq) if defined $sq && $sq eq (CWF::Common::head_commit($top) // '');
+        my $dir = refuse_task_record_gaps($num, task_in_worktree($num));
+        refuse_unclosed($num, $dir, 'the squash');
+    }
     my $checkpoints_branch = "$branch-checkpoints";
 
     system("git", "log", $checkpoints_branch, "--oneline");
@@ -87,6 +104,62 @@ sub verify_checkpoints_branch {
         warn "$SCRIPT_PATH: warning: checkpoints branch not found\n";
         exit 1;
     }
+}
+
+# ($top, $sha, $why): task $num's squash, found as the next task's start would
+# find it; exit 1 when the history cannot be read.
+sub find_squash_of {
+    my ($num) = @_;
+    require CWF::Seal;
+    my $top = worktree_top();
+    my ($sha, $why);
+    eval { ($sha, $why) = CWF::Seal::find_squash($top, 'HEAD', $num); 1 } or do {
+        warn "$SCRIPT_PATH: task $num: the history cannot be read: " . (($@ || 'unknown error') =~ s/\s+\z//r) . "\n";
+        exit 1;
+    };
+    return ($top, $sha, $why);
+}
+
+# Verifies task $num's squash; ($top, $sha) when already found.
+sub verify_squash_of {
+    my ($num, $top, $sha) = @_;
+    my $why;
+    ($top, $sha, $why) = find_squash_of($num) unless defined $sha;
+    if (defined $sha) {
+        eval { $why = CWF::Seal::verify_squash($top, $sha); 1 }
+            or $why = 'the history cannot be read: ' . (($@ || 'unknown error') =~ s/\s+\z//r);
+    }
+    if (defined $why) {
+        warn "$SCRIPT_PATH: task $num: " . (defined $sha ? "squash $sha does not verify — " : '') . "$why\n";
+        exit 1;
+    }
+    print "$SCRIPT_PATH: task $num: squash $sha verified\n";
+    exit 0;
+}
+
+# This worktree's top, or exit 1 naming the failure.
+sub worktree_top {
+    my ($top, $tc, $td) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    if ($tc) {
+        warn "$SCRIPT_PATH: cannot find the worktree top (" . git_failed('rev-parse', $tc, $td) . ")\n";
+        exit 1;
+    }
+    chomp $top;
+    return $top;
+}
+
+# Refuses, exit 1, when the task's exec chain does not close at HEAD.
+sub refuse_unclosed {
+    my ($num, $dir, $what) = @_;
+    require CWF::Seal;
+    # The success flag, never $@, tells a refusal from a die (an empty list is "may close").
+    my ($cause, $route);
+    eval { ($cause, $route) = CWF::Seal::closure({ full_path => $dir, num => $num }, 'j', squash => 1); 1 }
+        or ($cause, $route) = ('the seal chain cannot be read: ' . (($@ // '') =~ s/\s+\z//r || 'unknown error'),
+                               'fix the cause and re-run');
+    return unless defined $cause;
+    warn "$SCRIPT_PATH: task $num: refusing $what — $cause\n  route: $route\n";
+    exit 1;
 }
 
 # The squash commits the index, so anything under the task directory that git
@@ -137,9 +210,7 @@ sub task_in_worktree {
     my ($num) = @_;
     # exit 1, not die: die's status is whatever $? last held, a git exit code.
     my $fail = sub { warn "$SCRIPT_PATH: task $num: $_[0]\n"; exit 1 };
-    my ($top, $tc, $td) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
-    $fail->('cannot find the worktree top (' . git_failed('rev-parse', $tc, $td) . ')') if $tc;
-    chomp $top;
+    my $top = worktree_top();
     chdir $top or $fail->('cannot change to the worktree top');
     my $base = CWF::TaskPath::resolve_task_root("$top/implementation-guide");
     my $info = defined $base ? CWF::TaskPath::resolve_num($num, $base) : undef;
@@ -163,16 +234,7 @@ sub create_gates {
     my $dir = refuse_task_record_gaps($num, $top, $rel);
     # b- FR4 (Task 324): no work after the exec chain's tip; since Task 325
     # j-'s prose counts too, unless a j seal covers it.
-    require CWF::Seal;
-    # The success flag, never $@, tells a refusal from a die (an empty list is "may close").
-    my ($cause, $route);
-    eval { ($cause, $route) = CWF::Seal::closure({ full_path => $dir, num => $num }, 'j', squash => 1); 1 }
-        or ($cause, $route) = ('the seal chain cannot be read: ' . (($@ // '') =~ s/\s+\z//r || 'unknown error'),
-                               'fix the cause and re-run');
-    if (defined $cause) {
-        warn "$SCRIPT_PATH: task $num: refusing the squash — $cause\n  route: $route\n";
-        exit 1;
-    }
+    refuse_unclosed($num, $dir, 'the squash');
     return $dir;
 }
 
@@ -230,13 +292,14 @@ sub sweep_refs {
 
 # Main
 my $subcommand = shift @ARGV;
-die "Usage: checkpoints-branch-manager <create|sweep|show-history|verify>\n" unless defined $subcommand;
+my $USAGE = "Usage: checkpoints-branch-manager <create|sweep|show-history [<count>]|verify [<num>]>\n";
+die $USAGE unless defined $subcommand;
 
 if    ($subcommand eq 'create')       { create_checkpoints_branch() }
 elsif ($subcommand eq 'sweep')        { sweep_checkpoint_refs() }
 elsif ($subcommand eq 'show-history') { show_history(@ARGV) }
-elsif ($subcommand eq 'verify')       { verify_checkpoints_branch() }
+elsif ($subcommand eq 'verify')       { verify_checkpoints_branch(@ARGV) }
 else {
     die "Unknown subcommand: $subcommand\n" .
-        "Usage: checkpoints-branch-manager <create|sweep|show-history|verify>\n";
+        $USAGE;
 }

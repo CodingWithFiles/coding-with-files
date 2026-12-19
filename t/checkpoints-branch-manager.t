@@ -45,6 +45,22 @@ sub waive { waive_seed($_[0], 'implementation-guide/1-feature-a') }
 
 sub guard { my ($repo, $cmd) = @_; return run_cmd({ chdir => $repo }, $HELPER, $cmd) }
 
+subtest 'TC-18: verify <num> checks another task\'s squash (Task 326 D6)' => sub {
+    my ($repo) = fixture();
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $HELPER, 'verify', '900');
+    is($rc, 0, 'the fixture squash verifies') or diag $err;
+    like($out, qr/task 900: squash [0-9a-f]{40} verified/, '...saying so');
+    git($repo, 'branch', '-D', '-q', 'chore/900-fixture-checkpoints');
+    ($rc, undef, $err) = run_cmd({ chdir => $repo }, $HELPER, 'verify', '900');
+    is($rc, 1, 'without its checkpoints branch it does not');
+    like($err, qr/does not verify .*no local checkpoints branch/, '...naming the cause');
+    ($rc, undef, $err) = run_cmd({ chdir => $repo }, $HELPER, 'verify', '7');
+    is($rc, 1, 'a task with no squash exits 1');
+    like($err, qr/task 7: no squash commit/, '...saying so');
+    ($rc) = run_cmd({ chdir => $repo, stderr => 'merge' }, $HELPER, 'verify', '1;x');
+    isnt($rc, 0, 'a crafted number is refused');
+};
+
 subtest 'TC-L4: status_records keeps a rename as one record' => sub {
     my ($repo, $task) = fixture();
     write_file("$task/old.md", "x\n");
@@ -405,6 +421,8 @@ subtest 'TC-S4: a linked worktree decides from its own tree' => sub {
     isnt($rc, 0, 'an open child only on the task branch blocks the gate') or diag $err;
     git($wt, 'reset', '-q', '--hard', 'HEAD~1');
 
+    # Task 1 is not squashed on this branch: task 5 starts after a closure of its own (Task 326).
+    baseline_line($wt);
     create_task_chain("$wt/implementation-guide", ['5-feature-wt', 'Finished']);
     my (undef, $wbase) = run_cmd({ chdir => $wt }, 'git', 'rev-parse', 'HEAD');
     chomp $wbase;

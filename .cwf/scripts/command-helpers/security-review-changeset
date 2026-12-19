@@ -426,6 +426,15 @@ my $task_dir = $task_info->{full_path};
 # once before anything is written. A version that cannot be read refuses with
 # its class: it never reads as a phase that keeps no rounds.
 my ($format_version, $round_family, $round_token, $round_letter);
+# Whether seals judge this task, from history as well as the headers (Task 326
+# D9), before the round is derived from the headers. Inside an eval: a bare die
+# could exit with $!, which can read as exit 2 (over the cap).
+require CWF::Seal;
+my $judged = eval { CWF::Seal::seals_judge($task_info) };
+unless (defined $judged) {
+    warn "$PROG: the seal chain cannot be read: " . ("$@" =~ s/\s+\z//r) . "\n";
+    exit 1;
+}
 unless (eval { $format_version = CWF::TaskPath::detect_format($task_dir);
                ($round_family, $round_token, $round_letter) = stem_round($opt{phase_stem}, $task_dir);
                1 }) {
@@ -435,7 +444,7 @@ unless (eval { $format_version = CWF::TaskPath::detect_format($task_dir);
 # This producer owns the boundary of every round that records a window: every
 # family in v2.2 (D2); in a v2.1 task (deprecated, D8) only the exec rounds,
 # plan-mechanical-check the plan one.
-my $owns_round = defined $round_family && records_windows($round_family, $format_version);
+my $owns_round = defined $round_family && records_windows($round_family, $judged || $format_version);
 
 # ---------------------------------------------------------------------------
 # Resolve the repo-relative task directory once. Everything path-shaped below
@@ -524,6 +533,11 @@ if ($owns_round && defined $chain) {
         exit 1;
     }
     ($anchor_step, @anchor_note) = (0, 'seal-tip');
+}
+elsif ($judged) {
+    # Steps 1-3 read the Baseline Commit line, which no longer decides a v2.2 task's scope.
+    warn "$PROG: phase stem $opt{phase_stem} keeps no review chain in this task; no review round is opened\n";
+    exit 1;
 }
 else { ($anchor, $anchor_step) = resolve_anchor_recorded($phase_file, \@anchor_note) }
 # The work under review (c- D1): every diff below is limited to it.
@@ -771,7 +785,8 @@ my $candidate_total = scalar @included;
 # which must not turn a working review into exit 1.
 my $withheld;
 if ($anchor_step <= 1) {
-    my $base = resolve_anchor_from_baseline($task_dir);
+    # The derived start where seals judge the task (Task 326 D7).
+    my $base = $seal_ctx ? $seal_ctx->{baseline} : resolve_anchor_from_baseline($task_dir);
     if (defined $base) {
         my ($out_b, $ok_b) = capture_git_soft('diff', '--name-only', '-z', $base);
         if ($ok_b) {
@@ -2070,7 +2085,9 @@ sub assemble_rules {
     my $match_end = $o{match_end};
     my $upstream = defined $rel_task_dir
         ? CWF::Upstream::classify(git_root => $wt_top, anchor => $anchor, end => $end_tree,
-                                  task_plan => "$rel_task_dir/a-task-plan.md")
+                                  task_plan => "$rel_task_dir/a-task-plan.md",
+                                  # The derived start, never the line, when seals judge (D7).
+                                  $judged ? (baseline => $seal_ctx && $seal_ctx->{baseline}) : ())
         : { state => 'none', paths => [] };
     my @rules = (
         declared_rules('review', 'declared-review'),

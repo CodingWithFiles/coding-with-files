@@ -71,6 +71,10 @@ sub make_synthetic_repo {
     CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
+    # Work that lands before the previous task closed, so the task's start holds it.
+    $opt{pre_task}->($repo) if $opt{pre_task};
+    # A v2.2 task's chain starts at the previous task's squash (Task 326).
+    CWFTest::Fixtures::baseline_line($repo) if ($opt{version} // '') eq '2.2';
 
     my $main_sha = git_out($repo, 'rev-parse', 'HEAD');
 
@@ -2895,8 +2899,9 @@ subtest 'TC18: the deprecated cap alias still works and warns' => sub {
 # failure in the design.
 # ---------------------------------------------------------------------------
 sub anchor_repo {
+    my (%o) = @_;
     my ($repo, $main_sha, $branch, $task_dir) =
-        make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+        make_synthetic_repo(baseline => '__MAIN__', type => 'feature', %o);
     seed_templates($repo, $task_dir);
     return ($repo, $task_dir);
 }
@@ -3426,8 +3431,9 @@ subtest 'TC-A: prior-round summaries are decoded strictly and checked' => sub {
 };
 
 subtest '318 FR8: an exec phase\'s summaries reach the next phase\'s changeset' => sub {
-    my ($repo, $task_dir) = anchor_repo();
-    # An exec round reads seals, which review v2.2 tasks only (Task 324).
+    # An exec round reads seals, which review v2.2 tasks only (Task 324), from the
+    # previous task's squash (Task 326).
+    my ($repo, $task_dir) = anchor_repo(version => '2.2');
     CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md",
         CWFTest::Fixtures::read_file("$task_dir/a-task-plan.md") =~ s/Template Version\*\*: 2\.1/Template Version**: 2.2/r);
     CWFTest::Fixtures::write_file_bytes("$task_dir/f-implementation-exec.md",
@@ -3808,7 +3814,9 @@ subtest 'Task 324: work under review that cannot be read refuses with exit 1' =>
     put("$repo/.git/index", "not an index\n");
     my ($out, $err, $rc) = run_helper($repo, '--phase-stem=implementation-exec');
     is($rc, 1, 'exit 1, never 2');
-    like($err, qr/^security-review-changeset: the work under review cannot be read: /m,
+    # The seal chain is read first since Task 326 (the start's derivation), so
+    # either read may be the one that fails; both exit 1.
+    like($err, qr/^security-review-changeset: the (?:work under review|seal chain) cannot be read: /m,
          'saying what could not be read') or diag $err;
     is(out_path($out), undef, 'no changeset written');
 };
@@ -3968,19 +3976,18 @@ sub upstream_repo {
     my $src = $o{src} // up_source();
     my %rel = %{ $o{rel} // \%UP_REL };
     my $r2 = $o{r2} // \%UP_R2;
+    # R1 is installed before the previous task's squash, so the task's derived start
+    # (Task 326), which the gate reads, holds its install record.
     my ($repo, undef, undef, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature',
-                                                              version => '2.2');
+        version => '2.2', pre_task => sub {
+            up_lay($_[0], \%UP_R1, ($o{install} // 1) ? $rel{R1} : undef);
+            git_in($_[0], 'add', '-A');
+            git_in($_[0], 'commit', '-q', '-m', 'install R1');
+        });
     seed_templates($repo, $task_dir);
     git_in($repo, 'fetch', '-q', $src, '+refs/heads/*:refs/remotes/src/*');
-    up_lay($repo, \%UP_R1, ($o{install} // 1) ? $rel{R1} : undef);
     git_in($repo, 'add', '-A');
-    git_in($repo, 'commit', '-q', '-m', 'install R1');
-    my $c0 = git_out($repo, 'rev-parse', 'HEAD');
-    my $plan = CWFTest::Fixtures::must_read_text("$task_dir/a-task-plan.md");
-    $plan =~ s/^- \*\*Baseline Commit\*\*: \S+$/- **Baseline Commit**: $c0/m;
-    put("$task_dir/a-task-plan.md", $plan);
-    git_in($repo, 'add', '-A');
-    git_in($repo, 'commit', '-q', '-m', 'baseline');
+    git_in($repo, 'commit', '-q', '-m', 'templates');
     set_anchor($task_dir, 'f-implementation-exec.md', git_out($repo, 'rev-parse', 'HEAD'));
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'anchor');

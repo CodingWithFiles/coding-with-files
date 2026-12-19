@@ -27,7 +27,6 @@ use utf8;
 use File::Basename ();
 use File::Spec;
 use Cwd ();
-use Scalar::Util ();
 use Getopt::Long qw(GetOptions);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
@@ -294,8 +293,7 @@ sub _write {
         # reason to stop.
         eval { $do_write->($carrier); 1 } or do {
             my $err = $@;
-            return (Scalar::Util::blessed($err) && $err->isa('CWF::TaskState::Refusal')
-                    && $err->kind eq 'no-title') ? 'no-title' : 'write failed';
+            return (CWF::TaskState::is_refusal($err) && $err->kind eq 'no-title') ? 'no-title' : 'write failed';
         };
         return 'read-back disagrees with what was written'
             unless $read_back_ok->($carrier);

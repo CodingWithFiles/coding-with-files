@@ -97,6 +97,7 @@ git('config', 'commit.gpgSign', 'false');
 write_file("$repo/lib/x.pm", "1\n");
 git('add', '-A');
 git('commit', '-qm', 'base');
+CWFTest::Fixtures::baseline_line($repo);    # the previous task's squash: the start (Task 326)
 my $base = git('rev-parse', 'HEAD');
 my $tdir = "$repo/$T";
 write_file("$tdir/a-task-plan.md", "# P\n\n## Task Reference\n- **Template Version**: 2.2\n"
@@ -119,7 +120,7 @@ subtest 'closure and waive (TC-12, TC-14, TC-27, TC-28)' => sub {
     my $end = git('rev-parse', 'HEAD');
     my ($rc, $out, $err) = run_cmd({}, $seal, 'waive', $tdir, 'f', "--end=$end");
     is($rc, 0, 'cwf-seal waive succeeds') or diag $err;
-    like($out, qr/start $base\nbaseline $base base\nend $end\ncommits 2\nchanged paths:\n  $T\/a-task-plan.md\n  lib\/x.pm\n/,
+    like($out, qr/start $base\nbaseline $base Task 900: fixture\nend $end\ncommits 2\nchanged paths:\n  $T\/a-task-plan.md\n  lib\/x.pm\n/,
          'prints the range');
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'closes after one waiver');
     write_file("$repo/new-untracked", "x\n");
@@ -230,11 +231,15 @@ subtest 'signing (TC-11)' => sub {
     git('config', '--global', 'gpg.ssh.allowedSignersFile', "$home/allowed");
     git('config', '--global', 'cwf.reviewSigning', 'required');
     git('config', '--global', '--unset', 'commit.gpgSign');
-    my $ctx = CWF::Seal::task_context($task);
-    my ($tip) = CWF::Seal::tip($ctx, 'exec');
-    is($tip, $base, 'unsigned seals fail once required');
+    # Unsigned seals and an unsigned prior closure fail once required (Task 326
+    # D3): the evidence for the start has gone, so the owner confirms it.
+    my $e = eval { CWF::Seal::task_context($task); 1 } ? undef : $@;
+    is(CWF::Seal::is_refusal($e) && $e->kind, 'start', 'unsigned seals no longer set the start');
     my $end = git('rev-parse', 'HEAD');
-    CWF::Seal::seal_waiver($task, 'f', $end);
+    CWF::Seal::seal_waiver($task, 'start', $end, start => $base);
+    my ($tip) = CWF::Seal::tip(CWF::Seal::task_context($task), 'exec');
+    is($tip, git('rev-parse', 'HEAD'), 'the signed start seal is the tip');
+    CWF::Seal::seal_waiver($task, 'f', $tip);
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'one signed waiver closes');
     git('config', '--global', '--unset', 'cwf.reviewSigning');
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'still closes with signing off');

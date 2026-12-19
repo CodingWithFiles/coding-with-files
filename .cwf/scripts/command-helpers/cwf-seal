@@ -18,15 +18,18 @@ init_script();
 
 my $PROG = 'cwf-seal';
 my $USAGE = "Usage: $PROG work <num> <letter> $CWF::Common::ATTR_FORM [--add=<path>]...\n"
-          . "       $PROG waive <num> <letter> --end=<sha>\n";
+          . "       $PROG waive <num> <letter> --end=<sha>\n"
+          . "       $PROG waive <num> start --start=<sha> --end=<sha>\n";
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
 # The subcommand comes first, always: the hook that keeps `waive` the owner's
 # matches it there, so no option may sit before it.
 my $cmd = shift(@ARGV) // '';
 $cmd =~ /\A(?:work|waive)\z/ or do { warn $USAGE; exit 1 };
-my ($attr, $end, @add);
-Getopt::Long::GetOptions('co-developed-by=s' => \$attr, 'end=s' => \$end, 'add=s' => \@add)
-    && @ARGV == 2 && $ARGV[1] =~ /\A[a-j]\z/
+my ($attr, $end, $start, @add);
+Getopt::Long::GetOptions('co-developed-by=s' => \$attr, 'end=s' => \$end, 'start=s' => \$start,
+                         'add=s' => \@add)
+    && @ARGV == 2 && ($ARGV[1] =~ /\A[a-j]\z/ || ($cmd eq 'waive' && $ARGV[1] eq 'start'))
+    && (defined $start) == ($ARGV[1] eq 'start')
     or do { warn $USAGE; exit 1 };
 my ($id, $letter) = @ARGV;
 # A task directory is taken as given: in a linked worktree the resolver reads
@@ -35,18 +38,25 @@ my ($num) = -d $id ? CWF::TaskPath::parse_dirname(File::Basename::basename($id =
 my ($task, $terr) = defined $num
     ? ({ full_path => Cwd::abs_path($id), num => $num }) : resolve_arg(undef, undef, $id);
 $task or do { warn "$PROG: $terr\n"; exit 1 };
-my $chain = CWF::Seal::chain_of($letter) or do { warn "$PROG: phase $letter has no review chain\n"; exit 1 };
+$letter eq 'start' || CWF::Seal::chain_of($letter)
+    or do { warn "$PROG: phase $letter has no review chain\n"; exit 1 };
 
 if ($cmd eq 'waive') {
-    my ($sha, $range) = eval { CWF::Seal::seal_waiver($task, $letter, $end) };
+    my ($sha, $range) = eval { CWF::Seal::seal_waiver($task, $letter, $end, start => $start) };
     defined $sha or do { warn "$PROG: refusing to waive: $@"; exit 1 };
-    print $range, "waiver seal $sha\n";
+    print $range, ($letter eq 'start' ? 'start' : 'waiver') . " seal $sha\n";
     exit 0;
 }
 
 CWF::Common::attribution_ok($attr)
     or do { warn "$PROG: --co-developed-by is required, as $CWF::Common::ATTR_FORM\n"; exit 1 };
-my $ctx = eval { CWF::Seal::task_context($task) } or do { warn "$PROG: $@"; exit 1 };
+# Work needs only where the task is, never its start: the first commit of a task
+# has no start yet, and a start refusal must not block committing the work.
+my $ctx = eval {
+    my ($root, $rel) = CWF::Seal::locate($task) or die "the task directory is not in a git work tree\n";
+    CWF::Seal::seals_judge($task) or die "the task is not format v2.2, and seals review v2.2 tasks only\n";
+    +{ root => $root, rel => $rel, num => $task->{num} };
+} or do { warn "$PROG: $@"; exit 1 };
 my @specs = CWF::Seal::work_specs($ctx->{rel}, $letter);
 chdir $ctx->{root} or do { warn "$PROG: cannot change to the repository root\n"; exit 1 };
 system('git', 'add', '-u', '--', @specs) == 0 or do { warn "$PROG: git add -u failed\n"; exit 1 };

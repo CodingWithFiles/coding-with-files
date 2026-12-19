@@ -28,6 +28,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
 use CWF::Common ();
+use CWF::Seal ();
 
 
 use CWF::Options qw(parse);
@@ -120,6 +121,24 @@ if ($status eq 'Unknown') {
 # cwf-checkpoint-commit, which refuse with the full explanation. Anything that
 # cannot be read asks the owner; it never continues. Two lines, always.
 my $letter = phase_letter_of("$current_phase.md") // '';
+# A seal refusal (Task 326) asks the owner: its cause, then its route whole, so
+# the owner's line can be copied. Kind history is an error to report.
+sub refusal_exit {
+    my ($err) = @_;
+    die $err unless CWF::TaskState::is_refusal($err);
+    print "ask-user\n";
+    print(($err->kind eq 'history' ? 'error: ' : '') . one_line($err->message)
+          . (defined $err->route ? '; route: ' . ($err->route =~ s/[\x00-\x1f\x7f]/ /gr) : '') . "\n");
+    exit 0;
+}
+# Seals judge by history as well as the headers (D9), for every phase: a 2.2
+# task whose headers read 2.1 would otherwise route as a v2.1 phase here.
+# An unreadable format version is round_family's to report, just below; any
+# other failure (git could not answer) dies rather than route unjudged.
+unless (eval { CWF::Seal::seals_judge($task_info); 1 }) {
+    my $e = $@;
+    refusal_exit($e) unless CWF::TaskPath::is_format_version_refusal($e);
+}
 # A format version that cannot be read asks the owner (Task 302.6): it never
 # reads as a phase that keeps no rounds.
 my $family = eval { round_family($letter, $workflow_file) };
@@ -129,14 +148,24 @@ if (my $err = $@) {
     print "format version unreadable ($class): " . one_line($detail) . "\n";
     exit 0;
 }
-if (defined $family && resolves_findings($letter, $workflow_file)) {
+# Seals judge by history (Task 326 D9): a refusal asks the owner with its route.
+my $resolves = defined $family && eval { resolves_findings($letter, $workflow_file) };
+if (my $e = $@) { refusal_exit($e) }
+if ($resolves) {
     # At the round limit (Task 305) the one decision answers; below it, D-J.
     my @ld = limit_decision($task_dir, $family, $letter, $workflow_file);
     # The tip seal's round (Task 324, c- D8): nothing to resolve unless it is
     # this phase's own review seal.
     my @j = $ld[0] eq 'not-at-limit' ? eval {
-        require CWF::Seal;
-        my (undef, $seal) = CWF::Seal::tip(CWF::Seal::task_context($task_info), CWF::Seal::chain_of($letter));
+        # A task with no commit yet has no seal, so nothing to resolve (Task 326).
+        my $ctx = eval { CWF::Seal::task_context($task_info) };
+        if (!$ctx) {
+            my $e = $@;
+            return () if CWF::TaskState::is_refusal($e) && $e->kind eq 'uncommitted';
+            refusal_exit($e) if CWF::TaskState::is_refusal($e);
+            die $e;
+        }
+        my (undef, $seal) = CWF::Seal::tip($ctx, CWF::Seal::chain_of($letter));
         $seal && $seal->{phase} eq $letter ? finding_resolution_refusal($workflow_file, $letter, seal => $seal) : ();
     } : ();
     my $lines = owner_question(\@j, $@ || undef, sub {

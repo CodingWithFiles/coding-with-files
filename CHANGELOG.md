@@ -2,6 +2,34 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 326: anchor seal chain at previous closure
+
+### Status: Complete (2026-12-19)
+### Impact: The seal chain's start came from the editable Baseline Commit line, so moving it hid unreviewed work; the start now comes from history (the previous task's verified squash, or the parent's seal) and one closure check serves every caller.
+
+### Changes
+- `CWF::Seal`: `start_of` derives the chain start; `verify_squash` judges a closure commit to commit; `locate` fails closed when git fails inside a repository.
+- `cwf-seal`, the closure gate, the squash and `checkpoints-branch-manager verify` use the one implementation; `verify <num>` checks an earlier task's squash.
+- `previous_round` reads past a waiver.
+- 2.5 active hours measured against 6.4 estimated (g- unmeasured).
+
+### Retired Backlog Items
+#### Seal chain trusts the working-tree Baseline Commit
+
+<!-- UID: kpp4LJz8FjTrywvxhTrhyg -->
+
+`CWF::Seal::task_context` reads a task's Baseline Commit from the working-tree `a-task-plan.md` (`baseline_get`), with no ancestry check and no rule against the line changing. `records` walks `baseline..HEAD`, so moving the line forward to a later commit drops earlier seals off the walk and narrows every closure comparison, the squash included, to work after the new baseline. The squash pathspec excludes every phase file, so the edit itself is never seen.
+
+Found by the Task 325 design review (security, round 3). Task 325 removes the one new gate that would have depended on the line (its j cutover reads the working-tree config instead) and makes a Baseline Commit change uncreditable by a j seal, but the existing exposure remains.
+
+##### Fix: anchor the first link at the previous task's squash commit (owner, 2026-12-16)
+The seals already chain: each seal's `CwF-Start` is the previous seal's commit. Only the first link reads a mutable value. Anchor it instead at the previous task's squash commit: the newest closure reachable from the task's first commit. Anything committed between that closure and the task falls inside the first seal's range and is reviewed. Moving the anchor then needs a history rewrite, which changes HEAD and, under `cwf.reviewSigning=required`, breaks every later seal's signature. This is the precondition for signed seals pinning the whole chain; without it a signed seal before a moved line is skipped, not failed. The Baseline Commit line becomes display only, or a cross-check that must equal the derived value.
+
+To settle in design:
+- Identifying a squash commit: the `Task <n>: ` subject, or a trailer the squash step writes (e.g. `CwF-Closure: <n>`), with the subject match kept for squashes made before the trailer existed.
+- Subtasks (decided, owner 2026-12-16): a subtask branches mid-task, inside the parent's chain, so its anchor is the parent's newest seal reachable from the subtask's first commit. Unsealed parent work after that seal falls in the subtask's first range and is reviewed.
+- No previous closure (a first task, or history from before CwF): fall back to the root commit, or refuse.
+
 ## Task 325: retrospective sign off by privacy reviewer
 
 ### Status: Complete (2026-12-16)

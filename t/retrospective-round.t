@@ -157,7 +157,8 @@ subtest 'TC-3: the range a j seal may sign off' => sub {
         edit($root, "$T/j-retrospective.md", "# J\nprose\n");
     });
     my $plan = must_read_text("$dir/a-task-plan.md");
-    $off->('a moved baseline', ["$T/a-task-plan.md"], sub {
+    # The Baseline Commit line is informational since Task 326: moving it is bookkeeping.
+    $off->('a moved baseline', [], sub {
         edit($root, "$T/a-task-plan.md", $plan =~ s/(Baseline Commit\*\*: )[0-9a-f]{40}/$1 . ('1' x 40)/er) });
     $off->('CHANGELOG turned into a symlink', ['CHANGELOG.md'], sub {
         unlink "$root/CHANGELOG.md"; symlink('BACKLOG.md', "$root/CHANGELOG.md") or die });
@@ -179,8 +180,8 @@ subtest 'TC-3: the range a j seal may sign off' => sub {
     }
     ok(!eval { CWF::Seal::work_specs($T, 'a'); 1 }, 'work_specs refuses a phase with no chain');
     like($@, qr/phase a has no review chain/, '...naming it');
-    $off->('a- missing',["$T/a-task-plan.md"], sub { git('rm', '-q', "$T/a-task-plan.md") });
-    $off->('a- unparseable', ["$T/a-task-plan.md"], sub {
+    $off->('a- missing', [], sub { git('rm', '-q', "$T/a-task-plan.md") });
+    $off->('a- unparseable', [], sub {
         edit($root, "$T/a-task-plan.md", $plan =~ s/Baseline Commit\*\*: [0-9a-f]{40}/Baseline Commit**: x/r) });
 
     ok(!eval { CWF::Seal::bookkeeping_offenders($ctx, 'f' x 40, 'HEAD'); 1 }, 'an unreadable range dies');

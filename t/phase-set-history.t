@@ -1012,4 +1012,37 @@ subtest 'Task 302.6: only the first raise to 2.2 is a migration commit' => sub {
        'not-the-migration-commit', 'nor one after a raise made by a heading alone');
 };
 
+# --- Task 326 (D4): origin and first_v22 exported for the seal chain's start ---
+
+subtest 'TC-2: origin follows renames; uncommitted is undef; shallow refuses' => sub {
+    my $repo = fresh_repo();
+    my $IG = 'implementation-guide';
+    task($repo, '4-bugfix-before');
+    commit_all($repo, 'seed');
+    is(CWF::PhaseSetHistory::origin($repo, $IG, "$IG/5-bugfix-new"), undef, 'not committed: undef');
+    task($repo, '5-bugfix-new', version => '2.1', heavy => 1);
+    commit_all($repo, 'add 5');
+    my $first = git_in($repo, 'rev-parse', 'HEAD') =~ s/\s+\z//r;
+    my $o = CWF::PhaseSetHistory::origin($repo, $IG, "$IG/5-bugfix-new");
+    is($o->{commit}, $first, 'plain add: the adding commit');
+    is($o->{parent}, git_in($repo, 'rev-parse', 'HEAD^') =~ s/\s+\z//r, '...and its parent');
+    git_in($repo, 'mv', "$IG/5-bugfix-new", "$IG/5-bugfix-renamed");
+    set_header("$repo/$IG/5-bugfix-renamed", '2.2');
+    commit_all($repo, 'rename and raise');
+    $o = CWF::PhaseSetHistory::origin($repo, $IG, "$IG/5-bugfix-renamed");
+    is($o->{commit}, $first, 'rename: still the first commit');
+    is_deeply($o->{paths}, ["$IG/5-bugfix-new/a-task-plan.md", "$IG/5-bugfix-renamed/a-task-plan.md"],
+              '...listing both paths');
+    my $raise = git_in($repo, 'rev-parse', 'HEAD') =~ s/\s+\z//r;
+    is(CWF::PhaseSetHistory::first_v22($repo, $o)->{sha}, $raise, 'TC-3: first_v22 across a rename and header edit');
+    is(CWF::PhaseSetHistory::first_v22($repo, { paths => ["$IG/4-bugfix-before/a-task-plan.md"] })->{why},
+       'not-the-migration-commit', 'TC-3: no 2.2 header: why');
+
+    my $clone = tempdir(CLEANUP => 1) . '/c';
+    my (undef, $cc) = capture_git({ stderr => 'discard' }, 'clone', '-q', '--depth', '1', "file://$repo", $clone);
+    die 'clone failed' if $cc;
+    my $e = eval { CWF::PhaseSetHistory::origin($clone, $IG, "$IG/5-bugfix-renamed"); 1 } ? undef : $@;
+    ok(ref $e && $e->isa('CWF::TaskState::Refusal') && $e->kind eq 'history', 'shallow clone: Refusal history');
+};
+
 done_testing();

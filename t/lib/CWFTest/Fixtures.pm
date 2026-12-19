@@ -50,7 +50,7 @@ our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_
                     sealed_disposition add_phase_set_record commit_all
                     provision_manifest_paths repo_with validate_repo install_cwf
                     isolate_git write_file read_file file_mode run_cmd repo_root reseal
-                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE baseline_line waive_seed
+                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE baseline_line no_prior_closure waive_seed
                     tap_utf8 must_read_bytes must_read_text must_read_json
                     write_file_bytes run_cmd_bytes collect_sink text_sink record_sink
                     held_by_child);
@@ -113,16 +113,61 @@ sub scratch_leaf {
     return $leaf;
 }
 
-# Seals (Task 324): closure needs a Baseline Commit and an empty range since
-# the chain's tip. baseline_line($repo) makes an empty commit in a fresh repo and
-# returns the a-task-plan Task Reference line naming it; waive_seed($repo,
-# $task_dir, @letters) then writes one waiver seal per letter's chain over the
-# seed, as the owner would, so a fixture starts with nothing unreviewed.
+# Seals (Task 324): closure needs a start and an empty range since the chain's
+# tip. baseline_line($repo) builds a verifiable prior task (Task 326 D8): task
+# 900's directory (901 on a second call, and so on), its checkpoints branch
+# carrying a j waiver seal, and the squash commit `Task 900: fixture` on top of
+# HEAD (a new root commit when there is none), all by plumbing; HEAD moves to
+# the squash and the prior task's files go into the working tree and index. It
+# returns the a-task-plan Task Reference line naming the squash, informational
+# now the start is derived. waive_seed($repo, $task_dir, @letters) then writes
+# one waiver seal per letter's chain over the seed, as the owner would, so a
+# fixture starts with nothing unreviewed.
 sub baseline_line {
+    my ($repo) = @_;
+    my $git = sub {
+        my ($rc, $out, $err) = run_cmd({ chdir => $repo }, 'git', '-c', 'commit.gpgSign=false', @_);
+        die "baseline_line: git $_[0] failed: " . ($err // '') . "\n" if $rc;
+        chomp $out;
+        return $out;
+    };
+    my (undef, $head) = run_cmd({ chdir => $repo, stderr => 'merge' }, 'git', 'rev-parse', '--verify', '-q', 'HEAD');
+    chomp($head //= '');
+    my $parent = $head =~ /\A[0-9a-f]{40}\z/
+        ? $head : $git->('commit-tree', '-m', 'root', '4b825dc642cb6eb9a060e54bf8d69288fbee4904');   # git's empty tree
+    my $n = 900;
+    $n++ while -e "$repo/implementation-guide/$n-chore-fixture";
+    my $PRIOR_REL = "implementation-guide/$n-chore-fixture";
+    write_file("$repo/$PRIOR_REL/a-task-plan.md", "# Fixture - Task Plan\n**Task**: $n (chore)\n\n"
+        . "## Task Reference\n- **Branch**: chore/$n-fixture\n- **Template Version**: 2.2\n\n"
+        . "## Status\n**Status**: Finished\n");
+    my $blob = $git->('hash-object', '-w', "$PRIOR_REL/a-task-plan.md");
+    my $tree = do {
+        local $ENV{GIT_INDEX_FILE} = File::Temp::tempdir(CLEANUP => 1) . '/index';
+        $git->('read-tree', "$parent^{tree}");
+        $git->('update-index', '--add', '--cacheinfo', "100644,$blob,$PRIOR_REL/a-task-plan.md");
+        my $t = $git->('write-tree');
+        unlink $ENV{GIT_INDEX_FILE};
+        $t;
+    };
+    my $a = $git->('commit-tree', '-p', $parent, '-m', "Task $n: Complete task plan phase", $tree);
+    require CWF::Seal;
+    my $msg = CWF::Seal::_message({ num => $n }, 'j', 'waiver', $parent, $a);
+    my $w = $git->('commit-tree', '-p', $a, '-m', $msg, $tree);
+    $git->('update-ref', "refs/heads/chore/$n-fixture-checkpoints", $w);
+    my $squash = $git->('commit-tree', '-p', $parent, '-m', "Task $n: fixture", $tree);
+    $git->('update-ref', 'HEAD', $squash);
+    $git->('update-index', '--add', '--cacheinfo', "100644,$blob,$PRIOR_REL/a-task-plan.md");
+    return "- **Baseline Commit**: $squash\n";
+}
+
+# no_prior_closure($repo) -> the line for a repository whose history holds no
+# squash commit (FR11): an empty commit on HEAD, or the root commit.
+sub no_prior_closure {
     my ($repo) = @_;
     my ($rc) = run_cmd({ chdir => $repo }, 'git', '-c', 'commit.gpgSign=false', 'commit', '-q',
                        '--allow-empty', '-m', 'baseline');
-    die "baseline_line: git commit failed\n" if $rc;
+    die "no_prior_closure: git commit failed\n" if $rc;
     my (undef, $sha) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', 'HEAD');
     chomp $sha;
     return "- **Baseline Commit**: $sha\n";

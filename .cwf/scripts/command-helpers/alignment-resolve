@@ -684,6 +684,17 @@ sub parse_numstat {
 # failure mode to buy nothing.
 sub resolve_anchor {
     return undef unless defined $task_dir;
+    # The derived start where seals judge the task (Task 326 D7); a refusal of
+    # its own (matched by class and kind) is no filtering, anything else dies.
+    require CWF::Seal;
+    my $task = { full_path => $task_dir, num => $resolved_num };
+    my $start = eval { CWF::Seal::seals_judge($task) ? CWF::Seal::task_context($task)->{baseline} : 0 };
+    if (my $e = $@) {
+        die $e unless CWF::TaskState::is_refusal($e);
+        warn "$PROG: warning: no task start, so no alignment filtering: " . $e->kind . "\n";
+        return undef;
+    }
+    return $start if $start;
     my $plan = "$task_dir/a-task-plan.md";
     return undef unless -f $plan;
     my ($text) = read_text($plan);

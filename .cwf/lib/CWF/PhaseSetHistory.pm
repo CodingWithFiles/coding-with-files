@@ -39,7 +39,7 @@ use CWF::TaskLayout ();
 use CWF::WorkflowFiles ();
 use CWF::MarkdownParser ();
 
-our @EXPORT_OK = qw(check violations load_approvals write_approval approvable);
+our @EXPORT_OK = qw(check violations load_approvals write_approval approvable origin first_v22);
 
 my $APPROVALS_FILE = 'phase-set-approvals.json';
 sub approvals_file { return $APPROVALS_FILE }
@@ -287,13 +287,15 @@ sub _replay {
         for my $pair (@ren) {
             my ($from, $to) = @$pair;
             my $o = delete $origin{$from} or next;
-            $origin{$to} = $o if $CARRIER_NORMAL{ _base($to) };
+            next unless $CARRIER_NORMAL{ _base($to) };
+            push @{ $o->{paths} }, $to;
+            $origin{$to} = $o;
         }
         for my $p (@add) {
             next unless $CARRIER_NORMAL{ _base($p) };
             my $o = _take_gone(\%gone, $p, 1);        # D3b: same number, same task
-            if ($o) { $origin{$p} = $o; next }
-            $origin{$p} = { commit => $c->{sha}, parent => $c->{parent}, path => $p,
+            if ($o) { push @{ $o->{paths} }, $p; $origin{$p} = $o; next }
+            $origin{$p} = { commit => $c->{sha}, parent => $c->{parent}, path => $p, paths => [$p],
                             carrier => $CARRIER_NORMAL{ _base($p) }, order => $seq++ };
         }
     }
@@ -528,20 +530,51 @@ sub _records_changed {
 # is a git failure, never skipped.
 sub _first_raise {
     my ($git_root, $base_rel, $tree) = @_;
-    my $carrier = "$base_rel/$tree/a-task-plan.md";
-    my ($log, $code) = _git($git_root, 'log', '--reverse', '--format=%H', '--', $carrier);
+    return first_v22($git_root, { paths => ["$base_rel/$tree/a-task-plan.md"] });
+}
+
+# first_v22($git_root, $origin) -> { sha } or { why }: the first commit giving
+# any path the carrier has had (origin's rename-followed paths) a 2.2 header,
+# so a rename plus a header edit cannot hide a 2.2 history (Task 326 D4).
+sub first_v22 {
+    my ($git_root, $o) = @_;
+    my @paths = @{ $o->{paths} };
+    my ($log, $code) = _git($git_root, 'log', '--reverse', '--format=%H', '--', @paths);
     return { why => 'git-failed' } if $code != 0;
     for my $sha ($log =~ /^([0-9a-f]{40,64})$/mg) {
-        my ($blob, $bc) = _git($git_root, 'show', "$sha:$carrier");
-        if ($bc != 0) {
-            # Deleted by this commit, or a read that failed: only the first is skipped.
-            my ($ls, $lc) = _git($git_root, 'ls-tree', '-z', '--name-only', $sha, '--', $carrier);
-            return { why => 'git-failed' } if $lc != 0 || length $ls;
-            next;
+        for my $carrier (@paths) {
+            my ($blob, $bc) = _git($git_root, 'show', "$sha:$carrier");
+            if ($bc != 0) {
+                # Absent at this commit, or a read that failed: only the first is skipped.
+                my ($ls, $lc) = _git($git_root, 'ls-tree', '-z', '--name-only', $sha, '--', $carrier);
+                return { why => 'git-failed' } if $lc != 0 || length $ls;
+                next;
+            }
+            return { sha => $sha } if (CWF::WorkflowFiles::template_version_of_text($blob) // '') eq '2.2';
         }
-        return { sha => $sha } if (CWF::WorkflowFiles::template_version_of_text($blob) // '') eq '2.2';
     }
     return { why => 'not-the-migration-commit' };
+}
+
+# origin($git_root, $base_rel, $task_rel) -> { commit, parent, path, paths } for
+# the commit that first created the task's plan file (renames and re-adds
+# followed), or undef when no commit holds it yet. Dies a Refusal of kind
+# 'history' when history cannot be read, or the clone is shallow or partial (a
+# boundary commit would read as the root). Task 326 D4.
+sub origin {
+    my ($git_root, $base_rel, $task_rel) = @_;
+    require CWF::TaskState;
+    my $refuse = sub { die CWF::TaskState::Refusal->new(kind => 'history', message => $_[0]) };
+    my $probe = _probe_repo($git_root);
+    return undef if defined $probe && $probe eq 'no-commits';
+    $refuse->("the task's history cannot be read ($probe)") if defined $probe;
+    my $replay = _replay($git_root, $base_rel);
+    $refuse->("the task's history cannot be read ($replay->{error})") if $replay->{error};
+    for my $carrier (sort keys %CARRIER_NORMAL) {
+        my $o = $replay->{origin}{"$task_rel/$carrier"} or next;
+        return { map { $_ => $o->{$_} } qw(commit parent path paths) };
+    }
+    return undef;
 }
 
 # '' when $sha is $tree's migration commit, else why not: the tree's first raise

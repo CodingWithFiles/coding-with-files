@@ -8,6 +8,7 @@ use Carp qw(carp croak);
 use Errno ();          # populates %! for the ENOENT tests in the round readers
 use File::Basename;
 use File::Spec;
+use Scalar::Util ();
 use CWF::WorkflowFiles qw(load_config config_file_present phase_letter_of
                           task_reference_locate);
 use CWF::IO qw(decode_text encode_text read_text write_text);
@@ -1178,6 +1179,9 @@ sub stem_round {
 # resolution helper. Throws as round_family does.
 sub resolves_findings {
     my ($letter, $path) = @_;
+    # The headers only: the status path reads no git (t/phase-set-status-no-git.t).
+    # A 2.2 task read as 2.1 is refused by history where it decides something
+    # (Task 326 D9): control's first check, closure and the producer.
     my $version = CWF::TaskPath::detect_format($path);
     return 0 unless keeps_rounds($version, $letter);
     return $version eq '2.1' ? ($letter eq 'd' || $letter eq 'g' ? 1 : 0) : 1;
@@ -1970,7 +1974,7 @@ sub previous_round {
     my $letter = round_phase_letter($args{family}, $args{phase});
     croak "previous_round: no round record for family '$args{family}' phase '$args{phase}'"
         unless defined $letter;
-    # Task 324: the phase's newest review seal since the chain's newest waiver.
+    # The phase's newest review seal, a waiver after it notwithstanding (Task 326).
     my ($c) = _round_count($task_dir, $args{family}, $letter, "$task_dir/round",
                            CWF::TaskPath::detect_format($task_dir));
     return {kind => 'unusable', reason => 'record-unreadable'} unless $c;
@@ -3073,7 +3077,14 @@ sub record_in_git {
     my $below = File::Spec->abs2rel($abs, $task_dir);
     my $rel = $prefix . $below;
     return { at => $known, rel => $rel } if $known;
-    my ($base, $bwhy) = baseline_get("$task_dir/a-task-plan.md");
+    # The derived start where seals judge the task (Task 326 D7), else the line.
+    require CWF::Seal;
+    my ($base, $bwhy);
+    if (CWF::Seal::seals_judge({ full_path => $task_dir })) {
+        $base = CWF::Seal::task_context({ full_path => $task_dir,
+            num => _task_num_of_path(File::Spec->catfile($task_dir, 'round')) })->{baseline};
+    }
+    else { ($base, $bwhy) = baseline_get("$task_dir/a-task-plan.md") }
     die "the task's baseline commit cannot be read (" . ($bwhy // 'absent') . ")\n"
         unless defined $base;
     # Pathspecs are literal and relative to the task directory git runs from.
@@ -3310,21 +3321,33 @@ sub _round_count {
     # chain's newest passing waiver seal (at the signing level in force: a
     # failing waiver lifts no limit); oldest first, each with its round record
     # (undef when it does not read), so a damaged round still counts.
+    # Task 326: `runs` is every review round of the phase, so a waiver does not
+    # hide the previous phase's reports from the next phase's reviewers;
+    # `counted_runs` stops at the newest passing waiver or start seal, so the
+    # limit still counts from it. No start is derived: a start refusal is not
+    # "rounds uncountable", and a task not yet committed has no rounds.
     require CWF::Seal;
     my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'round'));
     my $recs = eval {
-        my $ctx = CWF::Seal::task_context({ full_path => $task_dir, num => $num });
+        my $ctx = CWF::Seal::task_context({ full_path => $task_dir, num => $num }, start => 0);
         CWF::Seal::records($ctx, CWF::Seal::chain_of($letter), CWF::Seal::level($ctx->{root}));
     };
-    return (undef, _one_cause($@)) unless $recs;
-    my @runs;
-    for my $s (@$recs) {
-        last if ($s->{kind} // '') eq 'waiver' && $s->{pass};
-        next unless ($s->{kind} // '') eq 'review' && $s->{phase} eq $letter && defined $s->{key};
-        unshift @runs, { key => $s->{key}, seal => $s,
-                         record => scalar eval { _sealed_round($file_path, $letter, $s) } };
+    if (!$recs) {
+        my $e = $@;
+        return ({ runs => [], counted_runs => [], counted => 0 }, undef)
+            if is_refusal($e) && $e->kind eq 'uncommitted';
+        return (undef, _one_cause($e));
     }
-    return ({ runs => \@runs, counted_runs => \@runs, counted => scalar @runs }, undef);
+    my (@runs, @counted, $superseded);
+    for my $s (@$recs) {
+        $superseded ||= ($s->{kind} // '') =~ /\A(?:waiver|start)\z/ && $s->{pass};
+        next unless ($s->{kind} // '') eq 'review' && $s->{phase} eq $letter && defined $s->{key};
+        my $run = { key => $s->{key}, seal => $s,
+                    record => scalar eval { _sealed_round($file_path, $letter, $s) } };
+        unshift @runs, $run;
+        unshift @counted, $run unless $superseded;
+    }
+    return ({ runs => \@runs, counted_runs => \@counted, counted => scalar @counted }, undef);
 }
 
 =head2 at_limit($task_dir, $family, $letter, $file_path)
@@ -3355,8 +3378,8 @@ sub _at_limit {
         unless ($family // '') eq (round_family($letter, $task_dir) // '');
     my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version);
     die "the rounds cannot be counted ($cause)\n" unless $c;
-    return (0, $c) unless @{ $c->{runs} };
-    my $rec = $c->{runs}[-1]{record};
+    return (0, $c) unless @{ $c->{counted_runs} };
+    my $rec = $c->{counted_runs}[-1]{record};
     my $limit = $rec && defined $rec->{limit} ? $rec->{limit} : do {
         my $rl = round_limit($letter);
         _at_limit_die('limit-config',
@@ -3483,7 +3506,7 @@ sub _limit_decision {
     my ($task_dir, $family, $letter, $file_path, $records_only, $c)
         = @arg{qw(task_dir family letter file_path records_only count)};
     my $owner = sub { ('owner', {condition => $_[0], detail => $_[1]}) };
-    my $latest = $c->{runs}[-1];
+    my $latest = $c->{counted_runs}[-1];
     my $rec = $latest->{record}
         or return $owner->('unreadable', "round $latest->{key}: " . ($latest->{why} // 'unusable'));
     my @findings = sort grep { $rec->{lenses}{$_} eq 'findings' } keys %{ $rec->{lenses} };
@@ -3853,7 +3876,16 @@ Investigate; do not retry blindly.
 
 =back
 
-The object stringifies to its message, so an uncaught refusal still prints
+Task 326 adds the seal chain's start refusals, each with a C<route>: the one way
+past it, holding only validated shas and the task number.
+C<start>: the start cannot be derived or does not hold; C<closure>, C<control>,
+C<cwf-seal> and the producer print the owner's C<cwf-seal waive E<lt>numE<gt> start>
+line. C<format>: the history reads 2.2 but the headers 2.1; the route is to
+restore them. C<uncommitted>: the task has no commit yet; C<_round_count> reads
+it as no rounds. C<history>: git history cannot be read, or the clone is
+shallow; reported as an error, never waived.
+
+The object stringifies to its message, then its route, so an uncaught refusal still prints
 usefully and C<< "$@" >> is unchanged for a caller that does not inspect it.
 
 B<The digest binds the record to itself and to where it is.> It is taken over
@@ -3875,12 +3907,18 @@ not detect is stated once, in C<.cwf/docs/skills/security-review.md> §
     # `"$@"` keeps working for every caller that does not inspect the kind. A
     # bare blessed ref would print as CWF::TaskState::Refusal=HASH(0x…), which
     # is how a structured exception becomes worse than the string it replaced.
-    use overload '""' => sub { $_[0]->{message} . "\n" }, fallback => 1;
+    use overload '""' => sub { $_[0]->{message} . (defined $_[0]->{route} ? "\n  route: $_[0]->{route}" : '') . "\n" },
+        fallback => 1;
 
     sub new     { my ($class, %a) = @_; return bless {%a}, $class }
     sub kind    { return $_[0]->{kind} }
     sub message { return $_[0]->{message} }
+    sub route   { return $_[0]->{route} }
 }
+
+# Whether $x is a Refusal. No eval: a caller passing $@ passes it by alias, and
+# an eval would clear it.
+sub is_refusal { return Scalar::Util::blessed($_[0]) && $_[0]->isa('CWF::TaskState::Refusal') ? 1 : 0 }
 
 # The heading family. ONE pattern, used only by _disposition_locate, which every
 # writer, the reader and the closure gate go through — so none of them can

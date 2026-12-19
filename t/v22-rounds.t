@@ -415,6 +415,33 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
     };
 }
 
+# ---- Task 326 TC-20: a waiver does not hide the previous rounds --------------
+
+subtest 'TC-20: rounds before a passing waiver reach the next reviewers, but do not count' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my %o = (step => 'design-plan', family => 'plan', phase => 'design', file => 'c-design-plan.md');
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %o, state => 'findings');
+    is($rc, 0, 'a c round') or diag "$out$err";
+    my ($key) = $out =~ m{^round: recorded \S+/([^/]+)/round$}m;
+    my (undef, $head) = in_repo($root, 'git', 'rev-parse', 'HEAD');
+    chomp $head;
+    require CWF::Seal;
+    CWF::Seal::seal_waiver({ full_path => $dir, num => '1' }, 'c', $head);
+
+    my $prev = CWF::TaskState::previous_round($dir, family => 'plan', phase => 'design');
+    is_deeply([@$prev{qw(kind key)}], ['round', $key], 'previous_round still names the round');
+    my ($c) = CWF::TaskState::_round_count($dir, 'plan', 'c', "$dir/c-design-plan.md", '2.2');
+    is(scalar @{ $c->{runs} }, 1, 'runs holds the round');
+    is_deeply($c->{counted_runs}, [], 'counted_runs starts after the waiver');
+    is(CWF::TaskState::at_limit($dir, 'plan', 'c', "$dir/c-design-plan.md"), 0, 'not at the limit');
+
+    ($rc, $out, $err) = in_repo($root, "$HELPERS/plan-round-resolve", '--task-num=1', '--plan-type=implementation');
+    is($rc, 0, 'plan-round-resolve for d') or diag $err;
+    like($out, qr/^- prior_lens_review\[security\]: \S*security\.md/m, "d's reviewers get c's report");
+    unlike($out, qr/^- prior_lens_review\[security\]: absent/m, '...not absent');
+    done_testing;
+};
+
 # ---- Task 303.1.1: the review block keeps the wf file's bytes -----------------
 
 my %F = (step => 'implementation-exec', family => 'changeset', phase => 'implementation-exec',

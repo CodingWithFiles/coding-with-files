@@ -82,6 +82,27 @@ subtest 'TC-4.1/4.3: every type, every phase names its own successor' => sub {
     }
 };
 
+subtest 'Task 326 TC-13: a start or format refusal asks the owner with its route' => sub {
+    my ($root, $dir) = make_task(type => 'bugfix');
+    write_file("$dir/b-requirements-plan.md", phase_file('Finished'));
+    system('git', '-C', $root, 'add', '-A') == 0 or die;
+    system('git', '-C', $root, 'commit', '-qm', 'task') == 0 or die;
+    system('git', '-C', $root, 'branch', '-q', '-D', 'chore/900-fixture-checkpoints') == 0 or die;
+    my ($rc, @out) = control($root, 'b-requirements-plan');
+    is($out[0], 'ask-user', 'start: asks the owner');
+    like($out[1], qr/start cannot be confirmed: .*no local checkpoints branch.*; route: ! \.cwf\/scripts\/command-helpers\/cwf-seal waive \S+ start --start=[0-9a-f]{40} --end=[0-9a-f]{40}$/,
+         '...naming the cause and the whole route');
+
+    opendir my $dh, $dir or die;
+    write_file("$dir/$_", phase_file('Finished', '2.1')) for grep { /\A[a-j]-.*\.md\z/ } readdir $dh;
+    # Every phase, not only those keeping rounds at 2.1 (d, g).
+    for my $p (qw(b-requirements-plan d-implementation-plan)) {
+        ($rc, @out) = control($root, $p);
+        is($out[0], 'ask-user', "format at $p: asks the owner");
+        like($out[1], qr/restore the 2\.2 headers/, '...with its route');
+    }
+};
+
 subtest 'TC-4.2: spot checks from AC4' => sub {
     my ($root, $dir) = make_task(type => 'bugfix');
     write_file("$dir/g-testing-exec.md", phase_file('Finished'));

@@ -81,6 +81,43 @@ config, read by the privacy reviewer alone
 - **A broken seal widens, never narrows.** A seal that does not pass is skipped by
   the tip walk, so its range falls into the next window.
 - **Inspect a chain** with `git log --grep='^CwF-Seal:'`.
+- **The withheld count and the Upstream gate** read the task's derived start, never the
+  a-task-plan Baseline Commit line, for any task seals judge.
+
+#### Where a task's chain starts
+
+A chain's first window starts at the task's start, derived from history at every
+check (Task 326; [seal](../glossary.md#seal)). No working-tree edit moves it.
+
+- **Top-level task**: the newest first-parent commit from the task's
+  [reference commit](../glossary.md#reference-commit) (the parent of its first commit)
+  whose subject starts `Task `. It must be a squash commit: subject
+  `Task <num>: <title>`, one parent, no `CwF-Seal` trailer, and it adds that task's
+  directory. It is verified: one local branch `<type>/<num>-<slug>-checkpoints`, the
+  same tree, its seals recording the squash's parent as their start, and its exec chain
+  closing at its tip. Any failure refuses, naming the cause; an older squash is never
+  tried.
+- **Subtask**: the parent's newest passing seal reachable from the subtask's first
+  commit, else the parent's own start.
+- **Once seals exist** their recorded start must agree with this, and both chains with
+  each other.
+- **Trunk styles.** A fast-forward of the task branch (CwF's route) verifies. A host's
+  squash-and-merge changes the parent or the subject, so the next task refuses once and
+  takes the owner's confirmation. A merge commit has two parents: it refuses, or is not
+  a candidate.
+- **Fresh clone.** Checkpoints branches exist only under `refs/remotes`, which are not
+  read, so the first task after a clone needs the confirmation or a local branch made by
+  the owner. A shallow or partial clone refuses: the first commit's parent is unknown.
+- **The owner's confirmation** is the route for every start refusal:
+  `cwf-seal waive <num> start --start=<sha> --end=<HEAD>`, printed by the refusal with
+  the proposed start (the candidate, or the first commit's parent). The start seal is
+  the tip of both chains, so it waives `<sha>..HEAD` on both: the refusal names that
+  range (commit count and paths), and, when the proposal is a candidate that failed
+  verification, that commit's own change, before the owner runs it. A start wider than
+  the candidate, or a task whose first commit is the root commit, leaves the next task
+  needing its own confirmation, as its squash cannot verify.
+- **Pre-change residual.** A task begun before this rule has its recorded start checked
+  for equality with the candidate only; that candidate was never verified itself.
 
 #### The reviewers-launched roster
 

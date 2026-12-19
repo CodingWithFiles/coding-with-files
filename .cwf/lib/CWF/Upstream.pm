@@ -115,10 +115,16 @@ sub _blob {
 # --no-lazy-fetch, so a missing object fails the gate instead of fetching; a
 # git too old for the option rejects it, which fails the gate the same way.
 sub _gate {
-    my ($root, $anchor, $task_plan, $partial) = @_;
+    my ($root, $anchor, $task_plan, $partial, $given) = @_;
     my @nl = $partial ? ('--no-lazy-fetch') : ();
-    my $plan = _blob($root, "$anchor:$task_plan", @nl) // return undef;
-    my ($base) = CWF::TaskState::baseline_from_lines([split /^/, $plan]);
+    # The caller's start where seals judge the task (Task 326 D7): passed, even
+    # undef, means use it and read no line; undef sets nothing aside.
+    my $base;
+    if ($given) { $base = ${$given} }
+    else {
+        my $plan = _blob($root, "$anchor:$task_plan", @nl) // return undef;
+        ($base) = CWF::TaskState::baseline_from_lines([split /^/, $plan]);
+    }
     return undef unless defined $base && $base =~ $SHA_RE;
     my (undef, $anc) = _git($root, 'merge-base', '--is-ancestor', "$base^{commit}", 'HEAD');
     return undef if $anc;
@@ -129,7 +135,8 @@ sub _gate {
 sub _none        { return { state => 'none', paths => [] } }
 sub _unavailable { return { state => 'unavailable', cause => $_[0], paths => [] } }
 
-# classify(git_root => $dir, anchor => $commit, end => $tree, task_plan => $rel)
+# classify(git_root => $dir, anchor => $commit, end => $tree, task_plan => $rel
+#          [, baseline => $start])  - baseline: the derived start (Task 326 D7)
 #   -> { state => none|unavailable|ok, cause, ref, sha, paths => [...] }
 # In c- D3's order: changed paths, partial clone, gate, causes, release reads.
 sub classify {
@@ -166,7 +173,8 @@ sub classify {
     }
 
     # 3. The gate. A missing object on a partial clone fails it, silently.
-    my $old = _gate($root, $a{anchor}, $a{task_plan}, $partial);
+    my $old = _gate($root, $a{anchor}, $a{task_plan}, $partial,
+                    exists $a{baseline} ? \$a{baseline} : undef);
     return _none() unless defined $old;
 
     # 4. Past the gate: every failure from here is one named cause.

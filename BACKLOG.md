@@ -11662,19 +11662,6 @@ Shape agreed in conversation: a general verification shim, not a check inside on
 
 Reuse the removed `CWF::OwnerDialog` (at the Task 324 Baseline, 94381391), a working transcript reader. Reverses Task 324 c- D5 (waiver from the owner's own terminal).
 
-## Task: Seal chain trusts the working-tree Baseline Commit
-
-### UID: kpp4LJz8FjTrywvxhTrhyg
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 325 c-
-
-`CWF::Seal::task_context` reads a task's Baseline Commit from the working-tree `a-task-plan.md` (`baseline_get`), with no ancestry check and no rule against the line changing. `records` walks `baseline..HEAD`, so moving the line forward to a later commit drops earlier seals off the walk and narrows every closure comparison, the squash included, to work after the new baseline. The squash pathspec excludes every phase file, so the edit itself is never seen.
-
-Found by the Task 325 design review (security, round 3). Task 325 removes the one new gate that would have depended on the line (its j cutover reads the working-tree config instead) and makes a Baseline Commit change uncreditable by a j seal, but the existing exposure remains.
-
-Fix options: read the baseline from a sealed commit (plan-chain tip) and refuse when the working-tree value differs; or require the baseline to be an ancestor of HEAD and refuse any change to the line after a-'s checkpoint.
-
 ## Task: Dead cutover keys and cache after Task 324
 
 ### UID: GEvcbdYx8Na3ZCOL6UUPYw
@@ -11685,3 +11672,49 @@ Fix options: read the baseline from a sealed commit (plan-chain tip) and refuse 
 Task 324 removed the only readers of `preserve-cutover-task` and `round-binding-cutover-task` (`_cutover` / `_preserve_cutover`). What is left: `%CUTOVER_DEFAULT`, `_configured_cutover`, `cutover_unconfigured`, an unread `%_cutover_cache` (TaskState.pm ~238–271), the `cwf-manage validate` CONFIG note (~1477–1498) that tells adopters to set keys that switch nothing on, and the security-review.md text about them.
 
 Found by the Task 325 implementation-plan review (best-practice, misalignment, improvements). Fix: delete the keys, the cache, the note and the doc text, or give the note a gate it describes.
+
+## Task: Show a phase's closing waiver to the next phase's reviewers
+
+### UID: Zl34Q7n3rj8H1x8uqwmsxw
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 326 d- (plan-round-resolve)
+
+`CWF::TaskState::previous_round` takes the phase's rounds from `_round_count`, which stops at the chain's newest passing waiver seal. A phase closed with an owner waiver after its last round (the usual route at the round limit when the round's fixes follow it) therefore reads as having no rounds, and `plan-round-resolve` gives every lens of the next phase `prior_lens_review: absent: no previous reviewed phase`.
+
+Seen in Task 326: c- had three review rounds and closed with a waiver over the round-3 fixes; d-'s resolver reported every lens absent, so d-'s reviewers did not see c-'s reports or the Author Responses.
+
+The waiver's job in `_round_count` is to lift the round limit; it should not also erase the prior-phase input. Fix: `previous_round` reads the phase's newest review seal regardless of later waivers (the limit count keeps its waiver stop).
+
+### Scope after Task 326
+Task 326 takes the fix above (`previous_round` reads every round; the limit counts from the waiver). Left here: show the waiver itself to the next reviewers. A waiver seal records its range and changed paths but no reason, so the input is "this range of the previous phase was not reviewed" plus its diff: `previous_round` returns the phase's passing waiver when it post-dates the last round; `plan-round-resolve` and `security-review-changeset` print one line for it; the prompt templates in `plan-review.md` and `security-review.md`, and the reviewer agent definitions that name the prior-review inputs, take it.
+
+## Task: Agent close refuses on the fixes it is meant to carry
+
+### UID: xHaXxqZKe0EI3sVVmnhyYA
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 326 f- (closure at the round limit)
+
+At the round limit, `control` answers "agent close" and the docs (`checkpoint-commit.md`
+§ "At the round limit", glossary "agent close") say the closing commit succeeds with the
+fixes unreviewed in this phase, for the next reviewed phase to review. The closure gate
+(`CWF::Seal` closure refusal) skips only the unresolved-findings check at an agent close;
+its changed-work check still refuses the applied fixes, so the agent close cannot carry
+them. The only routes left are an owner waiver or moving the fixes into the next phase's
+work, as Task 326's `f-` did.
+
+Decide which is meant, and make code and docs agree: either the gate admits the round's
+fixes at an agent close (and the next phase's window starts before them, so it reviews
+them), or the docs say the fixes go into the next phase's work.
+
+## Task: Exec size check reads the retired Baseline start
+
+### UID: -qSCO3nZa1fzdRhjmpuljQ
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 326 retrospective (j-retrospective.md)
+
+`cwf-exec-size` reports "no comparison: measurement failed: anchor missing" on Task 326, because the seal chain's start no longer comes from the Baseline Commit line. Move its measurement to the derived start (`CWF::Seal::start_of`) so g-'s "Size against plan" measures again.
+
+A related gap seen at the same time: when every g- change is already in sealed work commits, `cwf-checkpoint-commit` fails with "nothing added to commit", so the phase has no closing commit and `cwf-active-hours` reads it as unmeasured. Decide whether an empty closing commit, or closure by the last seal, is the route.

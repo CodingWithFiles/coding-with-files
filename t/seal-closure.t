@@ -30,6 +30,7 @@ git('config', '--global', 'commit.gpgSign', 'false');
 write_file("$repo/lib/x.pm", "1\n");
 git('add', '-A');
 git('commit', '-qm', 'base');
+CWFTest::Fixtures::baseline_line($repo);    # the previous task's squash: the start (Task 326)
 my $base = git('rev-parse', 'HEAD');
 my $T = 'implementation-guide/7-bugfix-x';
 my $tdir = "$repo/$T";
@@ -211,11 +212,12 @@ subtest 'exec range (TC-33, TC-25, TC-27 squash, TC-18)' => sub {
     git('reset', '-q', '--hard', $saved);
 };
 
-subtest 'unreadable history refuses (TC-34)' => sub {
+subtest 'the Baseline Commit line does not set the start (TC-34, Task 326)' => sub {
     my $bad = { full_path => $tdir, num => '7' };
     write_file("$tdir/a-task-plan.md", "# P\n\n## Task Reference\n- **Template Version**: 2.2\n"
                                       . "- **Baseline Commit**: " . ('f' x 40) . "\n");
-    ok(!eval { CWF::Seal::closure($bad, 'b'); 1 }, 'a baseline git cannot read dies, so closure refuses');
+    is(CWF::Seal::task_context($bad)->{baseline}, $base, 'an unreadable line leaves the derived start');
+    like((CWF::Seal::closure($bad, 'b'))[0], qr/work changed/, 'and the edit is plan work under review');
     git('checkout', '--', "$T/a-task-plan.md");
 };
 
