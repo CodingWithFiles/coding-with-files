@@ -1179,22 +1179,5 @@ round, or the owner waives. Filling a kept report's `# Author Response` region i
 not a change either; the [body bound](../glossary.md#body-bound) keeps the
 reviewer's bytes fixed.
 
-### The vintage rule, and its limit
-
-`CWF::TaskState::_lens_corroborated` applies the requirement only to wf files whose
-task number is at or above the preservation cutover, so every exec phase recorded
-before the step existed stays legitimate. The cutover defaults to CwF's own task
-274 and is overridable at `workflow.closure.preserve-cutover-task` — **a project
-that installs CwF should set it to the number of its first task run with this
-version**, because task numbering is per-project and CwF's 274 means nothing in
-another repository. Unset and below the default, the gate keeps the older
-best-effort rule.
-
-A second cutover, `workflow.closure.round-binding-cutover-task` (default 318),
-binds the `Report:` pointer to its round: from it, the pointer's run-key segment
-must equal the record's own `Run key:` line, so a pointer to another round's
-report of the same task corroborates nothing. Set it as the first. `cwf-manage
-validate` reports each key that is unset while your task numbers are below its
-default. A `**State**:` line the gate cannot read is reported by
-`cwf-checkpoint-commit`, with its file, line and class; the gate reads that lens
+A `**State**:` line the gate cannot read is reported by `cwf-checkpoint-commit`, with its file, line and class; the gate reads that lens
 as unreviewed.

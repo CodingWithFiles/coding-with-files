@@ -363,7 +363,7 @@ sub _agent_close_violation {
         my $rec = $runs->[-1]{record};
         return () unless $rec && defined $rec->{limit};
         my ($ans, $d) = CWF::TaskState::limit_decision($task_dir, $family, $letter, $file_abs,
-                                                       records_only => 1);
+                                                       records_only => 1, closed_under_old_rule => 1);
         return () if $ans eq 'agent-close' || $ans eq 'not-at-limit';
         return ($bad->($ans eq 'owner'
             ? CWF::TaskState::limit_owner_text($d->{condition}) . ": $d->{detail}"

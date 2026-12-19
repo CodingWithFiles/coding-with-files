@@ -84,7 +84,6 @@ our @EXPORT_OK = qw(
     resolutions_parse
     code_review_disposition_set
     code_review_disposition_get
-    preserve_cutover_unconfigured
     ROUND_COMPLETE
     ROUND_EVIDENCE_FREE
     ROUND_PARTIAL
@@ -200,76 +199,6 @@ sub _at_limit_failure {
     }
     return ($err, 'uncountable');
 }
-
-# The task number from which the exec phases own report preservation.
-#
-# THIS IS CwF'S OWN TASK NUMBER, AND TASK NUMBERING IS PER-PROJECT. An earlier
-# revision of this comment claimed "a project cannot have a different answer to
-# it"; that is the inverse of the truth, and it mattered — `.cwf/lib/` ships, so
-# a project that adopts this version at its own task 40 would get 40 < 274,
-# read every phase as pre-cutover, and run with the gate silently off until its
-# 274th task. The failure direction is permissive and nothing prints when the
-# gate declines to engage.
-#
-# So the value is a DEFAULT, overridable per project at
-# `workflow.closure.preserve-cutover-task`. A project sets it to the number of
-# the first task it ran with a CwF that had the preservation step.
-#
-# WHY CONFIG IS ACCEPTABLE HERE, given that raising it above your current task
-# number switches the gate off: `cwf-project.json` is committed and read only
-# from the committed copy, so a change to it is a reviewable diff — the same
-# bound `security.review.exclude-paths.review` already rests on. What is NOT
-# acceptable is the previous state, where a downstream project had no lever at
-# all and no way to see that it had none.
-#
-# THE RESIDUAL, stated rather than left to be found: this still asks a project
-# to know its own history. The discriminator that would not is a CwF version
-# stamped into each wf file by code at MAP launch, which is a workflow-file
-# format change and is on the backlog. Until then, an unconfigured project below
-# CwF's own cutover keeps the pre-cutover rule, which is exactly today's
-# behaviour — a gap, not a regression.
-use constant REVIEW_PRESERVE_CUTOVER => 274;
-
-# The second cutover, by the same mechanism (Task 318, FR7): from this task a
-# post-cutover `Report:` pointer must name a report of the round the record's
-# own `Run key:` names. Before it, a pointer to any preserved report of the
-# task corroborated, and the closure verdicts of those phases stand as they are.
-use constant REVIEW_ROUND_BINDING_CUTOVER => 318;
-
-# Each cutover's config key, under `workflow.closure`, and its shipped default.
-my %CUTOVER_DEFAULT = ('preserve-cutover-task'      => REVIEW_PRESERVE_CUTOVER,
-                       'round-binding-cutover-task' => REVIEW_ROUND_BINDING_CUTOVER);
-
-# The effective cutover for $key: the project's own, else CwF's.
-#
-# Cached per process like the status map beside it. A malformed or non-numeric
-# value falls back to the shipped default rather than disabling the gate: a
-# typo in a config must not be a way to switch a security gate off.
-my %_cutover_cache;
-
-# The project's configured cutover for $key (default the preserve cutover) if it
-# is a valid value, else undef: the one validity rule, shared by the gate and the
-# validate note. Each level is checked for a HASH, so a config such as
-# `"closure": true` reads as unset, not a die.
-sub _configured_cutover {
-    my ($key) = @_;
-    $key //= 'preserve-cutover-task';
-    my $config = load_config();
-    my $wf = ref $config eq 'HASH' ? $config->{workflow} : undef;
-    my $cl = ref $wf     eq 'HASH' ? $wf->{closure}      : undef;
-    my $v  = ref $cl     eq 'HASH' ? $cl->{$key} : undef;
-    return defined $v && !ref $v && $v =~ /\A[0-9]+\z/a ? $v + 0 : undef;
-}
-
-# The shipped default when the project has configured no valid value for $key,
-# else undef. cwf-manage validate uses it to say a gate is off for an adopter
-# whose task numbers sit below CwF's own.
-sub cutover_unconfigured {
-    my ($key) = @_;
-    return defined _configured_cutover($key) ? undef : $CUTOVER_DEFAULT{$key};
-}
-
-sub preserve_cutover_unconfigured { return cutover_unconfigured('preserve-cutover-task') }
 
 # Default status value mappings (if not in cwf-project.json)
 my %DEFAULT_STATUS_MAP = (
@@ -1823,10 +1752,10 @@ key (C<report-key-mismatch>). C<wf-unreadable> when the file cannot be read (or 
 a symlink); C<state-undecidable> when C<_collect_review_states> cannot decide
 the file's states; C<run-key-absent> / C<run-key-unreadable> when the file names
 no round, or names one unreadably. A verified answer checks pointers by their
-tail only: whether a pointed-to report exists is C<_lens_corroborated>'s
-question. Like C<phase_round_records>, exported ahead of the closure clause that
-consumes it. Once the key is read and well-formed, a third value carries it,
-verified or not, so a caller can tell which run the answer is about.
+tail only: it does not ask whether a pointed-to report exists. Like
+C<phase_round_records>, exported ahead of the closure clause that consumes it.
+Once the key is read and well-formed, a third value carries it, verified or not,
+so a caller can tell which run the answer is about.
 
 =cut
 
@@ -3135,7 +3064,7 @@ sub owner_question {
                           . _one_cause(join(', ', @{ $d->{labels} // [] }))]
             if $ans eq 'flags-pending';
         return ['continue', 'agent close: every finding is flagged; commit the phase '
-                          . '(cwf-checkpoint-commit)']
+                          . "(cwf-checkpoint-commit), then apply the fixes; the next reviewed phase reviews them"]
             if $ans eq 'agent-close';
         my $text = limit_owner_text($d->{condition});
         # Neither owner answer is read before these fail: name the repair.
@@ -3217,8 +3146,7 @@ C<E<lt>keyE<gt>.E<lt>stemE<gt>.max_review_rounds>, else
 C<E<lt>keyE<gt>.review.max_review_rounds>, else C<{limit =E<gt> 3, source =E<gt>
 'default'}> — or C<{error, key}> when any C<max_review_rounds> setting is invalid,
 or C<{error, file}> when the config file cannot be parsed, so a mistyped setting
-stops every round rather than one. E<lt>keyE<gt> is C<phase_config>, or the old C<wf_step_config> (merged per leaf by C<CWF::Versioning::phase_config>, the new key winning); every block of both is checked, and C<source> names the key the value came from. Config through C<load_config>, as
-C<_configured_cutover> reads it: no C<cwf-project.json>, or none setting the key,
+stops every round rather than one. E<lt>keyE<gt> is C<phase_config>, or the old C<wf_step_config> (merged per leaf by C<CWF::Versioning::phase_config>, the new key winning); every block of both is checked, and C<source> names the key the value came from. Config through C<load_config>: no C<cwf-project.json>, or none setting the key,
 is the default.
 
 =cut
@@ -3469,7 +3397,10 @@ names their repair), and C<unreadable> for a record the decision needs once it
 is at the limit. C<agent-close> also carries C<security>, the security findings
 flagged C<applied> (fixed unreviewed). C<records_only =E<gt> 1> skips the backlog
 lookup and the deleted-record check (no git is spawned): the status walk and
-C<validate> run that way. Any other C<%opt> key dies.
+C<validate> run that way. At g-, any C<applied> flag is an owner C<flags> answer;
+C<closed_under_old_rule =E<gt> 1> limits that to security findings. C<validate>
+passes it for every g- phase, so g- phases closed before Task 327 stay valid; the
+closure gate applies the new rule when a phase closes. Any other C<%opt> key dies.
 
 A clean round at the limit, or a binding owner waiver, is C<not-at-limit>: the
 existing rules govern both.
@@ -3478,7 +3409,7 @@ existing rules govern both.
 
 sub limit_decision {
     my ($task_dir, $family, $letter, $file_path, %opt) = @_;
-    check_named_args('limit_decision', \%opt, [], ['records_only']);
+    check_named_args('limit_decision', \%opt, [], [qw(records_only closed_under_old_rule)]);
     my ($at, $c) = eval { _at_limit($task_dir, $family, $letter, $file_path) };
     if ($@) {
         my ($e, $condition) = _at_limit_failure($@);
@@ -3487,7 +3418,7 @@ sub limit_decision {
     return ('not-at-limit') unless $at;
     my @r = eval { _limit_decision(task_dir => $task_dir, family => $family, letter => $letter,
                                    file_path => $file_path, records_only => $opt{records_only},
-                                   count => $c) };
+                                   closed_under_old_rule => $opt{closed_under_old_rule}, count => $c) };
     return ('owner', {condition => 'unreadable', detail => _one_cause($@)}) if $@;
     $r[1]{detail} = _one_cause($r[1]{detail}) if $r[0] eq 'owner';
     return @r;
@@ -3502,9 +3433,9 @@ sub limit_owner_text {
 sub _limit_decision {
     my (%arg) = @_;
     check_named_args('_limit_decision', \%arg, [qw(task_dir family letter file_path count)],
-                     [qw(records_only)]);
-    my ($task_dir, $family, $letter, $file_path, $records_only, $c)
-        = @arg{qw(task_dir family letter file_path records_only count)};
+                     [qw(records_only closed_under_old_rule)]);
+    my ($task_dir, $family, $letter, $file_path, $records_only, $c, $closed_old)
+        = @arg{qw(task_dir family letter file_path records_only count closed_under_old_rule)};
     my $owner = sub { ('owner', {condition => $_[0], detail => $_[1]}) };
     my $latest = $c->{counted_runs}[-1];
     my $rec = $latest->{record}
@@ -3554,9 +3485,11 @@ sub _limit_decision {
         my ($condition, $l) = _flag_owner_cause($f, \%label, $rec, $res, undef, $latest->{key});
         return $owner->($condition, $l) if defined $condition;
         my ($lens, $n) = @$l;
-        my $sec = is_security_finding($lens, $n, $rec, $res);
-        return $owner->('flags', "$lens-$n is a security finding flagged applied in g-")
-            if $sec && $f->{resolution} eq 'applied' && $letter eq 'g';
+        # No reviewed phase follows g- (Task 327 c- D1): any fix applied there is
+        # unreviewed. A g- closed before that rule is judged by the old one.
+        return $owner->('flags', "$lens-$n is flagged applied in g-; no later phase reviews the fix")
+            if $f->{resolution} eq 'applied' && $letter eq 'g'
+            && (!$closed_old || is_security_finding($lens, $n, $rec, $res));
         $flagged{$k} = $f;
     }
     my @sec_fixed;

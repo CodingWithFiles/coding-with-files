@@ -195,7 +195,7 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 - **declined** — weighed and not worth fixing ([Weighing a finding](../../../.cwf/docs/skills/plan-review.md#weighing-a-finding), which sets its limits): write its Author Response line first, and from the second round the round's `step-back` line.
 
-**At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, the fix of a security finding is not yours to close: put it to the owner. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
+**At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, an `applied` fix is not yours to close: `control` puts it to the owner (a waiver), or, for a non-security finding, withdraw the fix and flag it `declined` or `backlog`. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
 
 Then run `workflow-manager control --current-phase=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
 

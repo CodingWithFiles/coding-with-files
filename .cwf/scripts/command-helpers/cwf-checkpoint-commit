@@ -103,6 +103,19 @@ my $wf_file = $matches[0];
 # closure gate, so a location written after the review is refused there as
 # unreviewed content rather than committed. A configured scanner's redact runs
 # too; a broken one, or a location set that cannot be determined, refuses.
+#
+# First, though, a phase already closed is refused (c- D3): a second checkpoint
+# commit would add a phase boundary, and the gate would refuse a plan phase's
+# re-close with a route that reopens it.
+my $closed;
+eval { $closed = CWF::Seal::phase_closed($task, basename($wf_file)); 1 }
+    or do { warn "$PROG: refusing to close '$letter' — the closed-phase check could not run: "
+               . ($@ || 'unknown error') =~ s/\s+\z//r . "\n"; exit 4 };
+if (defined $closed) {
+    warn "$PROG: refusing to close '$letter' — '$letter' is already closed by " . substr($closed, 0, 7)
+       . "\n  route: commit any later edit to this phase with the current phase's work\n";
+    exit 4;
+}
 privacy_fix($task, $letter, $wf_file);
 
 # Reports, not refusals (Task 318, FR11 and FR4), before the closure gate: a
@@ -137,9 +150,8 @@ if (defined $refusal) {
 
 # The message, composed before anything is staged or written, so the privacy
 # check below reads the exact bytes git will commit.
-my $stem = phase_stem_of(basename($wf_file));
-my $phase_name = defined $stem ? ($stem =~ s/-/ /gr) : $letter;
-my $msg = "Task $task->{num}: Complete $phase_name phase\n\n" . wrap_why($why)
+my $subject = CWF::TaskLayout::checkpoint_subject($task->{num}, phase_stem_of(basename($wf_file)));
+my $msg = "$subject\n\n" . wrap_why($why)
         . "\n\nCo-developed-by: $attr";
 my $msg_tmp = eval { CWF::Common::message_file($msg) }
     // do { warn "$PROG: cannot write the commit message to a temp file: $@"; exit 1 };
@@ -198,7 +210,9 @@ eval { end_guard($wf_file, 'Finished', sub { status_set($wf_file, 'Finished') })
 # restored phase file in the index, so nothing reads as Finished. A failed
 # commit's hook refusal shows here as exit 1, with the hook's own message above.
 system('git', 'add', $wf_file) == 0 or undo_close('git add of the phase file failed');
-system('git', 'commit', '-F', $msg_tmp) == 0 or undo_close('git commit failed');
+# --allow-empty: a phase whose file already reads Finished has nothing to stage,
+# and its checkpoint commit is still the phase's end (c- D3).
+system('git', 'commit', '--allow-empty', '-F', $msg_tmp) == 0 or undo_close('git commit failed');
 
 sub undo_close {
     my ($failed) = @_;
@@ -222,6 +236,21 @@ sub undo_close {
 # behind would be committed as the next phase's message.
 if (defined $msg_file && !unlink $msg_file) {
     warn "[CWF] WARNING: $PROG: could not remove " . printable($msg_file) . ": $!\n";
+}
+
+# A hook that rewrites the subject leaves the phase unclosed, and control would
+# ask for this commit again and again: stop and say so instead (Task 327).
+my ($head_subject, $log_code, $log_detail) = CWF::Common::capture_git({}, 'log', '-1', '--format=%s');
+if ($log_code) {
+    warn "$PROG: the commit was made, but its subject could not be read back ("
+       . CWF::Common::git_failed('log', $log_code, $log_detail) . ")\n";
+    exit 1;
+}
+if ($head_subject =~ s/\n\z//r ne $subject) {
+    warn "$PROG: the commit was made, but its subject is not the checkpoint subject, so the phase does"
+       . " not read as closed (a commit-msg hook rewrote it?)\n  route: stop the hook rewriting"
+       . " checkpoint subjects, then amend the commit's subject to: $subject\n";
+    exit 1;
 }
 
 my $cwf_manage = "$FindBin::Bin/../cwf-manage";

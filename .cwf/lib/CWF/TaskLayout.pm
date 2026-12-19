@@ -56,7 +56,7 @@ our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
                     plan_file_of version_vocabulary
                     known_phase_stems review_token_of stem_of_review_token
                     phase_group_of phase_groups resolve_phase_selector
-                    phase_group_from_flags);
+                    phase_group_from_flags checkpoint_subject checkpoint_stem);
 
 # The types Task 260 gave b-requirements-plan.md retroactively (see resolve).
 my %B_CARVE_OUT_TYPES = map { $_ => 1 } qw(bugfix chore hotfix);
@@ -236,6 +236,15 @@ sub stem_of_review_token {
     return "$token-plan" if _plan_types()->{$token};
     return $token if exists _exec_stems()->{$token};
     return undef;
+}
+
+# The subject of a phase's checkpoint commit, and its inverse: the stem a
+# subject closes for task $num, or undef. Exact form only; the one statement of it.
+sub checkpoint_subject { my ($num, $stem) = @_; return "Task $num: Complete " . ($stem =~ s/-/ /gr) . ' phase' }
+sub checkpoint_stem {
+    my ($num, $subject) = @_;
+    my ($name) = ($subject // '') =~ /\ATask \Q$num\E: Complete ([a-z]+(?: [a-z]+)*) phase\z/ or return undef;
+    return $name =~ s/ /-/gr;
 }
 
 # Every review token, sorted: what the old --phase of classify and preserve took,

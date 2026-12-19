@@ -322,7 +322,7 @@ if ($task_branch_present) {
     my @non_checkpoint;
     while (@parts >= 2) {
         my (undef, $subject) = (shift @parts, shift @parts);
-        next if $subject =~ /^Task \Q$num\E: Complete .+ phase$/;
+        next if defined CWF::TaskLayout::checkpoint_stem($num, $subject);
         push @non_checkpoint, $subject;
     }
 

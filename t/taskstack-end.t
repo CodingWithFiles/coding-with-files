@@ -140,6 +140,9 @@ subtest 'C8: a refused checkpoint commit pushes the ended task back' => sub {
     (my $letter = (split m{/}, $LAST)[-1]) =~ s/-.*//s;
     reset_child();
     stack(@CHAIN);
+    # C7 closed this phase; reword its checkpoint commit so this close is the first
+    # (a second is refused as already closed, Task 327).
+    system('git', '-C', $REPO, 'commit', '-q', '--amend', '--allow-empty', '-m', 'reopened for C8') == 0 or die;
     my $hooks = tempdir(CLEANUP => 1);
     write_file("$hooks/commit-msg", "#!/bin/sh\necho refused by policy >&2\nexit 1\n");
     chmod 0700, "$hooks/commit-msg";
@@ -150,6 +153,39 @@ subtest 'C8: a refused checkpoint commit pushes the ended task back' => sub {
     is($rc, 1, 'refused: exit 1') or diag $err;
     is(status_get($LAST), 'In Progress', '...status restored');
     is(stack_now(), lines(@CHAIN), '...and the task is back on the stack');
+};
+
+# Task 327 c- D3: a phase already Finished on disk closes with an empty checkpoint
+# commit; a second close is refused before anything is written.
+subtest 'D3: an empty close, then a second close refused' => sub {
+    reset_child();
+    stack(@CHAIN);
+    my ($file) = $FILES[0] =~ m{([^/]+)\z};
+    my ($letter) = $file =~ /\A([a-j])-/;
+    system('git', '-C', $REPO, 'add', '-A') == 0 or die;
+    system('git', '-C', $REPO, 'commit', '-q', '-m', 'statuses') == 0 or die;
+    my @close = ("$BIN/cwf-checkpoint-commit", '5.1', $letter, 'why', '--co-developed-by=Test Model test-model');
+    my ($rc, undef, $err) = run_cmd({ chdir => $REPO }, @close);
+    is($rc, 0, 'nothing to stage: closed') or diag $err;
+    my (undef, $tree) = run_cmd({ chdir => $REPO }, 'git', 'diff', '--name-only', 'HEAD^', 'HEAD');
+    is($tree, '', '...by an empty commit');
+    my (undef, $head) = run_cmd({ chdir => $REPO }, 'git', 'rev-parse', 'HEAD');
+    ($rc, undef, $err) = run_cmd({ chdir => $REPO }, @close);
+    is($rc, 4, 'a second close: exit 4');
+    like($err, qr/'\Q$letter\E' is already closed by [0-9a-f]{7}\n  route: commit any later edit/, '...naming the commit');
+    my (undef, $after) = run_cmd({ chdir => $REPO }, 'git', 'rev-parse', 'HEAD');
+    is($after, $head, '...and nothing written');
+
+    # A hook rewriting the subject would leave the phase unclosed for ever: stop.
+    system('git', '-C', $REPO, 'commit', '-q', '--amend', '--allow-empty', '-m', 'reopened') == 0 or die;
+    my $hooks = tempdir(CLEANUP => 1);
+    write_file("$hooks/commit-msg", "#!/bin/sh\nexec perl -pi -e 's/^/[ABC-1] / if \$. == 1' \"\$1\"\n");
+    chmod 0700, "$hooks/commit-msg";
+    system('git', '-C', $REPO, 'config', 'core.hooksPath', $hooks) == 0 or die;
+    ($rc, undef, $err) = run_cmd({ chdir => $REPO }, @close);
+    system('git', '-C', $REPO, 'config', '--unset', 'core.hooksPath') == 0 or die;
+    is($rc, 1, 'a rewritten subject: exit 1');
+    like($err, qr/not the checkpoint subject/, '...naming why');
 };
 
 done_testing();

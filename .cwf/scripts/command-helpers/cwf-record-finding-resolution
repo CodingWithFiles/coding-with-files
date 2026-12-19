@@ -247,8 +247,9 @@ if (defined $res) {
             unless $line->{reason} =~ /\b(?:Useful|Correct|Simple|Efficient)\b/a;
     }
     if ($res eq 'applied' && $letter eq 'g') {
-        # At the limit (Task 305): `applied` is fixed with no further round, and
-        # nothing after g- would review a security fix.
+        # At the limit (Task 305) nothing after g- reviews a fix: a security one
+        # is refused here; any other is recorded, and the limit decision puts it
+        # to the owner (Task 327).
         my $limit = eval { at_limit($task_dir, $family, $letter, $wf_path->()) };
         refuse("cannot tell whether round $key is at the round limit (" . one_line($@)
              . '); applied is refused. Put this to the owner') if $@;
@@ -377,9 +378,9 @@ are checked. C<raised> and C<--security> alone are not
 gated.
 
 At the round limit (C<.cwf/docs/glossary.md#round-limit>) an C<applied> flag
-means fixed with no further round in this phase: the next reviewed phase sees
-the fix. In C<g->, which nothing follows, C<applied> on a security finding is
-refused.
+means the fix is made after the checkpoint commit and the next reviewed phase
+reviews it. In C<g->, which nothing follows, C<applied> on a security finding is
+refused here, and on any other finding the limit decision puts it to the owner.
 
 For C<applied> and C<declined>, on any lens but C<privacy>, the finding's Author
 Response line should begin its reason with the judged weight, C<important> or

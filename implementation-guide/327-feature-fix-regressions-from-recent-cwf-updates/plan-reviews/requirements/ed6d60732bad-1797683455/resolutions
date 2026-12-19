@@ -1,0 +1,17 @@
+task 327 phase b run ed6d60732bad-1797683455
+finding security 264337e2d92a applied
+finding security 373c83951bb7 raised
+finding best-practice 7045d23bd4d9 raised
+finding best-practice 9f0b37893c2f applied
+finding best-practice 8239c671e02c applied
+finding best-practice d56aeb534734 applied
+finding improvements d3fa2fee6544 applied
+finding improvements 1c3b5df1bd76 applied
+finding misalignment 0bf32acf5a95 applied
+finding misalignment 20407691d909 raised
+finding robustness cf6c6df52920 applied
+finding robustness cc0de2f0fee9 applied
+finding robustness 3fb42c86c5c7 applied
+finding robustness 340dcbf49318 raised
+finding robustness cdd8b012103e applied
+digest 318bd3d73dc8

@@ -34,7 +34,6 @@ use CWF::CommittedStore             ();
 use CWF::TaskPath                   ();   # the broken-tree trap
 use IO::Handle                      ();
 use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
-use CWF::TaskState                  ();   # preserve_cutover_unconfigured, for the gate note
 use CWF::KeptPaths                  ();   # the files an update keeps (Task 313.3)
 use CWF::Upstream                   ();   # the four installed directories
 init_script();
@@ -1461,40 +1460,6 @@ sub _validate_tree {
             log_msg(sprintf 'validate: SECTION_REFS - %d file(s) were not fully scanned (unreadable, outside the repository or not a regular file, an unclosed fence blanking to EOF, or a skill link with no scanned body): %s',
                 scalar @gaps, join(', ', @gaps));
         }
-    }
-
-    # The review-evidence preservation gate engages from CwF's OWN task number
-    # unless the project configures its own. An adopter whose tasks sit below
-    # that default runs with the gate off and nothing else says so. Reported,
-    # not a violation: the gate being off is today's behaviour, not damage.
-    #
-    # next_task_num's undef means "no tasks yet" only when there is no task root;
-    # with one, the scan failed and any number would be a guess, so no note. An
-    # unreadable root (already a Workflow violation above) gives no note either.
-    # A broken tree is passed on; any other error costs only the note, with a
-    # stderr line, as for the phase baseline: an advisory must not lose the
-    # integrity report.
-    # Two gates share the mechanism (Task 318): the preservation gate and the
-    # round binding of a `Report:` pointer.
-    for my $gate (['preserve-cutover-task', 'review-evidence preservation gate'],
-                  ['round-binding-cutover-task', 'review-round binding of Report: pointers']) {
-        my ($key, $what) = @$gate;
-        my $cutover = CWF::TaskState::cutover_unconfigured($key) or next;
-        my $next = eval {
-            CWF::TaskPath::next_task_num()
-                // (defined CWF::TaskPath::find_base_dir() ? undef : 1);
-        };
-        if (!defined $next && $@) {
-            my $err = $@;
-            CWF::TaskPath::rethrow_if_broken($err);
-            print STDERR '[CWF] validate: gate note skipped: ', CWF::TaskPath::error_line($err), "\n"
-                unless CWF::TaskPath::is_unreadable($err);
-        }
-        log_msg("validate: CONFIG - the $what is OFF for tasks "
-              . "numbered below $cutover (CwF's shipped default; workflow.closure.$key "
-              . "is unset or invalid). Set it to $next in your cwf-project.json "
-              . "to engage it from your next task (reported, not a violation)")
-            if defined $next && $next - 1 < $cutover;
     }
 
     # Off-set phase files: reported, never blocking (Task 265). Files shaped

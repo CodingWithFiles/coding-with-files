@@ -10004,39 +10004,6 @@ Do:
 
 Identified by the Task 289 f- security review (chunk B).
 
-## Task: Preserved-evidence gate: replace the task-number cutover with a CwF version stamp
-
-### UID: D-bgH2gbSDErwoXSJoLzrg
-### Task-Type: feature
-### Priority: High
-### Identified in: Task 274; residual of Task 293
-
-The review-evidence preservation gate decides whether a wf file's phase was run by a CwF
-that had the preservation step by comparing the task number against a cutover (CwF's own
-task 274, overridable at `workflow.closure.preserve-cutover-task`). Task numbering is
-per-project, so an adopter below 274 that has not set the key runs with the gate off.
-
-Task 293 took the cheap half (option 3 of the retired entry "The preserved-evidence gate
-keys on CwF's task number but is tested against the consumer's"): `cwf-manage validate`
-now reports when the gate is off for an unconfigured project whose tasks are below the
-default. The project still has to know and record its own history, and an adopter with
-non-sequential task IDs (an external tracker) can be misjudged by the "highest task" test.
-
-The fix that asks nothing of the project is a **CwF version stamped into each wf file by
-code at MAP launch**. `cwf-record-reviewers` already writes the `**Reviewers launched**`
-line at that moment, from code, so the hook exists. The gate would then ask "was this round
-run by a CwF that had the step", which is the question it means.
-
-Candidate shapes:
-
-1. Extend the roster line, or add a sibling line, carrying the CwF version (`git describe`)
-   at MAP launch. Absent = pre-stamp = the old rule, so no migration is forced.
-2. Record it at checkpoint time instead, in `cwf-checkpoint-commit`, which already writes
-   the next phase's Review Anchor.
-
-It is a workflow-file format addition: a new recorded field, its parser, and its story for
-files that lack it.
-
 ## Task: A follow-up review round has no route: hooks file it under the live phase marker
 
 ### UID: Nfh9RdYGmAfX0oKShQdlzw
@@ -11235,65 +11202,6 @@ for `cwf-init`), Task 311 ("majorminor" for `major_minor`) and Task 313 ("20" fo
 
 Workaround: pass the title with `changelog --title` or `--title-file`.
 
-## Task: cwf-project.json is read from the working tree, not the committed copy the security bound assumes
-
-### UID: Wrgctfboz2KJfjLdnSCY3A
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 315; downstream report
-
-`.cwf/lib/CWF/TaskState.pm` (lines 268–273) justifies letting config switch security
-gates by saying `cwf-project.json` "is committed and read only from the committed copy,
-so a change to it is a reviewable diff". `.cwf/docs/skills/security-review.md` makes the
-same claim. The code does not do that: `CWF::WorkflowFiles::_config_search_paths`
-(lines 786–798) and `CWF::Versioning` read `implementation-guide/cwf-project.json` from
-the working tree, and the last three search entries are cwd-relative. An uncommitted
-edit, for example raising `workflow.closure.preserve-cutover-task` or widening
-`security.review.exclude-paths.review`, is live before any diff is committed or
-reviewed. The `closure_refusal` POD already admits the cwd-relative read, so the
-comments contradict it.
-
-Reported from a downstream install (v2.0.314); confirmed against the source in Task 315.
-
-Fix, either: read the security-relevant keys from the committed blob at HEAD (as
-`CWF::CommittedStore` already does for other state), or correct the two texts to say
-"working tree" and drop the reviewable-diff justification. The first keeps the bound the
-texts rely on.
-
-### Related entries
-- "Two config readers and two config worlds: one tiered with a trust model, one
-  first-match-wins": its residual 1 already records the cwd-relative half of this.
-- "Converge the multi-path config readers (load_config, alignment-resolve) on
-  project_config": a committed-blob read for the security-relevant keys should land in
-  that single reader, not as a third read path.
-
-This entry keeps the part neither covers: two texts justify the security bound with a
-committed-copy read the code does not do.
-
-## Task: cwf-manage validate suggests a later preserve-cutover-task than the documented rule
-
-### UID: 9il4OvoyiUDwatyz4DEt9w
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 315; downstream report
-
-`cwf-manage validate` (around lines 1393–1408) suggests setting
-`workflow.closure.preserve-cutover-task` to `next_task_num()`, the next task.
-`.cwf/lib/CWF/TaskState.pm` (lines 265–266) says the value is "the number of the first
-task it ran with a CwF that had the preservation step". For a project that adopted CwF
-before its first task, the hint recommends a later, weaker cutover than the documented
-rule.
-
-Reported from a downstream install (v2.0.314) in Task 315; not yet checked against the
-source.
-
-Fix: make the hint follow the documented rule, or state when the next task is the
-right value.
-
-### Related entries
-- "Preserved-evidence gate: replace the task-number cutover with a CwF version stamp":
-  shipping it removes the cutover hint altogether, and with it this defect.
-
 ## Task: Controller for the retrospective close sequence
 
 ### UID: 1ZFUZjuDi9I2bfc4BzGN7A
@@ -11632,15 +11540,6 @@ Task 322 added a third phase run record, `rested`, beside `migrated` and `discar
 4. From round 2, the misalignment reviewer gets the previous round's findings and answers the step-back: same bug class? If so, what design makes it impossible? A yes goes to the owner as a design question, not a fix.
 5. First, measure: count past fix rounds whose findings repeated one class, to size the problem before tuning the lenses.
 
-## Task: workflow-manager control prints ask-user after g- is Finished with nothing open
-
-### UID: yV07fy_lgsuiEz7u6Apw6g
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 322 retrospective (j-retrospective.md)
-
-In Task 322, after g-testing-exec was set Finished with every round terminal and every flag resolved, `workflow-manager control --current-phase=g-testing-exec` printed `ask-user` with `Next phase: /cwf-retrospective`, naming no owner condition. The closure gate then accepted the commit. An `ask-user` that names no condition gives the agent nothing to put to the owner. Find which branch emits it, and either name the condition or print `continue`.
-
 ## Task: Verifiable owner answers to fixed questions (tap-to-waive)
 
 ### UID: tyXOlMZdJZIPdhuupewBjQ
@@ -11662,17 +11561,6 @@ Shape agreed in conversation: a general verification shim, not a check inside on
 
 Reuse the removed `CWF::OwnerDialog` (at the Task 324 Baseline, 94381391), a working transcript reader. Reverses Task 324 c- D5 (waiver from the owner's own terminal).
 
-## Task: Dead cutover keys and cache after Task 324
-
-### UID: GEvcbdYx8Na3ZCOL6UUPYw
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 325 d-
-
-Task 324 removed the only readers of `preserve-cutover-task` and `round-binding-cutover-task` (`_cutover` / `_preserve_cutover`). What is left: `%CUTOVER_DEFAULT`, `_configured_cutover`, `cutover_unconfigured`, an unread `%_cutover_cache` (TaskState.pm ~238–271), the `cwf-manage validate` CONFIG note (~1477–1498) that tells adopters to set keys that switch nothing on, and the security-review.md text about them.
-
-Found by the Task 325 implementation-plan review (best-practice, misalignment, improvements). Fix: delete the keys, the cache, the note and the doc text, or give the note a gate it describes.
-
 ## Task: Show a phase's closing waiver to the next phase's reviewers
 
 ### UID: Zl34Q7n3rj8H1x8uqwmsxw
@@ -11689,32 +11577,15 @@ The waiver's job in `_round_count` is to lift the round limit; it should not als
 ### Scope after Task 326
 Task 326 takes the fix above (`previous_round` reads every round; the limit counts from the waiver). Left here: show the waiver itself to the next reviewers. A waiver seal records its range and changed paths but no reason, so the input is "this range of the previous phase was not reviewed" plus its diff: `previous_round` returns the phase's passing waiver when it post-dates the last round; `plan-round-resolve` and `security-review-changeset` print one line for it; the prompt templates in `plan-review.md` and `security-review.md`, and the reviewer agent definitions that name the prior-review inputs, take it.
 
-## Task: Agent close refuses on the fixes it is meant to carry
+## Task: Let an owner decision resolve a raised finding
 
-### UID: xHaXxqZKe0EI3sVVmnhyYA
+### UID: cruqaiifVAKY-s5PkW0j1A
 ### Task-Type: bugfix
 ### Priority: Medium
-### Identified in: Task 326 f- (closure at the round limit)
+### Identified in: Task 327 b- round 1
 
-At the round limit, `control` answers "agent close" and the docs (`checkpoint-commit.md`
-§ "At the round limit", glossary "agent close") say the closing commit succeeds with the
-fixes unreviewed in this phase, for the next reviewed phase to review. The closure gate
-(`CWF::Seal` closure refusal) skips only the unresolved-findings check at an agent close;
-its changed-work check still refuses the applied fixes, so the agent close cannot carry
-them. The only routes left are an owner waiver or moving the fixes into the next phase's
-work, as Task 326's `f-` did.
+A finding flagged `raised` goes to the owner, but `cwf-record-finding-resolution` then accepts only one answer: the owner's waiver over the round's range ("was raised for the owner; only the owner's waiver answers it"). When the owner answers the question itself (a decision, not a waiver), nothing records that answer or lets the finding become `applied` under it.
 
-Decide which is meant, and make code and docs agree: either the gate admits the round's
-fixes at an agent close (and the next phase's window starts before them, so it reviews
-them), or the docs say the fixes go into the next phase's work.
+Seen in Task 327 b- round 1: four findings were raised on whether phase ends stop for the owner; the owner decided ("chain, except for usefulness or architecture conflicts"); the flags could not be changed, so the decision lives only in the Author Response lines, and the phase relies on the fix round's seal superseding round 1.
 
-## Task: Exec size check reads the retired Baseline start
-
-### UID: -qSCO3nZa1fzdRhjmpuljQ
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 326 retrospective (j-retrospective.md)
-
-`cwf-exec-size` reports "no comparison: measurement failed: anchor missing" on Task 326, because the seal chain's start no longer comes from the Baseline Commit line. Move its measurement to the derived start (`CWF::Seal::start_of`) so g-'s "Size against plan" measures again.
-
-A related gap seen at the same time: when every g- change is already in sealed work commits, `cwf-checkpoint-commit` fails with "nothing added to commit", so the phase has no closing commit and `cwf-active-hours` reads it as unmeasured. Decide whether an empty closing commit, or closure by the last seal, is the route.
+Owner's goal (2026-12-19): stop for the human only for usefulness or architecture conflicts, so an owner decision on a raised finding should be a first-class, recordable answer. Fix: let the owner's recorded decision resolve a raised finding (e.g. `applied` or `declined` with an owner-decision marker), keeping the waiver as the route when the owner chooses not to review.

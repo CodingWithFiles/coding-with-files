@@ -1351,9 +1351,9 @@ the rule below does not apply to them.
 **At the limit, review stops and the agent closes the phase** (an [agent
 close](#agent-close)) once every [finding](#finding) of the latest round has a
 [flag](#flag) — unless a flag is `raised`, is `declined` on a [security
-finding](#security-finding), is `applied` on one in `g-`, or a security finding is
-flagged `backlog` (it is not [settled](#settled-finding)); then `control` sends the
-phase to the owner. At the limit the owner's route is a waiver ([code-review
+finding](#security-finding), is `applied` in `g-` (no later phase reviews the fix), or
+a security finding is flagged `backlog` (it is not [settled](#settled-finding)); then
+`control` sends the phase to the owner. At the limit the owner's route is a waiver ([code-review
 waiver](#code-review-waiver)), which restarts the count. The closure gate reads the
 same decision, so an agent close commits. Every `j-` finding goes to the owner.
 
@@ -1367,10 +1367,11 @@ A phase's counted review seals have reached the [round limit](#round-limit).
 Closing a phase at the [round limit](#round-limit) on the agent's own
 [flags](#flag), with no waiver and no further round: the phase's closing
 checkpoint commit, when the limit decision answers `agent-close`. Nothing records
-it; every reader works it out again from the round and its flags. Its fixes are
-reviewed by the next reviewed phase, whose changeset carries a `note
-agent-closed` line; `g-` has none after it. Not a [code-review
-waiver](#code-review-waiver): the status walk shows it as `AGENT-CLOSED`.
+it; every reader works it out again from the round and its flags. The phase is
+committed first and its fixes made after that; the next reviewed phase's review
+covers them (its changeset carries a `note agent-closed` line). `g-` has no
+reviewed phase after it, so an `applied` flag there goes to the owner. Not a
+[code-review waiver](#code-review-waiver): the status walk shows it as `AGENT-CLOSED`.
 
 ## finding
 
@@ -1384,7 +1385,8 @@ The author's recorded resolution of one [finding](#finding), written by
 `cwf-record-finding-resolution` into the round's `resolutions` record:
 
 - `applied` — fixed. Below the limit the fix round reviews it; at the limit no
-  round does in this phase (fixed unreviewed), and the next reviewed phase sees it.
+  round does in this phase: the fix is made after the checkpoint commit and the
+  next reviewed phase reviews it. In `g-`, which none follows, it goes to the owner.
 - `backlog` — out of scope, with its `BACKLOG.md` entry.
 - `declined` — weighed and not worth fixing, in any round, with a reason naming an
   objective in the report's Author Response line. Never a [security
@@ -1441,7 +1443,7 @@ the reviewer's `security:` key, or the author's `--security` flag
 
 A finding of the `security` lens, or one with a [security
 designation](#security-designation). It is never declined, `backlog` does not settle
-it at the round limit (below it, it still does: an open backlog item), and in `g-`, which no reviewed phase follows, its fix is not closed by the agent.
+it at the round limit (below it, it still does: an open backlog item), and in `g-`, which no reviewed phase follows, no fix is closed by the agent.
 `CWF::TaskState::is_security_finding` is the one test. An issue the author finds at
 the reduce is not a finding and has no designation; it is protected by the routing in
 [Author findings](skills/plan-review.md#author-findings), not by that test.

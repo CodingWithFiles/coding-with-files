@@ -2018,8 +2018,26 @@ sub derived_stub_rules {
 # the printed end sha shows it.
 # ---------------------------------------------------------------------------
 sub measure_and_exit {
-    my @note;
-    my ($start) = resolve_anchor_recorded($phase_file, \@note);
+    my (@note, $start, $end);
+    # A sealed task (Task 327 c- D2): the window is the f- seals on the passing
+    # exec walk, oldest start to newest end. Without one, the Review Anchor.
+    if ($judged) {
+        # The start is derived only when there is an f- seal to walk to it.
+        my @f = eval {
+            my $ctx = CWF::Seal::task_context($task_info, start => 0);
+            my $level = CWF::Seal::level($ctx->{root});
+            return () unless grep { $_->{phase} eq 'f' } @{ CWF::Seal::records($ctx, 'exec', $level) };
+            $ctx->{baseline} = CWF::Seal::start_of($ctx, $level);
+            my (undef, undef, $walk) = CWF::Seal::tip($ctx, 'exec', $level);
+            grep { $_->{phase} eq 'f' } @$walk;
+        };
+        if (my $e = $@) {
+            warn "$PROG: the seal chain cannot be read: " . ("$e" =~ s/\s+\z//r) . "\n";
+            exit 1;
+        }
+        ($start, $end) = ($f[0]{start}, $f[-1]{end}) if @f;
+    }
+    ($start) = resolve_anchor_recorded($phase_file, \@note) unless defined $start;
     unless (defined $start) {
         my $why = $note[0] // '';
         if ($why eq 'no-phase-file' || $why eq 'no-recorded-anchor') {
@@ -2034,7 +2052,7 @@ sub measure_and_exit {
         exit 0;
     }
 
-    my $end = capture_git('log', '-1', '--format=%H', 'HEAD', '--', ":(top,literal)$phase_file");
+    $end //= capture_git('log', '-1', '--format=%H', 'HEAD', '--', ":(top,literal)$phase_file");
     chomp $end;
     unless (length $end) {
         print "measurement failed: anchor missing\n";

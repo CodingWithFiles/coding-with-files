@@ -52,7 +52,8 @@ MAP's agents are as below; what changes:
    [Late reports](security-review.md#late-reports-held-task-318)).
 7. **Resolve every finding, then follow `control`** — the skill's Step 8a, in every reviewed
    phase. At the [round limit](../glossary.md#round-limit), `control` answers `continue`
-   (flag each finding, then commit: an [agent close](../glossary.md#agent-close)) or
+   (flag each finding, commit the phase, then apply the fixes, which the next reviewed
+   phase's review covers: an [agent close](../glossary.md#agent-close)) or
    `ask-user`, naming the owner condition.
 
 The round limit is `phase_config.<plan_type>-plan.max_review_rounds`, else
@@ -993,9 +994,9 @@ Author finding <n> (round <run key>): security: yes|no; <weight>; <issue>; <how 
 
 - **Below the round limit**: fix it; the edit is work after the tip seal, so the next
   round reviews it, the security lens included.
-- **At the round limit, a round with findings**: a non-security fix rides the agent
-  close and lands unreviewed in this phase (in `g-`, never reviewed); the next reviewed
-  phase, if any, sees it.
+- **At the round limit, a round with findings**: commit the phase (the agent close),
+  then make a non-security fix; the next reviewed phase's review covers it. In `g-` no
+  reviewed phase follows, so an applied fix goes to the owner.
 - **At the round limit, a clean round**: the closure gate refuses the edit
   ([checkpoint-commit.md](checkpoint-commit.md#the-closure-gate)), so put the waiver to
   the owner.

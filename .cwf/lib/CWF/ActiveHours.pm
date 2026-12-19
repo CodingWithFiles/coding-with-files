@@ -283,17 +283,16 @@ sub total_length {
 sub parse_boundaries {
     my ($log, $num, $layout) = @_;
     my $q = quotemeta $num;
-    my $phase_re = qr/\ATask $q: Complete (.+) phase\z/;
+    # The legacy retrospective subject predates the checkpoint form.
     my $retro_re = qr/\ATask $q: Complete retrospective\b/;
 
     my (%seen, @out);
     my $unknown = 0;
     for my $line (split /^/, $log) {
         my ($t, $subject) = $line =~ /\A([0-9]+)\t([^\n]*)\n?\z/ or next;
-        my $stem;
-        if    ($subject =~ $phase_re) { $stem = $1 =~ s/ /-/gr }
-        elsif ($subject =~ $retro_re) { $stem = 'retrospective' }
-        else                          { next }
+        my $stem = CWF::TaskLayout::checkpoint_stem($num, $subject);
+        $stem //= 'retrospective' if $subject =~ $retro_re;
+        next unless defined $stem;
 
         my $at = CWF::TaskLayout::index_of($layout, $stem);
         unless (exists $at->{index}) { $unknown++; next }

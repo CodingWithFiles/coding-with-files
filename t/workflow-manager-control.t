@@ -17,6 +17,8 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(run_cmd write_file baseline_line);
 use CWF::WorkflowFiles ();
+use CWF::Seal ();
+use CWF::TaskLayout ();
 
 CWFTest::Fixtures::tap_utf8();
 
@@ -64,6 +66,51 @@ sub control {
 
 sub stem { CWF::WorkflowFiles::phase_stem_of($_[0]) }
 
+# Close $file's phase as cwf-checkpoint-commit would leave it: the task committed,
+# a reviewed phase's own seal (a waiver), then its checkpoint commit (Task 327).
+sub close_phase {
+    my ($root, $dir, $file) = @_;
+    my $git = sub { system('git', '-C', $root, @_) == 0 or die "git @_ failed" };
+    $git->('add', '-A', '--', $dir);
+    $git->('commit', '-qm', 'work') if system('git', '-C', $root, 'diff', '--cached', '--quiet') != 0;
+    my ($letter) = $file =~ /\A([a-j])-/;
+    CWFTest::Fixtures::waive_seed($root, $dir, $letter) if CWF::Seal::chain_of($letter);
+    $git->('commit', '-q', '--allow-empty', '-m', CWF::TaskLayout::checkpoint_subject('1', stem($file)));
+}
+
+subtest 'Task 327 D4: a Finished phase is committed before control names its successor' => sub {
+    my ($root, $dir) = make_task(type => 'bugfix');
+    write_file("$dir/f-implementation-exec.md", phase_file('Finished'));
+    my ($rc, @out) = control($root, 'f-implementation-exec');
+    is_deeply(\@out, ['continue', 'The phase is Finished but not yet committed: commit the phase (cwf-checkpoint-commit)'],
+              'uncommitted: commit the phase');
+    system('git', '-C', $root, 'add', '-A') == 0 or die;
+    system('git', '-C', $root, 'commit', '-qm', 'task') == 0 or die;
+    system('git', '-C', $root, 'commit', '-q', '--allow-empty', '-m', 'Task 1: Complete implementation exec phase') == 0 or die;
+    is((control($root, 'f-implementation-exec'))[2], $out[1], 'a subject with no own seal: still commit the phase');
+    close_phase($root, $dir, 'f-implementation-exec.md');
+    is_deeply([(control($root, 'f-implementation-exec'))[1, 2]], ['continue', 'Next phase: /cwf-testing-exec'],
+              'closed: continue to the next phase');
+};
+
+subtest 'Task 327: a closed-phase check that cannot run stops, never continues' => sub {
+    my ($root, $dir) = make_task(type => 'bugfix');
+    write_file("$dir/f-implementation-exec.md", phase_file('Finished'));
+    close_phase($root, $dir, 'f-implementation-exec.md');
+    # Signing required where seals refuse to read it: the seal level dies.
+    my $xdg = tempdir(CLEANUP => 1);
+    write_file("$xdg/git/config", "[cwf]\n\treviewSigning = required\n");
+    local $ENV{XDG_CONFIG_HOME} = $xdg;
+    my ($rc, @out) = control($root, 'f-implementation-exec');
+    is($out[0], 'ask-user', 'control asks the owner');
+    like($out[1] // '', qr/closed-phase check could not run: .*XDG_CONFIG_HOME/, '...naming the cause');
+    local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($root);
+    my ($crc, undef, $err) = run_cmd({ chdir => $root }, "$ROOT/.cwf/scripts/command-helpers/cwf-checkpoint-commit",
+                                     '1', 'f', 'why', '--co-developed-by=Test Model test-model');
+    is($crc, 4, 'cwf-checkpoint-commit: exit 4');
+    like($err, qr/the closed-phase check could not run/, '...naming why');
+};
+
 subtest 'TC-4.1/4.3: every type, every phase names its own successor' => sub {
     for my $type (qw(feature bugfix chore hotfix discovery)) {
         my $files = CWF::WorkflowFiles::V21::get_workflow_files($type);
@@ -71,9 +118,10 @@ subtest 'TC-4.1/4.3: every type, every phase names its own successor' => sub {
         for my $i (0 .. $#$files) {
             (my $step = $files->[$i]) =~ s/\.md\z//;
             write_file("$dir/$files->[$i]", phase_file('Finished'));
+            close_phase($root, $dir, $files->[$i]);
             my ($rc, @out) = control($root, $step);
             is($rc, 0, "$type $step: exit 0");
-            is($out[0], 'ask-user', "$type $step: action");
+            is($out[0], $i == $#$files ? 'ask-user' : 'continue', "$type $step: action");
             my $want = $i == $#$files
                 ? 'Task complete: no further workflow phase'
                 : 'Next phase: /cwf-' . stem($files->[$i + 1]);
@@ -106,11 +154,13 @@ subtest 'Task 326 TC-13: a start or format refusal asks the owner with its route
 subtest 'TC-4.2: spot checks from AC4' => sub {
     my ($root, $dir) = make_task(type => 'bugfix');
     write_file("$dir/g-testing-exec.md", phase_file('Finished'));
+    close_phase($root, $dir, 'g-testing-exec.md');
     is((control($root, 'g-testing-exec'))[2], 'Next phase: /cwf-retrospective',
        'bugfix after testing-exec goes to the retrospective');
 
     ($root, $dir) = make_task(type => 'chore');
     write_file("$dir/b-requirements-plan.md", phase_file('Finished'));
+    close_phase($root, $dir, 'b-requirements-plan.md');
     is((control($root, 'b-requirements-plan'))[2],
        'Next phase: /cwf-implementation-plan',
        'chore after requirements skips design');
@@ -119,6 +169,7 @@ subtest 'TC-4.2: spot checks from AC4' => sub {
 subtest 'TC-4.4: a leftover phase the type lacks' => sub {
     my ($root, $dir) = make_task(type => 'chore');
     write_file("$dir/c-design-plan.md", phase_file('Finished'));
+    close_phase($root, $dir, 'c-design-plan.md');
     is((control($root, 'c-design-plan'))[2],
        "Current phase is not a phase of this task's type; cannot name the next phase");
 };

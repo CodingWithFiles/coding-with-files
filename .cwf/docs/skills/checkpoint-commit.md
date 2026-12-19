@@ -90,9 +90,10 @@ records) has tip = baseline, and closes through one waiver.
 
 **At the round limit** ([round limit](../glossary.md#round-limit)), in a v2.2 task,
 when every finding is flagged and no owner condition holds, the commit is an [agent
-close](../glossary.md#agent-close): it succeeds with the fixes unreviewed in this
-phase, and the next reviewed phase reviews them. Otherwise the owner's route is a
-waiver. `workflow-manager control` turns all of this into its two lines; follow them.
+close](../glossary.md#agent-close): commit the phase first, then make the fixes; the
+next reviewed phase's review covers them. A fix made before the commit is work after
+the tip, and the gate refuses it. Otherwise the owner's route is a waiver.
+`workflow-manager control` turns all of this into its two lines; follow them.
 
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 

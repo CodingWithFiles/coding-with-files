@@ -2,6 +2,144 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 327: fix regressions from recent cwf updates
+
+### Status: Complete (2026-12-19)
+### Impact: Fixes four regressions from the seal chain rework: an agent close at the round limit now passes closure, g-'s size check measures again, the dead cutover keys are gone, and control no longer asks an empty question after a Finished g-.
+
+### Changes
+- Agent close: the closure gate stays strict; fixes at the round limit become the next reviewed phase's work, and docs, skills and control say so.
+- `cwf-exec-size` and active hours measure from the previous closure; `cwf-checkpoint-commit` builds the subject once and reads it back.
+- Cutover keys, cache and the validate note removed from `TaskState.pm` and `cwf-manage`.
+- `control` prints continue after a Finished g- with nothing open.
+- 2.4 active hours against 3.3 estimated.
+
+### Retired Backlog Items
+#### cwf-project.json is read from the working tree, not the committed copy the security bound assumes
+
+<!-- UID: Wrgctfboz2KJfjLdnSCY3A -->
+
+`.cwf/lib/CWF/TaskState.pm` (lines 268–273) justifies letting config switch security
+gates by saying `cwf-project.json` "is committed and read only from the committed copy,
+so a change to it is a reviewable diff". `.cwf/docs/skills/security-review.md` makes the
+same claim. The code does not do that: `CWF::WorkflowFiles::_config_search_paths`
+(lines 786–798) and `CWF::Versioning` read `implementation-guide/cwf-project.json` from
+the working tree, and the last three search entries are cwd-relative. An uncommitted
+edit, for example raising `workflow.closure.preserve-cutover-task` or widening
+`security.review.exclude-paths.review`, is live before any diff is committed or
+reviewed. The `closure_refusal` POD already admits the cwd-relative read, so the
+comments contradict it.
+
+Reported from a downstream install (v2.0.314); confirmed against the source in Task 315.
+
+Fix, either: read the security-relevant keys from the committed blob at HEAD (as
+`CWF::CommittedStore` already does for other state), or correct the two texts to say
+"working tree" and drop the reviewable-diff justification. The first keeps the bound the
+texts rely on.
+
+##### Related entries
+- "Two config readers and two config worlds: one tiered with a trust model, one
+  first-match-wins": its residual 1 already records the cwd-relative half of this.
+- "Converge the multi-path config readers (load_config, alignment-resolve) on
+  project_config": a committed-blob read for the security-relevant keys should land in
+  that single reader, not as a third read path.
+
+This entry keeps the part neither covers: two texts justify the security bound with a
+committed-copy read the code does not do.
+
+<!-- Note: Accepted risk pending evidence to the contrary (owner decision, 2026-12-19). Not fixed. Checked against the source: security-review-changeset reads security.review.exclude-paths from the working-tree cwf-project.json, and a rule may match any path, so an uncommitted, later reverted exclusion leaves no durable record (the seal carries Phase/Start/End only; the round file has no exclusions). But every active rule is disclosed to each reviewer in the changeset-context block (`# excluded <n> files ... <rule> declared-review`), and an edit that persists is caught: f-/g- closure refuses a dirty tree, a committed change lands in a reviewed window, and the j- seal refuses a config change beyond the version. Not reproduced; whether verify re-derives exclusions was not checked. Reopen on evidence that an exclusion can pass review unnoticed. The two texts claiming a committed-copy read (TaskState.pm, security-review.md, and the comment at security-review-changeset declared_rules) remain inaccurate. -->
+
+#### Agent close refuses on the fixes it is meant to carry
+
+<!-- UID: xHaXxqZKe0EI3sVVmnhyYA -->
+
+At the round limit, `control` answers "agent close" and the docs (`checkpoint-commit.md`
+§ "At the round limit", glossary "agent close") say the closing commit succeeds with the
+fixes unreviewed in this phase, for the next reviewed phase to review. The closure gate
+(`CWF::Seal` closure refusal) skips only the unresolved-findings check at an agent close;
+its changed-work check still refuses the applied fixes, so the agent close cannot carry
+them. The only routes left are an owner waiver or moving the fixes into the next phase's
+work, as Task 326's `f-` did.
+
+Decide which is meant, and make code and docs agree: either the gate admits the round's
+fixes at an agent close (and the next phase's window starts before them, so it reviews
+them), or the docs say the fixes go into the next phase's work.
+
+#### Exec size check reads the retired Baseline start
+
+<!-- UID: -qSCO3nZa1fzdRhjmpuljQ -->
+
+`cwf-exec-size` reports "no comparison: measurement failed: anchor missing" on Task 326, because the seal chain's start no longer comes from the Baseline Commit line. Move its measurement to the derived start (`CWF::Seal::start_of`) so g-'s "Size against plan" measures again.
+
+A related gap seen at the same time: when every g- change is already in sealed work commits, `cwf-checkpoint-commit` fails with "nothing added to commit", so the phase has no closing commit and `cwf-active-hours` reads it as unmeasured. Decide whether an empty closing commit, or closure by the last seal, is the route.
+
+#### Dead cutover keys and cache after Task 324
+
+<!-- UID: GEvcbdYx8Na3ZCOL6UUPYw -->
+
+Task 324 removed the only readers of `preserve-cutover-task` and `round-binding-cutover-task` (`_cutover` / `_preserve_cutover`). What is left: `%CUTOVER_DEFAULT`, `_configured_cutover`, `cutover_unconfigured`, an unread `%_cutover_cache` (TaskState.pm ~238–271), the `cwf-manage validate` CONFIG note (~1477–1498) that tells adopters to set keys that switch nothing on, and the security-review.md text about them.
+
+Found by the Task 325 implementation-plan review (best-practice, misalignment, improvements). Fix: delete the keys, the cache, the note and the doc text, or give the note a gate it describes.
+
+#### workflow-manager control prints ask-user after g- is Finished with nothing open
+
+<!-- UID: yV07fy_lgsuiEz7u6Apw6g -->
+
+In Task 322, after g-testing-exec was set Finished with every round terminal and every flag resolved, `workflow-manager control --current-phase=g-testing-exec` printed `ask-user` with `Next phase: /cwf-retrospective`, naming no owner condition. The closure gate then accepted the commit. An `ask-user` that names no condition gives the agent nothing to put to the owner. Find which branch emits it, and either name the condition or print `continue`.
+
+#### cwf-manage validate suggests a later preserve-cutover-task than the documented rule
+
+<!-- UID: 9il4OvoyiUDwatyz4DEt9w -->
+
+`cwf-manage validate` (around lines 1393–1408) suggests setting
+`workflow.closure.preserve-cutover-task` to `next_task_num()`, the next task.
+`.cwf/lib/CWF/TaskState.pm` (lines 265–266) says the value is "the number of the first
+task it ran with a CwF that had the preservation step". For a project that adopted CwF
+before its first task, the hint recommends a later, weaker cutover than the documented
+rule.
+
+Reported from a downstream install (v2.0.314) in Task 315; not yet checked against the
+source.
+
+Fix: make the hint follow the documented rule, or state when the next task is the
+right value.
+
+##### Related entries
+- "Preserved-evidence gate: replace the task-number cutover with a CwF version stamp":
+  shipping it removes the cutover hint altogether, and with it this defect.
+
+#### Preserved-evidence gate: replace the task-number cutover with a CwF version stamp
+
+<!-- UID: D-bgH2gbSDErwoXSJoLzrg -->
+
+The review-evidence preservation gate decides whether a wf file's phase was run by a CwF
+that had the preservation step by comparing the task number against a cutover (CwF's own
+task 274, overridable at `workflow.closure.preserve-cutover-task`). Task numbering is
+per-project, so an adopter below 274 that has not set the key runs with the gate off.
+
+Task 293 took the cheap half (option 3 of the retired entry "The preserved-evidence gate
+keys on CwF's task number but is tested against the consumer's"): `cwf-manage validate`
+now reports when the gate is off for an unconfigured project whose tasks are below the
+default. The project still has to know and record its own history, and an adopter with
+non-sequential task IDs (an external tracker) can be misjudged by the "highest task" test.
+
+The fix that asks nothing of the project is a **CwF version stamped into each wf file by
+code at MAP launch**. `cwf-record-reviewers` already writes the `**Reviewers launched**`
+line at that moment, from code, so the hook exists. The gate would then ask "was this round
+run by a CwF that had the step", which is the question it means.
+
+Candidate shapes:
+
+1. Extend the roster line, or add a sibling line, carrying the CwF version (`git describe`)
+   at MAP launch. Absent = pre-stamp = the old rule, so no migration is forced.
+2. Record it at checkpoint time instead, in `cwf-checkpoint-commit`, which already writes
+   the next phase's Review Anchor.
+
+It is a workflow-file format addition: a new recorded field, its parser, and its story for
+files that lack it.
+
+<!-- Note: Moot rather than implemented: Task 324 made the gate read seals, and Task 327 deleted the task-number cutover this entry proposed replacing. -->
+
 ## Task 326: anchor seal chain at previous closure
 
 ### Status: Complete (2026-12-19)

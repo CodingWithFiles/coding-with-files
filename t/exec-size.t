@@ -103,6 +103,42 @@ sub size {
 sub outcome { $_[0] =~ /^- \*\*Outcome\*\*: (.*)$/m ? $1 : undef }
 
 # ---------------------------------------------------------------------------
+# Task 327 c- D2: a sealed task's window is its f- seals', from the oldest's
+# start to the newest's end; the Review Anchor is not read.
+subtest 'D2: the window comes from the f- seals' => sub {
+    my $root = tempdir(CLEANUP => 1) . '/repo';
+    write_file("$root/implementation-guide/cwf-project.json",
+        qq({"supported-task-types":["feature"],"versioning":{"major_minor":"v1.0"},)
+      . qq("directory-structure":{"base-path":"implementation-guide"}}\n));
+    system('git', 'init', '-q', '--initial-branch=main', $root) == 0 or die 'git init';
+    system('git', '-C', $root, 'config', 'user.email', 't@example.com') == 0 or die;
+    system('git', '-C', $root, 'config', 'user.name', 'T') == 0 or die;
+    commit_all($root, 'base');
+    CWFTest::Fixtures::baseline_line($root);
+    my (undef, $start) = run_cmd({ chdir => $root }, 'git', 'rev-parse', 'HEAD');
+    chomp $start;
+    write_file("$root/$TASK/$_", phase(anchor => ('0' x 40))) for @FILES;
+    commit_all($root, 'task');
+    write_file("$root/src/a.pl", lines(10));
+    commit_all($root, 'code 1');
+    CWFTest::Fixtures::waive_seed($root, "$root/$TASK", 'f');
+    write_file("$root/src/b.pl", lines(5));
+    my $end = commit_all($root, 'code 2');
+    CWFTest::Fixtures::waive_seed($root, "$root/$TASK", 'f');
+    write_file("$root/src/c.pl", lines(3));
+    commit_all($root, 'after the last seal');
+    my ($rc, $out, $err) = measure($root);
+    is($rc, 0, 'exit 0') or diag $err;
+    is($out, "measured 15 $start $end\n", 'oldest start to newest end; later work left out');
+    # The seals cannot be judged (signing required where seals refuse to read it): exit 1.
+    my $xdg = tempdir(CLEANUP => 1);
+    write_file("$xdg/git/config", "[cwf]\n\treviewSigning = required\n");
+    local $ENV{XDG_CONFIG_HOME} = $xdg;
+    ($rc, $out, $err) = measure($root);
+    is($rc, 1, 'seal walk failure: exit 1');
+    like($err, qr/the seal chain cannot be read: .*XDG_CONFIG_HOME/, '...naming the cause');
+};
+
 subtest 'TC-1: the count spans the whole window, on the cap basis' => sub {
     my ($root, undef, $d, $end) = mk();
     my ($rc, $out) = measure($root);

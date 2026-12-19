@@ -685,6 +685,62 @@ sub tip {
     return ($sha, (@$walk ? $walk->[-1] : undef), $walk, $recs);
 }
 
+# phase_closed($task, $file) -> the commit that closed the phase file $file (a
+# name, e.g. f-implementation-exec.md) on HEAD's first-parent history, or undef
+# (c- D5). Takes the task: task_context dies for v2.1. A checkpoint subject
+# closes a reviewed v2.2 phase only above one of its own seals, so a hand-made
+# subject cannot. A git failure dies.
+sub phase_closed {
+    my ($task, $file) = @_;
+    require CWF::WorkflowFiles;
+    my ($letter, $stem) = (CWF::WorkflowFiles::phase_letter_of($file), CWF::WorkflowFiles::phase_stem_of($file));
+    die "not a phase file name\n" unless defined $letter && defined $stem;
+    my ($root, $rel) = locate($task) or return undef;
+    my $chain = chain_of($letter);
+    my ($ctx, %own);
+    if (seals_judge($task)) {
+        $ctx = eval { task_context($task, start => 0) };
+        if (my $e = $@) { return undef if is_refusal($e) && $e->kind eq 'uncommitted'; die $e }
+        %own = map { $_->{phase} eq $letter && $_->{pass} ? ($_->{sha} => 1) : () }
+               @{ records($ctx, $chain, level($root)) }
+            if $chain;
+    }
+    else {
+        my $o = _origin($root, $rel) // return undef;
+        $ctx = { origin => $o->{commit}, defined $o->{parent} ? (lower => $o->{parent}) : (rootless => 1) };
+        $chain = undef;
+    }
+    require CWF::TaskLayout;
+    my @log = split /\0/, _git($root, 'log', '--first-parent', '-z', '--format=%H%x00%s',
+                               $ctx->{rootless} ? 'HEAD' : "$ctx->{lower}..HEAD");
+    my ($num, @c) = ($task->{num});
+    push @c, [splice @log, 0, 2] while @log >= 2;
+    return $ctx->{origin} if _closed_by_squash($root, $rel, $num, $ctx->{origin}, \@c);
+    my $match;
+    for my $commit (@c) {
+        return $match if $own{ $commit->[0] };
+        next if $match || (CWF::TaskLayout::checkpoint_stem($num, $commit->[1]) // '') ne $stem;
+        $match = $commit->[0];
+        return $match unless $chain;
+    }
+    return undef;
+}
+
+# A squashed task's one commit closes every phase: the oldest in the range, not
+# a checkpoint subject, no later commit of the task, the squash mark, and a
+# Finished retrospective in its tree, which a hand-made first commit lacks.
+sub _closed_by_squash {
+    my ($root, $rel, $num, $origin, $c) = @_;
+    require CWF::TaskState;
+    require CWF::TaskLayout;
+    return 0 if !@$c || $c->[-1][0] ne $origin
+        || defined CWF::TaskLayout::checkpoint_stem($num, $c->[-1][1])
+        || List::Util::any { $_->[1] =~ /\ATask \Q$num\E: / } @$c[0 .. $#$c - 1];
+    return 0 unless ((_squash_mark($root, $origin))[0] // '') eq $num;
+    my $j = _blob($root, $origin, "$rel/j-retrospective.md") // return 0;
+    return CWF::TaskState::status_of_lines([split /^/m, $j]) eq 'Finished' ? 1 : 0;
+}
+
 # (\@changed, \@untracked) under review against $tip. Changed: differs in the
 # working tree or the index. Untracked (owner, Task 324): a non-ignored symlink,
 # or non-empty regular file, below the top level; the top level and empty or

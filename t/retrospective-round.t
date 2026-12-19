@@ -334,7 +334,11 @@ subtest 'TC-5: after a j waiver' => sub {
 # finding flagged applied (the third left unflagged). With $fail_last the third
 # round leaves its other lenses out, so its seal fails and the tip is round two.
 sub limit_rounds {
-    my ($fail_last) = @_;
+    my ($fail_last, $letter) = @_;
+    $letter //= 'f';
+    # g- has no robustness lens: its finding is best-practice's.
+    my $lens = $letter eq 'g' ? 'best-practice' : 'robustness';
+    my @set = map { lc } @{ CWF::TaskState::expected_lenses($letter, 1) };
     my ($r2, $d2, $s2, $p2) = repo();
     chdir $r2 or die;
     my $t2 = { full_path => $d2, num => '1' };
@@ -343,23 +347,58 @@ sub limit_rounds {
         edit($r2, 'tools/x.sh', "#!/bin/sh\necho $i\n");
         commit($r2, "code $i");
         # privacy too: a task below the privacy cutover may record it (the lens-set rule).
-        my %rep = ($fail_last && $i == 3) ? () : (map { $_ => report(0) } @F, 'privacy');
-        $key = round($r2, $s2, $p2, 'f', { %rep, robustness => report(1) });
-        my $kept = "$d2/changeset-reviews/implementation-exec/$key/robustness.md";
+        my %rep = ($fail_last && $i == 3) ? () : (map { $_ => report(0) } @set, 'privacy');
+        $key = round($r2, $s2, $p2, $letter, { %rep, $lens => report(1) });
+        my $kept = "$d2/changeset-reviews/$STEP{$letter}/$key/$lens.md";
         my $text = must_read_text($kept);
         $text =~ s/(# Author Response\n)/$1\n- step-back: no \x{2014} same approach; reversal: none\n/
             or die "no Author Response block in $kept";
         write_file($kept, $text);
         if ($i < 3) {
-            my ($frc, $fo, $fe) = flag($r2, 'f', $key, 'robustness-1', '--resolution=applied');
+            my ($frc, $fo, $fe) = flag($r2, $letter, $key, "$lens-1", '--resolution=applied');
             is($frc, 0, "round $i: flagged") or diag "$fo$fe";
-            like((CWF::Seal::closure($t2, 'f'))[0] // '', qr/route fix/, "round $i: below the limit, fix");
+            like((CWF::Seal::closure($t2, $letter))[0] // '', qr/route fix/, "round $i: below the limit, fix");
         }
     }
-    my ($rc, $o, $e) = flag($r2, 'f', $key, 'robustness-1', '--resolution=applied');
+    my ($rc, $o, $e) = flag($r2, $letter, $key, "$lens-1", '--resolution=applied');
     is($rc, 0, 'flagged at the limit') or diag "$o$e";
-    return ($r2, $d2, $t2, "$d2/f-implementation-exec.md", $key);
+    return ($r2, $d2, $t2, "$d2/$letter-$STEP{$letter}.md", $key);
 }
+
+subtest 'Task 327 security-2: a hand-made checkpoint subject does not hide an open finding' => sub {
+    my ($r2, $d2, $s2, $p2) = repo();
+    chdir $r2 or die;
+    edit($r2, 'tools/x.sh', "#!/bin/sh\necho 1\n");
+    commit($r2, 'code');
+    my $set = [map { lc } @{ CWF::TaskState::expected_lenses('f', 1) }];
+    round($r2, $s2, $p2, 'f', { (map { $_ => report(0) } @$set, 'privacy'), robustness => report(1) });
+    my $wf = "$d2/f-implementation-exec.md";
+    write_file($wf, must_read_text($wf) =~ s/\*\*Status\*\*: In Progress/**Status**: Finished/r);
+    commit($r2, 'Task 1: Complete implementation exec phase');
+    my ($rc, $out) = in_repo($r2, "$HELPERS/workflow-manager.d/control",
+                             '--current-phase=f-implementation-exec', '--task-num=1');
+    like($out, qr/record a flag for each finding/, 'control names the open finding') or diag $out;
+    unlike($out, qr/Next phase/, '...and names no next phase');
+    chdir $root or die;
+};
+
+subtest 'Task 327 D1: g- at the limit, an applied fix goes to the owner' => sub {
+    my ($r2, $d2, $t2, $wf, $key) = limit_rounds(0, 'g');
+    my @ld = CWF::TaskState::limit_decision($d2, 'changeset', 'g', $wf);
+    is($ld[0], 'owner', 'a non-security applied flag: owner');
+    is($ld[1]{condition}, 'flags', '...condition flags');
+    like($ld[1]{detail}, qr/best-practice-1 is flagged applied in g-; no later phase reviews the fix/, '...named');
+    like((CWF::Seal::closure($t2, 'g'))[1] // '', qr/cwf-seal waive 1 g/, 'closure refuses with the waive route');
+    is((CWF::TaskState::limit_decision($d2, 'changeset', 'g', $wf, closed_under_old_rule => 1))[0],
+       'agent-close', 'closed under the old rule: agent close');
+    my $kept = "$d2/changeset-reviews/testing-exec/$key/best-practice.md";
+    my $text = must_read_text($kept) =~ s/(# Author Response\n)/$1- best-practice-1: declined \x{2014} withdrawn: it costs more than it saves (Simple)\n/r;
+    write_file($kept, $text);
+    my ($rc, $o, $e) = flag($r2, 'g', $key, 'best-practice-1', '--resolution=declined');
+    is((CWF::TaskState::limit_decision($d2, 'changeset', 'g', $wf))[0], 'agent-close',
+       'withdrawn and declined: agent close') or diag "$o$e";
+    chdir $root or die;
+};
 
 subtest 'TC-7: closure at the round limit agrees with control (FR8)' => sub {
     my ($r2, $d2, $t2, $wf, $key) = limit_rounds(0);

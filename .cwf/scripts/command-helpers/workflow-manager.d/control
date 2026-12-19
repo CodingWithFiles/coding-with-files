@@ -119,7 +119,9 @@ if ($status eq 'Unknown') {
 # a pending fix that the post-round gate refuses first cannot hide a raised or
 # open finding. Every other closure class is left to cwf-set-status and
 # cwf-checkpoint-commit, which refuse with the full explanation. Anything that
-# cannot be read asks the owner; it never continues. Two lines, always.
+# cannot be read asks the owner; it never continues. Two lines, always. A
+# Finished phase is first checked for its checkpoint commit (Task 327): a closed
+# phase skips these questions, and only then may `continue` name the next phase.
 my $letter = phase_letter_of("$current_phase.md") // '';
 # A seal refusal (Task 326) asks the owner: its cause, then its route whole, so
 # the owner's line can be copied. Kind history is an error to report.
@@ -148,6 +150,18 @@ if (my $err = $@) {
     print "format version unreadable ($class): " . one_line($detail) . "\n";
     exit 0;
 }
+# A Finished phase ends at its checkpoint commit (Task 327 c- D4). A closed
+# phase's agent close is settled, so its line is not repeated; any other owner
+# question (an open finding on its own tip seal) still asks.
+my $closed;
+if ($status eq 'Finished') {
+    $closed = eval { CWF::Seal::phase_closed($task_info, "$current_phase.md") };
+    if (my $e = $@) {
+        refusal_exit($e) if CWF::TaskState::is_refusal($e);
+        print "ask-user\nthe closed-phase check could not run: " . one_line($e) . "\n";
+        exit 0;
+    }
+}
 # Seals judge by history (Task 326 D9): a refusal asks the owner with its route.
 my $resolves = defined $family && eval { resolves_findings($letter, $workflow_file) };
 if (my $e = $@) { refusal_exit($e) }
@@ -171,7 +185,7 @@ if ($resolves) {
     my $lines = owner_question(\@j, $@ || undef, sub {
         third_round_refusal($task_dir, $family, $letter, $workflow_file)
     }, \@ld);
-    if ($lines) {
+    if ($lines && !(defined $closed && $ld[0] eq 'agent-close')) {
         print "$_\n" for @$lines;
         exit 0;
     }
@@ -182,13 +196,17 @@ if ($status eq 'Finished') {
     # The successor comes from this task's own phase set, so a skill never names a
     # phase its type lacks. Only the stem is interpolated, and only for a v2.1
     # layout: v2.0 stems (plan, design, ...) are not skill names.
+    unless (defined $closed) {
+        print "continue\nThe phase is Finished but not yet committed: commit the phase (cwf-checkpoint-commit)\n";
+        exit 0;
+    }
     my $layout = CWF::TaskLayout::resolve($task_dir, $task_info->{type});
     my $next   = CWF::TaskLayout::next_phase($layout, $current_phase);
-    print "ask-user\n";
+    my $named  = !$next->{last} && !$next->{unknown} && $next->{stem} && ($layout->{version} // '') eq '2.1';
+    print $named ? "continue\n" : "ask-user\n";
     print $next->{last}    ? "Task complete: no further workflow phase\n"
         : $next->{unknown} ? "Current phase is not a phase of this task's type; cannot name the next phase\n"
-        : $next->{stem} && ($layout->{version} // '') eq '2.1'
-                           ? "Next phase: /cwf-$next->{stem}\n"
+        : $named           ? "Next phase: /cwf-$next->{stem}\n"
         :                    "Phase set could not be determined; cannot name the next phase\n";
     exit 0;
 } elsif ($status eq 'Blocked') {
