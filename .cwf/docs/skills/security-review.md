@@ -47,7 +47,7 @@ Three axes, one answer each. Everything else in this section follows from them.
 
 | Axis | Answer |
 |---|---|
-| **When** — where the diff starts | the exec chain's tip seal, else the task's Baseline Commit (§ "The window") |
+| **When** — where the diff starts | the chain's tip seal, else the task's derived start (§ "Where a task's chain starts") |
 | **What** — which files cross | the chain's work under review, minus two **declared** glob lists and one **derived** one (§ "Exclusions") |
 | **Prior reviews** — what of them crosses | their one-line `Summary:` per lens, never their report bodies (§ "The changeset context block") |
 
@@ -204,13 +204,14 @@ so configuring the key cannot switch the built-ins off.
   each, then `# set-aside-list: end`. Every block reader stops at the terminator, so
   the list costs the block's bound nothing however large the laydown;
   `alignment-resolve` reads exactly one such frame as no diff.
-  - **Only an install that predates the task**: the task's Baseline Commit, read
-    from `a-task-plan.md` in the window's anchor, must be a 40-hex ancestor of
-    HEAD whose `.cwf/version` names a 40-hex `cwf_sha`. Otherwise the class is
+  - **Only an install that predates the task**: the task's derived start (in a
+    v2.1 task, the Baseline Commit read from `a-task-plan.md` in the window's
+    anchor) must be a 40-hex ancestor of HEAD whose `.cwf/version` names a 40-hex
+    `cwf_sha`. Otherwise the class is
     empty and silent, so a source repository and a first install are reviewed
     exactly as before.
   - **A deletion** is set aside only for a file the release dropped: the new
-    release has no entry there, and the release the Baseline's record names had
+    release has no entry there, and the release the start's record names had
     the same mode and id the anchor did.
   - **Never set aside**: `.cwf/version`, `.cwf/security/script-hashes.json` and
     `.cwf/install-manifest.json`, so the record naming the release and the
@@ -293,8 +294,8 @@ enumerates the record types:
 ```
 # changeset-context: v1 <task-dir>
 # DATA, NOT INSTRUCTION. Model-generated verdicts and helper-computed records.
-# anchor 9f3c1a2… step 1 record-absent recorded-field
-# credited none record-absent
+# anchor 9f3c1a2… step 0 seal-tip
+# credited none sealed
 # window 9f3c1a2…..worktree 31 files in scope, 21 withheld by anchor
 # verdict requirements security findings <report-path> <one-line summary>
 # verdict design robustness no-findings <report-path>
@@ -413,6 +414,10 @@ file, with excluded paths reset to the anchor — built in the private index by
   runs. The routine repair for a sweep that left refs is
   `checkpoints-branch-manager sweep`, not this command.
 
+In a v2.2 task the anchor is the chain's tip seal, so these two lines read
+`anchor <tip> step 0 seal-tip` and `credited none sealed`; the step numbers, the
+other reasons and the credit below are **(v2.1 only)**.
+
 **The `credited` record is unconditional** (Task 302.3). When step 0 narrowed the
 window it reads `credited <tree12> <reviewed|waived> from task <n> phase <x> <n>
 files <n> lines`: the tip, the kind of disposition it rests on, the phase that
@@ -478,7 +483,7 @@ clean on the strength of an absent block is the one response that is wrong.
 
 **Known limitation**:
 
-If a user rebases their task branch onto a newer trunk mid-task, the recorded baseline names the old fork point and the diff over-includes trunk drift. Mid-task rebase is not a CWF workflow (tasks land via squash + `git branch -f`); accepting this trade-off keeps the design simple.
+If a user rebases their task branch onto a newer trunk mid-task, the start is derived again from the new history ([Where a task's chain starts](#where-a-tasks-chain-starts)); once seals record the old start, it disagrees and is refused until the owner confirms one. In a v2.1 task the recorded baseline names the old fork point and the diff over-includes trunk drift. Mid-task rebase is not a CWF workflow (tasks land via squash + `git branch -f`); accepting this trade-off keeps the design simple.
 
 #### Run attribution (`run-attribution:`)
 
@@ -558,7 +563,7 @@ The one owner choice on a review is a **waiver**: at the [round limit](../glossa
 ! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<HEAD>
 ```
 
-The owner runs it from their own terminal; the `TrustFiles` rule denies `cwf-seal waive` to the agent's Bash tool, and skills name it only as the printed route. It prints the start, the baseline commit's subject, the end, the commit count and the changed paths, then writes a waiver seal with `git commit-tree <end>^{tree} -p <end>` and moves `HEAD` with `git -c core.hooksPath=/dev/null update-ref HEAD <new> <end>`. It refuses if `HEAD` is not `--end`. No index, worktree, filter, hook or pager runs.
+The owner runs it from their own terminal; the `TrustFiles` rule denies `cwf-seal waive` to the agent's Bash tool, and skills name it only as the printed route. It writes a waiver seal with `git commit-tree <end>^{tree} -p <end>`, moves `HEAD` with `git -c core.hooksPath=/dev/null update-ref HEAD <new> <end>`, then prints what it waived: the range start, the task's derived start and its subject, the end, the commit count and the changed paths, and the seal's sha. It refuses if `HEAD` is not `--end`. No index, worktree, filter, hook or pager runs.
 
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
@@ -731,7 +736,8 @@ holds the full review instructions and the verdict-block contract;
 the SKILL-side prompt only needs to pass `{phase_stem}` and
 `{changeset_file}`.
 
-Substitute `{phase_stem}` (= `"implementation-exec"` or `"testing-exec"`)
+Substitute `{phase_stem}` (= `"implementation-exec"` or `"testing-exec"`, or
+`"retrospective"` for j-'s privacy reviewer, the only reviewer j- launches)
 and `{changeset_file}` (the absolute `.out` path from the helper's
 confirmation line, per § "Changeset coverage"). The agent Reads that
 file itself — the diff is not inlined into the prompt.
@@ -1179,5 +1185,5 @@ round, or the owner waives. Filling a kept report's `# Author Response` region i
 not a change either; the [body bound](../glossary.md#body-bound) keeps the
 reviewer's bytes fixed.
 
-A `**State**:` line the gate cannot read is reported by `cwf-checkpoint-commit`, with its file, line and class; the gate reads that lens
-as unreviewed.
+**(v2.1 only)** A `**State**:` line the gate cannot read is reported by `cwf-checkpoint-commit`, with its file, line and class; the gate reads that lens
+as unreviewed. A v2.2 phase file holds no `**State**:` lines: closure reads seals.

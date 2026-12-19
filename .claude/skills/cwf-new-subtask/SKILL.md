@@ -72,7 +72,11 @@ create no directory and check out no branch.
 - Verify you are on the intended base branch before running — the recorded
   **Baseline Commit** is resolved by `task-workflow create` to whatever `HEAD`
   is at invocation time. To pin a specific non-HEAD baseline, pass
-  `--baseline-commit=<40-char-sha>` explicitly; otherwise omit the flag.
+  `--baseline-commit=<40-char-sha>` explicitly; otherwise omit the flag. In a v2.2
+  task the line no longer sets the review chain's start, but `cwf-delete-task`'s
+  unmerged-work check and active-hours still read it, so do not edit it: a subtask's review chain starts on its
+  parent's chain, which CwF derives (see
+  [Where a task's chain starts](../../../.cwf/docs/skills/security-review.md#where-a-tasks-chain-starts)).
 - Copy templates — **do not pass `--destination`**; the script builds the directory
   (subtask nesting included) from the task-num, type and slug, and refuses a
   hand-built one that disagrees. The description is free text, so it goes in a

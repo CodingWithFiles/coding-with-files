@@ -119,8 +119,9 @@ if (defined $closed) {
 privacy_fix($task, $letter, $wf_file);
 
 # Reports, not refusals (Task 318, FR11 and FR4), before the closure gate: a
-# State line the gate could not read (it then reads that lens unreviewed, the
-# safe direction), and every report held for this phase. Never the line's text.
+# State line the gate could not read (v2.1 only: a v2.1 gate then reads that lens
+# unreviewed, the safe direction; v2.2 phase files carry no State lines and
+# closure reads seals), and every report held for this phase. Never the line's text.
 closure_notices($task, $letter, $wf_file);
 
 # THE CLOSURE GATE, and it runs BEFORE status_set — not after, and not after the
@@ -267,7 +268,7 @@ sub closure_notices {
     my $version = eval { CWF::TaskPath::detect_format($task->{full_path}) } // '2.1';
     my (undef, undef, undef, $about) = eval { CWF::TaskState::review_states_of_lines(\@lines, $version) };
     for my $r (@{ $about->{rejected} // [] }) {
-        warn "$PROG: state line not read: $shown:$r->[0] ($r->[1]) — the gate reads that lens as "
+        warn "$PROG: state line not read: $shown:$r->[0] ($r->[1]) — a v2.1 gate reads that lens as "
            . "unreviewed; write it as **State**: <token> with a recorded token, or re-run the round\n";
     }
     for my $family (qw(changeset plan)) {

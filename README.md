@@ -78,6 +78,7 @@ We welcome issues, pull requests, and suggestions! This project aims to become a
 - **Section Extraction**: Task-based and file-based extraction with backward compatibility
 - **Retrospective Analysis**: Post-completion variance tracking and lessons learned
 - **Security Verification**: SHA256 hash verification for all helper scripts
+- **Sealed Review**: each reviewed phase closes only on seal commits: a review round's seal, or the owner's waiver of the range
 
 ## Installation
 
@@ -140,6 +141,12 @@ implementation and testing — planning and execution are split into separate st
 `cwf-manage` is a script (not a `/`-skill), run as `.cwf/scripts/cwf-manage <command>`,
 that manages the installed CWF version. Its commands are listed in
 [Installation Management](COMMANDS.md#installation-management-cwf-manage).
+
+### Review seals (`cwf-seal`)
+
+`.cwf/scripts/command-helpers/cwf-seal`: `work` is the agent's (commit work before a
+review round); `waive` is **owner only, in your own terminal**. See
+[Review seals](COMMANDS.md#review-seals-cwf-seal).
 
 ## Task Types
 

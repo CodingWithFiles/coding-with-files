@@ -99,6 +99,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [tracker id](#tracker-id)
 - [wf](#wf)
 - [workflow](#workflow)
+- [over-cap halt](#over-cap-halt)
+- [owner route](#owner-route)
+- [code-review waiver](#code-review-waiver)
 
 ---
 
@@ -212,7 +215,10 @@ runs the [closure gate](#closure-gate).
 **Not**: "checkpoint branch" (missing the s)
 A git branch named `<type>/<num>-<slug>-checkpoints` that preserves the full sequence of
 checkpoint commits for a task. It is created at retrospective time from the task branch
-history and is never merged to main — it exists for reference and audit only.
+history and is never merged to main. It is kept for audit, and the next task's start
+verification needs it: the start is that task's squash, and it verifies only against
+the one local checkpoints branch with the same tree
+([Where a task's chain starts](skills/security-review.md#where-a-tasks-chain-starts)).
 **See**: [task branch](#task-branch), [checkpoint commit](#checkpoint-commit)
 
 ---
@@ -385,6 +391,8 @@ states in the plan file, reports in the task directory".
 ---
 
 ## plan change input
+
+(v2.1 only) A v2.2 plan reviewer receives `{changeset_file}` from the producer instead.
 
 What a plan file has changed by, handed to every plan reviewer so a round can tell an
 unchanged section from one it has not looked at yet. Derived by
@@ -844,6 +852,10 @@ a phase or a task; they share no code and neither consults the other.
 
 ## closure waiver (migration)
 
+**No longer reachable** (Task 324): the migration no longer finds `closure:` items, so
+nothing is waived and its printed waived count is always 0. What follows describes the
+route as it was, for older migration records.
+
 The owner's `reason:` on a `closure:` item in a v2.1 to v2.2 migration record: it waives
 the refusal the v2.1 [closure gate](#closure-gate) gives a Finished phase, so
 `migrate-v2.1-to-v2.2 --write` can migrate the task's phase files. It counts only as committed, and
@@ -1018,6 +1030,9 @@ The single consolidated git commit that replaces all checkpoint commits on the t
 at retrospective time. Created with `git reset --soft <base> && git commit`. The squash
 commit is what gets merged to main; the individual checkpoint commits are preserved only
 on the checkpoints branch.
+
+It is also the next top-level task's chain start, once verified
+([Where a task's chain starts](skills/security-review.md#where-a-tasks-chain-starts)).
 **See**: [checkpoints branch](#checkpoints-branch), [task branch](#task-branch)
 
 ---
@@ -1344,7 +1359,7 @@ How many review rounds a reviewed phase of a v2.2 task may run before another ne
 the owner: `phase_config.<stem>.max_review_rounds`, else
 `phase_config.review.max_review_rounds`, else 3. It counts every review
 [seal](#seal) of the phase, passing or not, since the chain's newest passing waiver
-seal at the signing level in force.
+or start seal at the signing level in force.
 An invalid setting stops every round. v2.1 tasks stop at two `d-`/`g-` rounds, and
 the rule below does not apply to them.
 
@@ -1716,8 +1731,9 @@ signing](skills/security-review.md#seal-signing).
 A waiver [seal](#seal): `CwF-Seal: waiver`, changing no files, written by the owner
 with `cwf-seal waive <num> <letter> --end=<HEAD>`. It records that a range was
 **not** reviewed and that this is accepted, and it moves the chain's tip past that
-range. Before writing, `cwf-seal waive` prints the start, the baseline commit's
-subject, the end, the commit count and the changed paths. It is the route at the
+range. After writing, `cwf-seal waive` prints what it waived: the range start, the
+task's derived start and its subject, the end, the commit count, the changed paths and
+the seal's sha. It is the route at the
 [round limit](#round-limit), after an [over-cap halt](#over-cap-halt), and once
 after a history rewrite fails a seal.
 
@@ -1759,7 +1775,7 @@ A review seal's diff adds exactly one round directory
 key](#run-key) is that directory's name. A waiver seal changes no files. An unknown
 or repeated `CwF-*` trailer fails the seal; other trailers are ignored.
 
-**Chains.** The plan chain is phases `b`–`e`, and its work under review is the
+**Chains.** The plan chain is phases `b`, `c`, `d`, and its work under review is the
 task's `a-`…`e-` phase files. The exec chain is `f`, `g`, `j`; its work under review is
 every tracked path except the task's `f-`…`j-` phase files, round output
 (`plan-reviews/`, `changeset-reviews/`) and `BACKLOG.md`, so `f-`'s first round

@@ -48,7 +48,7 @@ merged setting by setting, with `phase_config` winning.
 | `phase_config.retrospective.bump_version` | no | `true` | Whether `cwf-version-bump` writes `last_released` |
 | `phase_config.retrospective.tag_version` | no | `false` | Whether `cwf-version-tag` creates a git tag |
 | `phase_config.review.max_review_rounds` | no | `3` | v2.2 tasks: review rounds a reviewed phase may run before another needs the owner's choice |
-| `phase_config.<stem>.max_review_rounds` | no | the `review` value | The same for one phase: `requirements-plan`, `design-plan`, `implementation-plan`, `implementation-exec` or `testing-exec` |
+| `phase_config.<stem>.max_review_rounds` | no | the `review` value | The same for one phase: `requirements-plan`, `design-plan`, `implementation-plan`, `implementation-exec`, `testing-exec` or `retrospective` |
 
 `max_review_rounds` is a JSON integer of at least 1 (`"3"`, a string, is invalid). An invalid
 value, under any phase (or under either key), stops every review round until it is fixed, and is a `cwf-manage
@@ -95,8 +95,13 @@ The `cwf-retrospective` skill invokes the helpers in this order:
 
 1. Write `j-retrospective.md`
 2. **`cwf-version-bump --task-num={current_task_num}`** — mutates `cwf-project.json` (or no-op if disabled / idempotent)
-3. Stage both `j-retrospective.md` and `cwf-project.json`; checkpoint commit
-4. Squash the task's checkpoint commits into the final commit on the checkpoints branch
+3. Privacy round: one privacy reviewer reviews j-'s work, including the
+   `cwf-project.json` change, and its seal closes j
+   ([Privacy round](../skills/retrospective-extras.md#privacy-round-step-9a)); then the
+   checkpoint commit
+4. Squash the task's checkpoint commits into the final commit on the checkpoints
+   branch. The squash refuses until the privacy round, or the owner's waiver, covers
+   j-'s work
 5. **`cwf-version-tag --task-num={current_task_num} --message="Task {N}"`** — tags the squashed commit (or no-op if disabled)
 6. Suggest the merge to the parent (parent task branch for subtasks; trunk for top-level tasks) — human action
 

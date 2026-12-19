@@ -43,7 +43,7 @@ allowed-tools:
 
 **Step 7**: Check decomposition signals. See `.cwf/docs/workflow/decomposition-guide.md`.
 
-**Step 8**: Plan review. Read `.cwf/docs/skills/plan-review.md` and follow the plan review procedure for plan type `implementation`. Finish the plan before the round: an edit after it refuses closure (`post-round-change`) until a fix round re-reviews it.
+**Step 8**: Plan review. Read `.cwf/docs/skills/plan-review.md` and follow the plan review procedure for plan type `implementation`. Finish the plan before the round, then commit it first: `.cwf/scripts/command-helpers/cwf-seal work <task-num> d --co-developed-by='<Model> <model-id>'` (name a new file with `--add=<path>`); the producer refuses `uncommitted` work under review. An edit after the round refuses closure (`work changed since the last review or waiver`) until a fix round re-reviews it.
 
 **Step 8a — Resolve every finding, then follow `control` (Task 302.4).** For each finding of a `findings` lens, judge whether it derives directly from a task requirement, and record one flag (the why goes in the report's `# Author Response` block):
 

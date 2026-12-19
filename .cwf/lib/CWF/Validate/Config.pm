@@ -31,12 +31,15 @@ my $CONFIG_PATH = 'implementation-guide/cwf-project.json';
 # Not CWF::Versioning::config_path, which returns the absolute path.
 sub config_rel { return $CONFIG_PATH }
 
-# Top-level keys CwF no longer reads, each with the key that replaces it (undef
-# for none). source-management held only branch-naming-convention, which filled
-# the Branch text field; the branch now has one fixed-shape producer
+# Key paths (dot-separated) CwF no longer reads, each with the key that replaces
+# it (undef for none). source-management held only branch-naming-convention,
+# which filled the Branch text field; the branch now has one fixed-shape producer
 # (CWF::TaskPath::format_branch), Task 282. trunk was a second name for the
 # trunk branch, read only by the changeset-review fallback, Task 296.
-my @RETIRED_KEYS = (['source-management', undef], ['trunk', 'versioning.main_branch']);
+# workflow.closure held the cutover and waiver keys that sealed review replaced,
+# Tasks 324 and 327. A non-object on the way down means the path is absent.
+my @RETIRED_KEYS = (['source-management', undef], ['trunk', 'versioning.main_branch'],
+                    ['workflow.closure', undef]);
 
 # Retired keys seen by the last validate_config_hash() call. REPORTED, NEVER
 # BLOCKING, on the CWF::Validate::Workflow::off_set_files model: an adopter's
@@ -77,6 +80,15 @@ sub validate {
     }
 
     return validate_config_hash($config, $file);
+}
+
+sub _has_path {
+    my ($node, $path) = @_;
+    for my $k (split /\./, $path) {
+        return 0 unless ref $node eq 'HASH' && exists $node->{$k};
+        $node = $node->{$k};
+    }
+    return 1;
 }
 
 # validate_config_hash($hashref, $file_path) - validate an already-loaded config
@@ -129,7 +141,7 @@ sub validate_config_hash {
 
     # Retired keys are reported, not violations (see obsolete_keys). Only the
     # key path is recorded, never its value.
-    for (grep { exists $config->{$_->[0]} } @RETIRED_KEYS) {
+    for (grep { _has_path($config, $_->[0]) } @RETIRED_KEYS) {
         my ($key, $by) = @$_;
         push @OBSOLETE, { file => $file, key => $key,
                           fix  => defined $by ? "set '$by' instead" : 'remove the block' };

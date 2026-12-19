@@ -86,6 +86,25 @@ subtest 'validate_config_hash() - source-management fix text (Task 296)' => sub 
     is((obsolete_keys())[0]{fix}, 'remove the block', 'TC-27 no replacement: remove the block');
 };
 
+subtest 'validate_config_hash() - retired workflow.closure is reported by key path (Task 328)' => sub {
+    plan tests => 15;
+    for my $value ({ 'preserve-cutover-task' => 30 }, 1, undef) {
+        my @v = validate_config_hash({ %{ base_cfg() }, workflow => { closure => $value } },
+                                     '/fake/cwf-project.json');
+        is(scalar @v, 0, 'not a violation');
+        my @o = grep { $_->{key} eq 'workflow.closure' } obsolete_keys();
+        is(scalar @o, 1, 'one entry');
+        is($o[0]{fix}, 'remove the block', 'no replacement: remove the block');
+    }
+    for my $workflow ({ other => 1 }, 'scalar', ['array']) {
+        my @v = validate_config_hash({ %{ base_cfg() }, workflow => $workflow },
+                                     '/fake/cwf-project.json');
+        is(scalar @v, 0, 'no closure: no violation');
+        is(scalar(grep { $_->{key} eq 'workflow.closure' } obsolete_keys()), 0,
+           'no closure: not reported');
+    }
+};
+
 subtest 'validate_config_hash() - violation has required keys' => sub {
     plan tests => 1;
 

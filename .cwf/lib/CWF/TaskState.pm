@@ -1687,7 +1687,7 @@ sub resolutions_parse {
 # `malformed` (a level is not a directory) or `unreadable`. Each level is looked
 # at before it is entered, so ENOENT is told from a symlink or a read error, and
 # only ENOENT is "nothing here". The one walk of the reviews tree:
-# phase_round_records and review_runs_unaccounted both read it (Task 302.3).
+# phase_round_records reads it (Task 302.3).
 sub _review_run_names {
     my ($task_dir, $rel) = @_;
     require CWF::DirWalk;
@@ -3199,10 +3199,10 @@ C<(REFUSAL_THIRD_ROUND_NEEDS_OWNER, {rounds =E<gt> n})>; v2.2 at C<round_limit>
 with C<(REFUSAL_ROUND_LIMIT_REACHED, {rounds, limit, source})>, or
 C<(REFUSAL_ROUND_LIMIT_INVALID, {error, key|file})>, C<round_limit>'s own
 answer, at any count when the setting is invalid.
-C<('count-failed', {cause =E<gt> …})> when the rounds cannot be counted. A round is a terminal round, or any run directory whose record is
-unusable, so a damaged record pushes towards asking; runs the migration recorded
-as migrated count zero. A verified Re-review owner record naming the latest
-round lets one more open. Throws the task's format-version refusal.
+C<('count-failed', {cause =E<gt> …})> when the rounds cannot be counted. A round
+is a review seal of the phase, passing or not, so a damaged record pushes
+towards asking; the count starts after the chain's newest passing waiver or
+start seal (Tasks 324, 326). Throws the task's format-version refusal.
 
 =cut
 
@@ -3239,10 +3239,7 @@ sub round_limit_text {
 }
 
 # The phase's round count, the one count the run boundary and the limit rule
-# share (Task 305): ({runs, counted => [runs], counted, rereview}, undef) or
-# (undef, $cause). A round counts when it is terminal or its record is unusable
-# (a damaged record pushes towards asking) and the migration did not record it;
-# `rereview` is a binding Re-review owner record naming the latest round.
+# share (Task 305): ({runs, counted_runs, counted}, undef) or (undef, $cause).
 sub _round_count {
     my ($task_dir, $family, $letter, $file_path, $version) = @_;
     # Task 324 (c- D4): every review seal of the phase, passing or not, since the

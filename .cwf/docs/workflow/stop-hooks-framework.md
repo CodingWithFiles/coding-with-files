@@ -150,10 +150,11 @@ Fail-open, but never fail-silent.
 
 CWF ships this hook at
 `.cwf/scripts/hooks/subagentstop-changeset-review-capture`, matched against all
-**ten** reviewers — the five `cwf-*-reviewer-changeset` and, since Task 243, the
-five `cwf-plan-reviewer-*`. It does two jobs, in this order:
+**twelve** reviewers — the six `cwf-*-reviewer-changeset` and the six
+`cwf-plan-reviewer-*` (plan reviewers since Task 243, the privacy pair since Task
+317). It does two jobs, in this order:
 
-1. **Capture (all ten reviewers)** — writes `last_assistant_message` verbatim
+1. **Capture (all twelve reviewers)** — writes `last_assistant_message` verbatim
    to `<scratch>/<reviewer>-review-output-<phase>.out`. **This was the primary
    capture path until Task 279 and is now the fallback**: `last_assistant_message`
    is whatever the model said *last*, and since Task 243 asks reviewers to
@@ -258,7 +259,7 @@ The resulting `.claude/settings.json` shape is a `{matcher, hooks}` group under
 ```json
 "SubagentStop": [
   {
-    "matcher": "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset",
+    "matcher": "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-privacy-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-privacy|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security",
     "hooks": [
       { "type": "command",
         "command": "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/subagentstop-changeset-review-capture",

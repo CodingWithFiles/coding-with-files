@@ -223,7 +223,7 @@ inclusion:
 | glob | malformed, over-length or over-count glob | entry **kept**, `defects:` |
 | path | no `--changeset` (plan phase) | no filtering, no defect |
 | path | changeset unreadable, non-regular, or symlinked parent | **filtering off**, `defects:` |
-| path | no baseline commit to anchor against | **filtering off**, `defects:` |
+| path | no task start to anchor against (the derived chain start; Baseline Commit for a task seals do not judge) | **filtering off**, `defects:` |
 | path | `git apply --numstat` fails | **filtering off**, `defects:` |
 | path | non-empty changeset yielding zero paths | **filtering off**, `defects:` |
 | path | derived path list agrees with nothing in the anchor's own diff | **filtering off**, `defects:` |

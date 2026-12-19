@@ -28,7 +28,8 @@ Before documenting retrospective:
    follow-up tasks. The user must be explicitly informed if the task cannot reach 100%
    before the retrospective proceeds.
 5. **Read the `review round` lines that walk prints, and list the waiver seals.**
-   `--workflow` prints one line per review round of `d-`, `f-` and `g-`; waivers
+   `--workflow` prints one line per review round of each reviewed phase (`b-`, `c-`,
+   `d-`, `f-`, `g-` and `j-`, those the task type has); waivers
    are seals in git (`git log --grep='^CwF-Seal: waiver'`). Step 6a
    says what to report. The `keepalive refs:` line counts the task's refs that
    still stand; with the `j-` status it tells a reader whether a round's content

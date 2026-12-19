@@ -223,8 +223,17 @@ lines). Each step that can fail says where to go if it does.
    [undo the committed upgrade](#undoing-a-committed-upgrade). Only permission lines are
    repaired, and only with `fix-security`; never re-record hashes.
 7. Migrate v2.1 phase files in a task of their own, after the upgrade's task closes:
-   see [Format v2.2: migrating phase files](#format-v22-migrating-phase-files). Its
-   `--write` with a closure waiver runs **in your own terminal**.
+   see [Format v2.2: migrating phase files](#format-v22-migrating-phase-files).
+8. Expect the first task after an upgrade from a release before sealed review to have
+   its start refused: the previous task's checkpoints branch has no seal (made before
+   seals). A fresh clone or a squash-merge on the host refuses the same way. The refusal
+   prints a `!` line for you; run that line, never a `--start`/`--end` you compose. It
+   accepts the range it names **without review**, so first check that the proposed start
+   is the previous task's squash commit (or, after a clone or squash-merge, the base you
+   expect), not an earlier one, and read the commit count and paths it lists. See
+   [Where a task's chain starts](.cwf/docs/skills/security-review.md#where-a-tasks-chain-starts).
+   To require signed seals, see
+   [Seal signing](.cwf/docs/skills/security-review.md#seal-signing) (`cwf.reviewSigning`).
 
 Run `fix-security` again after any later checkout that leaves permission violations,
 and before `validate` on an install not yet upgraded; step 5's failure lines apply to
@@ -507,15 +516,10 @@ migrate them, in steps; each top-level task is migrated with its subtasks:
 2. **Judgement.** The agent resolves each item (finishes a phase that is still open under
    v2.1, or edits only the text the converter cannot classify, or gives a reason) and fills
    its `reason:`, or you exclude the task (`--exclude=<task>`). Commit these edits and the
-   records: the judgement commit. A `closure:` item is settled only by your own committed
-   reason, never the agent's: see the glossary's
-   [closure waiver](.cwf/docs/glossary.md#closure-waiver-migration).
+   records: the judgement commit.
 3. **Write.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2 --write`. CwF ships no
    allowlist entry for it, so its permission prompt is your confirmation; allowing it in your
-   own settings, or running in auto mode, removes that confirmation. When any `closure:`
-   reason is present, run it yourself in a terminal of your own: it asks you to type a
-   confirmation there, and refuses that task when it has no terminal to ask at, as in
-   Claude Code's shell (a leading `!` included). It refuses a task with an open item or
+   own settings, or running in auto mode, removes that confirmation. It refuses a task with an open item or
    with uncommitted changes, converts review blocks and records, and writes the `2.2`
    headers last. An interrupted run resumes when re-run with `--write`, before anything
    is committed. Commit all its changes in one commit: the mechanical commit.

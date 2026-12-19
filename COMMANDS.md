@@ -111,6 +111,17 @@ installed CWF version:
 | `source-record <source>` | **Installer-internal.** Print the form of a source `.cwf/version` records: the home directory written as `~` |
 | `help` | Show usage |
 
+## Review seals (`cwf-seal`)
+
+`cwf-seal` is a script, run as `.cwf/scripts/command-helpers/cwf-seal <command>`. Phase
+closure reads only seal commits; see the glossary's [seal](.cwf/docs/glossary.md#seal).
+
+| Command | Purpose |
+|---------|---------|
+| `work <num> <letter> --co-developed-by='<model> <id>' [--add=<path>]...` | The agent's: commit the work under review before a review round |
+| `waive <num> <letter> --end=<sha>` | **Owner only, in your own terminal.** Accept a range without review; run the `!` line a refusal prints |
+| `waive <num> start --start=<sha> --end=<sha>` | **Owner only, in your own terminal.** Confirm a task's start the chain cannot derive. It accepts `start..HEAD` on both chains **without review**: run only the `!` line the refusal prints, never a `--start` you compose, and first check the start is the previous task's squash ([Where a task's chain starts](.cwf/docs/skills/security-review.md#where-a-tasks-chain-starts)) |
+
 ## Typical Progression
 
 1. **Set up**: `/cwf-init`

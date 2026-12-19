@@ -13,10 +13,11 @@
 #   looked, minus what the project declares is not worth reviewing. Prior reviews
 #   cross the boundary as their summaries, never as their bodies.
 #
-# Anchor resolution — three steps, each strictly WIDER than the last, so every
-# failure over-includes:
+# Anchor resolution (v2.1 only; a task seals judge starts its window at the
+# chain's tip seal, else the derived start, CWF::Seal) — three steps, each
+# strictly WIDER than the last, so every failure over-includes:
 #   1. `**Review Anchor**: <sha>` recorded in the --phase-stem file, written there by
-#      the PREVIOUS phase's cwf-checkpoint-commit. Validated before use (below).
+#      a pre-seal cwf-checkpoint-commit. Validated before use (below).
 #   2. `**Baseline Commit**: <sha>` in a-task-plan.md (the pre-anchor behaviour;
 #      what in-flight tasks with no recorded anchor still get).
 #   3. git merge-base HEAD refs/heads/<trunk>, where trunk is
@@ -2012,7 +2013,8 @@ sub derived_stub_rules {
 #   measurement failed: anchor missing | anchor rejected
 # and exits 0; a git failure or a cut-short Task Reference exits 1.
 #
-# Start: f-'s recorded Review Anchor, with every check the normal run applies.
+# Start: the first f- seal's start (below), else f-'s recorded Review Anchor,
+# with every check the normal run applies.
 # End: the newest commit touching f-'s wf file, which the start must strictly
 # precede. A later commit that touches f-'s file (one in g-) widens the window;
 # the printed end sha shows it.

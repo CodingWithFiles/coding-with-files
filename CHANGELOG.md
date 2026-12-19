@@ -2,6 +2,14 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 328: update docs for sealed review since v20322
+
+### Status: Complete (2026-12-19)
+### Impact: Docs, skills, agents and code text described the pre-seal review model (closure items, cutover keys, waivers in config); they now describe sealed review, and validate reports a leftover workflow.closure block as retired.
+
+### Changes
+~35 audited passages plus extras fixed across skills, plan-reviewer agents, .cwf/docs, INSTALL (new Upgrading step 8), COMMANDS (cwf-seal table), README, CLAUDE.md and the project spec; Validate::Config reports workflow.closure as retired; 22 hashes refreshed. 1.4 active hours against 5.5 estimated.
+
 ## Task 327: fix regressions from recent cwf updates
 
 ### Status: Complete (2026-12-19)

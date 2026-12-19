@@ -11589,3 +11589,21 @@ A finding flagged `raised` goes to the owner, but `cwf-record-finding-resolution
 Seen in Task 327 b- round 1: four findings were raised on whether phase ends stop for the owner; the owner decided ("chain, except for usefulness or architecture conflicts"); the flags could not be changed, so the decision lives only in the Author Response lines, and the phase relies on the fix round's seal superseding round 1.
 
 Owner's goal (2026-12-19): stop for the human only for usefulness or architecture conflicts, so an owner decision on a raised finding should be a first-class, recordable answer. Fix: let the owner's recorded decision resolve a raised finding (e.g. `applied` or `declined` with an owner-decision marker), keeping the waiver as the route when the owner chooses not to review.
+
+## Task: Remove the unreachable migration closure-waiver branch
+
+### UID: E-W0xKBp8nVQAGul34uQgg
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 328
+
+`migrate-v2.1-to-v2.2` still carries the closure-waiver route: the `$i->{waiver}` reader (~402), `owner_confirms` (~305, called ~225) and the typed confirmation. Its only producer, the `waiver => 1` item at v2.0.322 line 496, was removed in Task 324, so none of it can run. Task 328 corrected its comments, POD and messages only. Remove the branch, its POD and any test that builds a waiver item by hand.
+
+## Task: cwf-checkpoint-commit should stage a changed BACKLOG.md
+
+### UID: 6GA_8luBKprNWKWUTgoP6w
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 328 retrospective (j-retrospective.md)
+
+checkpoint-commit.md § Script (primary method) and the exec skills' Step 7/9 say a checkpoint stages the phase file, round output and BACKLOG.md (the paths outside the exec chain). The script stages only the phase file and round output, so a BACKLOG.md change made during a phase (e.g. a `backlog` flag's entry) is left uncommitted until someone stages it by hand. Task 328's f- checkpoint missed it this way. Either stage BACKLOG.md when it differs from HEAD, or narrow the docs; the first matches the "always commit BACKLOG.md changes" rule.

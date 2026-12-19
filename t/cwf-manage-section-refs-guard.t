@@ -245,6 +245,14 @@ subtest 'FR4c: retired cutover keys still validate' => sub {
     my ($out) = run_validate($root);
     like($out, qr/validate: OK|\d+ violation\(s\) found/, 'validate completes') or diag $out;
     unlike($out, qr/gate is OFF|cutover/, 'no gate note');
+    like($out, qr/sets 'workflow\.closure', which CwF no longer reads \(reported, not a violation\)/,
+         'the block is reported as retired (Task 328)') or diag $out;
+    my ($verdict) = $out =~ /(validate: OK|\d+ violation\(s\) found)/;
+    _write("$root/implementation-guide/cwf-project.json", q({"workflow":{}}));
+    system('git', '-C', $root, 'add', '-A') == 0 or die 'git add failed';
+    my ($out2) = run_validate($root);
+    my ($verdict2) = $out2 =~ /(validate: OK|\d+ violation\(s\) found)/;
+    is($verdict, $verdict2, 'the verdict is the same as without the block (Task 328)');
 };
 
 done_testing();

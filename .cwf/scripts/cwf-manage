@@ -1164,8 +1164,7 @@ sub print_remaining_steps {
     log_msg('  4. Restart Claude Code (see the last line).');
     log_msg('  5. Once the upgrade is committed: .cwf/scripts/cwf-manage fix-security');
     log_msg('  6. Check the install: .cwf/scripts/cwf-manage validate, and act on each line it reports.');
-    log_msg('  7. Migrate v2.1 phase files in a task of their own; its --write with a closure '
-          . 'waiver runs in your own terminal.') if $show7;
+    log_msg('  7. Migrate v2.1 phase files in a task of their own.') if $show7;
     log_msg('  The task tree is broken, so step 7 could not be checked: run '
           . '.cwf/scripts/cwf-manage validate for the details.') if $broken;
     return;

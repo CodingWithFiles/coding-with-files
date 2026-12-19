@@ -92,8 +92,12 @@ create no directory and check out no branch.
 ### 3. Copy Template Files
 
 Verify you are on the intended base branch (typically the trunk) before running — the
-recorded **Baseline Commit** is whatever `HEAD` points to at this moment, and the
-security-review-changeset helper uses it as the anchor for diffing. Detached HEAD or
+recorded **Baseline Commit** is whatever `HEAD` points to at this moment. It no
+longer sets the review chain's start, but `cwf-delete-task`'s unmerged-work check and
+active-hours still read it, so do not edit it: a v2.2 task's review chain starts at the previous task's squash
+commit, which CwF derives and verifies (see
+[Where a task's chain starts](../../../.cwf/docs/skills/security-review.md#where-a-tasks-chain-starts));
+only a v2.1 task diffs from the Baseline Commit. Detached HEAD or
 branching off another task's branch is allowed but the user owns that decision.
 
 The description is free text, so it goes in a file, never on the command line — see

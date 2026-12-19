@@ -54,7 +54,7 @@ was created. A difference is a violation until the owner approves it. See
 - `.cwf/templates/<task-type>/` — the per-type symlink sets.
 - `CWF::TaskLayout` — the **owner of the pair *(task directory, phase set)***,
   and what every consumer of the phase set now goes through: status,
-  enumeration, the subtask gate, the checkpoint anchor. `resolve` answers what a
+  enumeration, the subtask gate, the checkpoint subject. `resolve` answers what a
   directory's type expects, `compare` answers which of those files are really
   there. Since Task 265 a consumer asks the owner, not the backend; since Task
   285 `resolve` answers from the task's recorded phase set when it holds a

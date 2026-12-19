@@ -17,7 +17,8 @@ package CWF::Upstream;
 # set-aside (`upstream-residual`).
 #
 # Only an install that predates the task can set anything aside: the record
-# must already be in the task's Baseline Commit (the gate). Until the gate
+# must already be in the task's start: the derived chain start where seals judge
+# the task, else its Baseline Commit (the gate). Until the gate
 # passes, every outcome is `none` with no note, so a source repository or a
 # first install gets exactly the review it got before this module existed.
 #
@@ -110,7 +111,7 @@ sub _blob {
     return $code ? undef : $out;
 }
 
-# The release the Baseline Commit's install record names, or undef: the gate.
+# The release the task start's install record names, or undef: the gate.
 # Every failure is silent, by FR3. On a partial clone the blob reads carry
 # --no-lazy-fetch, so a missing object fails the gate instead of fetching; a
 # git too old for the option rejects it, which fails the gate the same way.

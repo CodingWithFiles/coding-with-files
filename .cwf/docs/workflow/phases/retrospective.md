@@ -47,6 +47,10 @@ unfilled is reported as such, never as "none"), and the waivers and declines tha
 [Step 6a](../../skills/retrospective-extras.md#code-review-that-did-not-happen-step-6a)
 already has you report.
 
+**Review**: j- is a reviewed phase. Its round is the privacy lens alone, over j-'s
+bookkeeping; closure and the squash refuse until that round, or the owner's waiver,
+covers it; see [Privacy round](../../skills/retrospective-extras.md#privacy-round-step-9a).
+
 **Transition Triggers**:
 - **Primary → Complete**: Retrospective done, archive materials
 - **Alternative → Follow-up Tasks**: Recommendations create new tasks

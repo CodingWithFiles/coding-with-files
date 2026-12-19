@@ -6,8 +6,11 @@ After completing a workflow phase, create a checkpoint commit to preserve progre
 
 Run `git status --untracked-files=all` first to see every untracked or unstaged
 path — `git diff` alone misses untracked files and tracked-but-unstaged changes
-that the commit will silently exclude. Stage any non-wf files changed in this
-phase, then run:
+that the commit will silently exclude. Stage only the f- to j- phase files, round
+output and `BACKLOG.md`, the paths outside the exec chain
+([seal](../glossary.md#seal), **Chains**); anything else is work under review, already committed with
+`cwf-seal work` before the round ([The closure gate](#the-closure-gate)).
+(v2.1 only) A v2.1 task stages its non-wf files before the script. Then run:
 
 ```bash
 mkdir -m 0700 -p <scratch>/task-{task-num}
@@ -29,13 +32,18 @@ If you do not know them, ask the owner — never guess or copy one from an earli
 Every commit you write by hand ends with the same `Co-developed-by: <AI-Model-Name>
 <model-id>` trailer as its sole final paragraph.
 
-The script handles: status update → stage wf file → formatted commit → `cwf-manage validate`.
+The script handles, in order: the already-closed refusal (a phase whose checkpoint
+commit exists is refused with exit 4; a later edit to it is committed with the
+current phase's work) → privacy fix of the phase file → the closure gate → stage the
+wf file → privacy check → status update → commit with the exact subject `Task <num>:
+Complete <phase stem, dashes as spaces> phase` → subject read-back (a hook that
+rewrote the subject leaves the phase unclosed, with the subject to amend back to) →
+`cwf-manage validate`.
 
 If `validate` reports a **permission** violation, fix it on sight by running `cwf-manage fix-security` — do not defer it. A **sha256** violation is different: surface it, never smooth it. See `.cwf/docs/conventions/hash-updates.md#fix-permission-drift-on-sight`.
 
 Example:
 ```bash
-git add .cwf/scripts/command-helpers/new-script   # stage non-wf files first
 # why.txt written with the Write tool: "Implement the checkpoint commit helper script"
 .cwf/scripts/command-helpers/cwf-checkpoint-commit 102 f \
   --message-file=<scratch>/task-102/why.txt \
@@ -147,6 +155,8 @@ If the script is unavailable or you need finer control:
 3. **Commit** with a "why"-focused message. Write it with the Write tool to
    `<scratch>/task-{N}/commit-msg.txt`, never on the command line (see "Free text
    goes in a file" in `.cwf/docs/conventions/shell-hygiene.md`):
+   The subject must be exact: `CWF::Seal` finds a closed phase by it. `{phase}` is the phase file's stem with dashes as spaces, e.g.
+   `Task 102: Complete implementation exec phase`.
    ```
    Task {N}: Complete {phase} phase
 

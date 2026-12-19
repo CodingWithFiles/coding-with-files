@@ -42,9 +42,10 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
   - **Active correction context**: anything the user just said that
     should become a memory entry but is not yet written.
   - **An unpreserved review round, plan OR exec**: a review MAP whose
-    reports have not yet been preserved and whose review block has not yet
-    been written — `## Plan Review —` in a b/c/d file, the five
-    `## <Lens> Review` sections in an f/g file. *Invoking* the preserve
+    reports have not yet been preserved — in a v2.2 task, preserve writes the
+    round file and seals the round; in a v2.1 task, the review block is also
+    still to be written (`## Plan Review —` in a b/c/d file, the
+    `## <Lens> Review` sections in an f/g file). *Invoking* the preserve
     step is advisory ([Stated limits](../skills/plan-review.md#stated-limits);
     [Preserving the reports](../skills/security-review.md#preserving-the-reports)) and
     the pending write lives only in this session's context, so a compaction
@@ -165,8 +166,8 @@ own earlier work states what it remembers, and what it remembers can be wrong
 untracked on disk).
 
 The mechanical half is in code: `checkpoints-branch-manager create`, `sweep` and
-`verify` refuse while anything under the task directory is not committed, and report every
-preserved review run its phase file does not name (Task 302.3). This rule covers
+`verify` refuse while anything under the task directory is not committed (Task
+302.3), and the squash refuses while the task's chain does not close. This rule covers
 what no check can: the prose.
 
 ## See also

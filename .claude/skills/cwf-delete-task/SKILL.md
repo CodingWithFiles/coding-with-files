@@ -43,7 +43,10 @@ any of:
 - **already merged to main** — the task's squash commit is on main and
   archaeological main is immutable; `--force` does not override this
 - **unmerged work on the task branch** — commits whose subjects do not match
-  `Task <num>: Complete <phase> phase`; `--force` overrides this case **only**
+  `Task <num>: Complete <phase> phase`; `--force` overrides this case **only**.
+  Review seals and `cwf-seal work` commits (`Task <num>: <letter> review seal`,
+  `… work under review`) do not match, so any v2.2 task past its first round
+  counts as unmerged work and needs `--force`
 - **not the top of the task stack** — the task must be the stack's top
   (absent is refused too); a corrupt stack is refused, naming the line. See
   `.cwf/docs/context/state-tracking.md` § "The Task Stack"

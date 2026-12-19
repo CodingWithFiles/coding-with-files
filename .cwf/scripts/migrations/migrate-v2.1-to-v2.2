@@ -6,8 +6,9 @@
 # --write. Per top-level task tree. The deterministic work is code's; what code
 # cannot decide is a judgement item, listed in the tree's migration record
 # (implementation-guide/.migrations/v2.2/<tree>.md) with a `reason:` line.
-# Code writes nothing for a tree with an open item. A closure item's reason is
-# the owner's waiver: see DESCRIPTION.
+# Code writes nothing for a tree with an open item. The closure-waiver branch
+# (a `waiver` item, owner_confirms) has had no producer since Task 324 removed
+# the v2.1 closure gate run; it cannot be reached: see DESCRIPTION.
 #
 # It holds no reader, table, record grammar or writer of its own: the format
 # rule is CWF::TaskPath's, the headers and statuses are read by
@@ -18,13 +19,13 @@
 # checked before any header says 2.2.
 #
 # CLEAN START, THEN WRITE. Every run composes from the files AT HEAD, never from
-# the working tree. A --write starts only on a tree identical to HEAD, runs the
-# v2.1 closure gate there, then writes the migration record as `State: writing`
-# with HEAD's commit before anything else. Records first, then review blocks,
+# the working tree. A --write starts only on a tree identical to HEAD, then
+# writes the migration record as `State: writing` with HEAD's commit before
+# anything else. Records first, then review blocks,
 # headers last, then the record as `written`. A run that stopped is undone, not
 # continued: if its record says `writing` at the same HEAD and every change in
 # the tree is its own output, those files go back to HEAD's bytes and the tree
-# is migrated afresh, gate included. The `writing` line, which anyone can edit,
+# is migrated afresh. The `writing` line, which anyone can edit,
 # therefore skips nothing.
 #
 # Every write enters its directory through CWF::DirWalk::in_dir, which refuses
@@ -164,7 +165,7 @@ for my $tree (sort keys %tasks_of) {
     }
     # A stopped run is undone, never continued: the files holding its own
     # bytes go back to HEAD's, and the tree is then migrated as if for the
-    # first time, closure gate included. The record's `writing` line therefore
+    # first time. The record's `writing` line therefore
     # grants nothing; it only lets this script overwrite its own output.
     if ($stopped) {
         my $why = roll_back($tree);
@@ -181,7 +182,7 @@ for my $tree (sort keys %tasks_of) {
         next;
     }
     if ($plan->{state} ne 'migrate') { tree_line($tree, $plan->{state}); next }
-    # A --write starts from HEAD exactly, so the closure gate read what HEAD holds.
+    # A --write starts from HEAD exactly, so the plan read what HEAD holds.
     if ($opt{write}) {
         my ($dirty) = changed_paths($tree);
         if (@$dirty) {
@@ -219,8 +220,8 @@ for my $tree (sort keys %tasks_of) {
         }
         next;
     }
-    # A waived refusal is the owner's decision, so its write waits for the owner
-    # at a terminal. An agent's shell has none, so its run stops here.
+    # Unreachable since Task 324: no item sets `waiver`, so `waived` stays 0.
+    # Kept until its removal (BACKLOG); it would wait for the owner at a terminal.
     if ($plan->{waived}) {
         my $why = owner_confirms($tree, $plan->{waived});
         if ($why) { tree_line($tree, "not written: $why"); $status = EX_WRITE; next }
@@ -779,12 +780,11 @@ undone and redone by running C<--write> again before anything is committed. v1.0
 subtasks are left untouched and listed. A tree already at 2.2 is reported
 C<already v2.2>.
 
-A header-less phase file is settled by a reason. So is a phase the v2.1 closure
-gate refuses (a C<closure:> item), but that reason is the owner's waiver, never
-the agent's: see "closure waiver (migration)" in C<.cwf/docs/glossary.md>, which
-also says who runs C<--write> when one is present. Each run prints, per tree,
-the refusals waived apart from other reason-settled items, and why any closure
-reason was not counted.
+A header-less phase file is settled by a reason. The migration no longer runs
+the v2.1 closure gate (Task 324), so it raises no C<closure:> item and needs no
+closure waiver: the "closure refusal(s) waived" count it prints is always 0, and
+the owner-confirmation step behind it cannot be reached. See "closure waiver
+(migration)" in C<.cwf/docs/glossary.md>.
 
 Commit in two steps: the judgement commit (the agent's edits and the
 migration record with its reasons), then the mechanical commit: everything
@@ -799,8 +799,7 @@ phase files".
 
 =item B<--write>
 
-Write the trees that have no open item. A tree with a waived closure refusal is
-written only once the owner types the confirmation it asks for at a terminal.
+Write the trees that have no open item.
 
 =item B<--exclude>=I<task>[,I<task>...]
 
@@ -816,7 +815,6 @@ The implementation-guide directory (default: the repository's).
 
 0 success; 1 usage, no readable task root, or HEAD names no commit; 2 a tree was
 not written (dirty, unreadable in part, a run stopped at another commit, or a
-write failed: re-run to redo it; or its waived refusals were not confirmed: the
-owner re-runs it at their own terminal); 3 part of the task tree could not be read.
+write failed: re-run to redo it); 3 part of the task tree could not be read.
 
 =cut

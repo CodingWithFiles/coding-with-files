@@ -109,8 +109,14 @@ validator will catch a mistake in them.
   aggregation. Phase closure has no setting: a v2.2 phase closes when its range
   has a passing review or a waiver. See
   [The closure gate](.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
+  `workflow.closure` is retired (below).
 - **`templates`**: a legacy per-type filename map. The active template source is the
   per-type symlink set under `.cwf/templates/`; this block is vestigial.
+
+### Retired: `workflow.closure`
+- No longer read: sealed review replaced its cutover and waiver keys. A config that
+  still carries the block, of any type, is reported by `cwf-manage validate` as obsolete
+  (key path and file only), not as a violation; remove it.
 
 ## Minimal Valid Configuration
 
