@@ -92,9 +92,11 @@ our @OWNER_SCRIPT_DENIES = map { ("Edit($_)", "Write($_)") } '//tmp/claude-*/**/
 # by an unkeyed digest, scoped to the review layout so a same-named file
 # elsewhere in a project stays writable. A function, so the scanner's unattended
 # callers do not compile CWF::TaskState for a list only the settings merge reads.
+# Edit only (Task 329): Claude Code applies Edit rules to every file-editing tool
+# and matches no path-scoped Write(...) rule, warning on each one it reads.
 sub run_record_denies {
     require CWF::TaskState;
-    return map { my $n = $_; map { ("Edit($_)", "Write($_)") }
+    return map { my $n = $_; map { "Edit($_)" }
                      "**/plan-reviews/*/$n", "**/changeset-reviews/*/$n" }
            CWF::TaskState::run_record_names();
 }

@@ -696,7 +696,7 @@ one reads more into them:
   helpers still read it. Task 322 adds one more with the same limits: a call
   naming a phase-level review run record as written,
   `<family>-reviews/<phase>/{migrated,blank}`. The file
-  tools get the matching Edit and Write denies (`CWF::Privacy::run_record_denies`),
+  tools get the matching Edit denies (`CWF::Privacy::run_record_denies`),
   scoped to the review layout so a same-named file elsewhere stays writable. A
   write that does not name the path as written is still possible; it is surfaced,
   not prevented: the records stay in review (§ Exclusions).

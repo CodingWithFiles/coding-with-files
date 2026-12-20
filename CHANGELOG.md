@@ -2,6 +2,16 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 329: drop inert write deny rules for run records
+
+### Status: Complete (2026-12-20)
+### Impact: Claude Code warned at every session start about six Write(...) run-record deny rules that match nothing; the settings merge no longer writes them and removes them from existing settings files.
+
+### Changes
+- `CWF::Privacy::run_record_denies` emits `Edit(...)` only, which Claude Code applies to every file-editing tool; a live probe confirmed the Write tool is still refused.
+- `cwf-claude-settings-merge` recognises the six retired entries by exact text and removes them; user denies keep their order.
+- 0.7 active hours against 1.8 estimated.
+
 ## Task 328: update docs for sealed review since v20322
 
 ### Status: Complete (2026-12-19)

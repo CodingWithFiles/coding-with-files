@@ -116,12 +116,13 @@ for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
     is_deeply([sort @CWF::ToolCheck::Plugin::TrustFiles::RUN_RECORD_NAMES], \@want,
               'the Bash rule names every run record');
     my @denies = CWF::Privacy::run_record_denies();
-    is(scalar @denies, 4 * @want, 'four denies per name, no others');
+    is(scalar @denies, 2 * @want, 'two denies per name, no others');
     for my $n (@want) {
         ok(grep({ $_ eq "Edit(**/changeset-reviews/*/$n)" } @denies)
-           && grep({ $_ eq "Write(**/plan-reviews/*/$n)" } @denies),
+           && grep({ $_ eq "Edit(**/plan-reviews/*/$n)" } @denies),
            "denies cover $n in both families");
     }
+    ok(!grep({ /^Write\(/ } @denies), 'no Write(...) deny: Claude Code matches none (Task 329)');
     is(run_hook('git add a/plan-reviews/design/blank'), 'deny', 'the Bash rule covers blank');
 }
 

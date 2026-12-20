@@ -743,6 +743,33 @@ subtest 'TC-6: reconcile by shape — removal, preservation, no orphan, AC1c' =>
               'OFF: only the non-CWF deny and the trust-file denies remain');
 };
 
+# ----- TC-6c: retired run-record Write denies --------------------------------
+# Task 329: the six strings Task 322 wrote, as literals so the test pins them.
+subtest 'TC-6c: retired run-record Write denies are removed' => sub {
+    plan tests => 4;
+    my @retired = map { ("Write(**/plan-reviews/*/$_)", "Write(**/changeset-reviews/*/$_)") }
+                  qw(blank discarded migrated);
+    my $tmp = build_fixture(manifest => standard_manifest());
+    write_settings($tmp, { permissions => { deny =>
+        ['Bash(curl *)', @retired, 'Write(**/plan-reviews/*/other)'] } });
+    run_helper($tmp);
+    my $s = read_settings($tmp);
+    my $deny = $s->{permissions}{deny};
+    is_deeply($deny, ['Bash(curl *)', 'Write(**/plan-reviews/*/other)',
+                      @CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
+                      @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
+              'retired denies gone; user denies kept in order');
+    ok(!grep({ m{^Write\(\*\*/(plan|changeset)-reviews/\*/(blank|discarded|migrated)\)$} } @$deny),
+       'no retired run-record Write deny remains');
+    my $d = deny_set($s);
+    ok($d->{'Write(~/.cwf/privacy/**)'} && $d->{'Write(~/.claude/projects/**/*.jsonl)'}
+       && $d->{'Write(//tmp/claude-*/**/owner-route-*.sh)'},
+       'the other Write denies are unchanged');
+    my $first = settings_bytes($tmp);
+    run_helper($tmp);
+    is(settings_bytes($tmp), $first, 'second run byte-identical');
+};
+
 # ----- TC-6b: idempotent ON re-run ------------------------------------------
 subtest 'TC-6b: ON re-run is byte-identical (idempotent)' => sub {
     plan tests => 1;

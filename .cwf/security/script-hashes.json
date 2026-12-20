@@ -171,7 +171,7 @@
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
       "permissions" : "0400",
-      "sha256" : "6d483ebb32f52434be199a19162d08fb2d97e9e63b496b3320ee2afdabf00e46"
+      "sha256" : "a475a2c4b6e163921b7424422d8131118fb7006060bd14451c086d107ee91a0d"
     },
     "skill-doc-checkpoint-commit" : {
       "path" : ".cwf/docs/skills/checkpoint-commit.md",
@@ -352,7 +352,7 @@
     },
     "CWF::Privacy" : {
       "path" : ".cwf/lib/CWF/Privacy.pm",
-      "sha256" : "1ce2db1a91f50b975c8abc22d9b7678342bd36f74e44e68e6a71a58cec812e69"
+      "sha256" : "72d57fb732eafedd26075c45428cb749d18ce5aa1bf89fc309eb532190f3c2f2"
     },
     "CWF::ReportPreserve" : {
       "path" : ".cwf/lib/CWF/ReportPreserve.pm",
@@ -633,7 +633,7 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "3099680bd804bc5676381d12e8917df156961a8b2254380cc3189ea69a078a75"
+      "sha256" : "2b72961b93971ea7066720850abd7b9283e524db53469dd14067b077788e5ab2"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",

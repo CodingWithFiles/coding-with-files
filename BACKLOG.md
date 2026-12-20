@@ -11607,3 +11607,14 @@ Owner's goal (2026-12-19): stop for the human only for usefulness or architectur
 ### Identified in: Task 328 retrospective (j-retrospective.md)
 
 checkpoint-commit.md § Script (primary method) and the exec skills' Step 7/9 say a checkpoint stages the phase file, round output and BACKLOG.md (the paths outside the exec chain). The script stages only the phase file and round output, so a BACKLOG.md change made during a phase (e.g. a `backlog` flag's entry) is left uncommitted until someone stages it by hand. Task 328's f- checkpoint missed it this way. Either stage BACKLOG.md when it differs from HEAD, or narrow the docs; the first matches the "always commit BACKLOG.md changes" rule.
+
+## Task: Other CwF Write deny rules are inert too
+
+### UID: uQ-bFapdJV6vQkmPex2MsA
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 329 retrospective (j-retrospective.md)
+
+The settings merge still writes five path-scoped `Write(...)` denies: `~/.cwf/privacy/**`, `~/.cwf/settings.json`, `**/.privgrep-allow`, the session transcripts and the owner-route scripts. Claude Code matches no path-scoped `Write(...)` rule; the `Edit(...)` twin of each does the work (Task 329 confirmed this with a live probe on the run-record paths). Claude Code did not warn about these five at the time, so Task 329 left them alone.
+
+Removing them is the same change as Task 329 plus one more: `CWF::Privacy::denies_trusted` is given the ledger and transcript denies, `Write` forms included, and reports `deny-missing` when one is absent, so the lists it is given must change with the generator. Keep recognising the retired text in the merge so that existing settings files are cleaned. The protection does not change either way; the gain is fewer dead rules, and no new warnings if Claude Code starts reporting these.

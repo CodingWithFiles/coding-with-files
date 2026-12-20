@@ -861,7 +861,16 @@ sub read_tool_check_config {
 # Task 322 adds the run-record denies (D6).
 my @CWF_FILE_DENIES = (@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
                        @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies());
-my %TRUST_FILE_DENY = map { $_ => 1 } @CWF_FILE_DENIES;
+# Task 322 wrote these; Claude Code matches no path-scoped Write(...) rule
+# (Task 329). Recognised solely so the merge removes them, never emitted.
+# Frozen literals, not derived from run_record_names: a later name change must
+# not orphan them.
+my @RETIRED_RUN_RECORD_DENIES = (
+    'Write(**/plan-reviews/*/blank)',     'Write(**/changeset-reviews/*/blank)',
+    'Write(**/plan-reviews/*/discarded)', 'Write(**/changeset-reviews/*/discarded)',
+    'Write(**/plan-reviews/*/migrated)',  'Write(**/changeset-reviews/*/migrated)',
+);
+my %TRUST_FILE_DENY = map { $_ => 1 } @CWF_FILE_DENIES, @RETIRED_RUN_RECORD_DENIES;
 sub is_cwf_owned_deny {
     my ($e) = @_;
     return defined $e && !ref $e && ($e =~ /^Read\(.+\)$/ || $TRUST_FILE_DENY{$e});
