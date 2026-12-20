@@ -91,6 +91,14 @@ sub payload {
     });
 }
 
+# The guard's decision on an Edit under .cwf/: 'deny' or 'allow'.
+sub crown_decision {
+    my ($tmp, $hook) = @_;
+    my (undef, $out) = run_guard($tmp, $hook, payload('Edit', "$tmp/.cwf/scripts/x"));
+    my $d = eval { JSON::PP->new->decode($out) } // {};
+    return $d->{hookSpecificOutput}{permissionDecision} // 'allow';
+}
+
 sub read_log {
     my ($tmp) = @_;
     my $p = "$tmp/.cwf/sandbox-violations.log";
@@ -293,11 +301,7 @@ subtest 'a corrupt task stack denies a crown write; the repaired stack allows it
     my $write_stack = sub {
         CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", $_[0]);
     };
-    my $decision = sub {
-        my (undef, $out) = run_guard($tmp, $hook, payload('Edit', "$tmp/.cwf/scripts/x"));
-        my $d = eval { JSON::PP->new->decode($out) } // {};
-        return $d->{hookSpecificOutput}{permissionDecision} // 'allow';
-    };
+    my $decision = sub { crown_decision($tmp, $hook) };
     $write_stack->("9-feature-guarded\n\n");
     is($decision->(), 'deny', 'corrupt stack: the crown write is denied');
     $write_stack->("9-feature-guarded\n");
@@ -320,15 +324,28 @@ subtest 'a v2.0 sibling does not stop a v2.2 write; a v2.0 stack top still denie
     }
     CWFTest::Fixtures::create_v20_task("$tmp/implementation-guide/8-feature-old", 'In Progress');
     system('git', '-C', $tmp, 'checkout', '-q', '-b', 'feature/9-guarded') == 0 or die;
-    my $decision = sub {
-        my (undef, $out) = run_guard($tmp, $hook, payload('Edit', "$tmp/.cwf/scripts/x"));
-        my $d = eval { JSON::PP->new->decode($out) } // {};
-        return $d->{hookSpecificOutput}{permissionDecision} // 'allow';
-    };
+    my $decision = sub { crown_decision($tmp, $hook) };
     CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", "9-feature-guarded\n");
     is($decision->(), 'allow', 'v2.0 sibling: the v2.2 exec-phase crown write is allowed');
     CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", "8-feature-old\n");
     is($decision->(), 'deny', 'v2.0 task on the stack: the crown write is denied');
+};
+
+# ----- Task 330: an unrelated task denies, unless it is cancelled -----------
+subtest 'a started unrelated task denies a crown write; a cancelled one does not' => sub {
+    plan tests => 2;
+    my ($tmp, $hook) = mkrepo(knob => 'enforce');
+    my $ig = "$tmp/implementation-guide";
+    my ($dir) = CWFTest::Fixtures::create_task_chain($ig, ['9-feature-guarded', 'Finished']);
+    CWFTest::Fixtures::write_file("$dir/f-implementation-exec.md", "# x\n\n## Status\n**Status**: In Progress\n");
+    utime time() - 600, time() - 600, glob("$dir/*.md");   # so task 3 wins recency
+    my ($other) = CWFTest::Fixtures::create_task_chain($ig, '3-feature-other');
+    system('git', '-C', $tmp, 'checkout', '-q', '-b', 'feature/9-guarded') == 0 or die;
+    CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", "9-feature-guarded\n");
+    is(crown_decision($tmp, $hook), 'deny', 'a started unrelated task: denied');
+    unlink glob("$other/*.md");
+    CWFTest::Fixtures::write_file("$other/a-task-plan.md", "# x\n\n## Status\n**Status**: Cancelled\n");
+    is(crown_decision($tmp, $hook), 'allow', 'the same task cancelled: allowed');
 };
 
 done_testing();

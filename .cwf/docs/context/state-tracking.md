@@ -157,6 +157,13 @@ start when CwF's hooks are not running.
 
 ## Signal Details
 
+**Cancelled tasks**: recency and progress leave a cancelled task out before they rank. A task
+is cancelled when its `a-` phase file reads `Cancelled` and every other phase file on disk reads
+`Cancelled`, `Skipped`, `Backlog` or `To-Do`; a phase file that cannot be read, or has no
+recognised status, keeps the task counted. The branch, worktree and state signals still name a
+cancelled task. A task abandoned after work began still counts: to settle it, set every phase
+that is not `Finished` to `Cancelled` or `Skipped` (a missing phase file counts as not started).
+
 ### Progress Signal (Cliff Function)
 
 Task progress calculation uses **work potential** (not completion percentage):

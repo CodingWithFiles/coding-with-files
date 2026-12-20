@@ -380,7 +380,7 @@
     },
     "CWF::TaskContextInference" : {
       "path" : ".cwf/lib/CWF/TaskContextInference.pm",
-      "sha256" : "89088044d8a088832dcfbe721faeda3e1b0ac0b56adf54bf3209de0eb2c4a0e4"
+      "sha256" : "db5321637d76263aa1cfdc93c4d249bfd6237fe0126e0a1561b64ca02fb88b76"
     },
     "CWF::TaskLayout" : {
       "path" : ".cwf/lib/CWF/TaskLayout.pm",

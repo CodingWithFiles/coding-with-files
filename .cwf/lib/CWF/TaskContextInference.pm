@@ -7,6 +7,7 @@ use Exporter 'import';
 use Cwd;
 use File::Find;
 use File::Basename;
+use List::Util ();
 use CWF::TaskState qw(state_achievable);
 use CWF::IO ();
 use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks version_compare list_md_files);
@@ -433,6 +434,7 @@ sub _get_recency_signal {
         # disposition; doing so by accident, with a warning, is not.
         my $done = CWF::TaskState::state_done($task->{full_path});
         next if defined $done && $done >= 100;
+        next if _is_cancelled($task->{full_path});
         my $max_mtime = _get_dir_max_mtime($task->{full_path});
         $task_mtimes{$task->{num}} = $max_mtime if $max_mtime;
     }
@@ -479,7 +481,8 @@ sub _get_progress_signal {
     my %task_progress;
     for my $task (@tasks) {
         my $progress_pct = _calculate_task_progress($task->{full_path});
-        $task_progress{$task->{num}} = $progress_pct if defined $progress_pct;
+        $task_progress{$task->{num}} = $progress_pct
+            if $progress_pct && !_is_cancelled($task->{full_path});
     }
 
     return { name => 'progress', weight => WEIGHT_PROGRESS_MAX, null => 1 }
@@ -586,6 +589,26 @@ sub _calculate_task_progress {
     # contract prohibits, and the shape in which its undef becomes a true
     # one-element list.
     return scalar CWF::TaskState::state_achievable($task_dir);
+}
+
+# The statuses that record no work done.
+my %NO_WORK = map { $_ => 1 } ('Cancelled', 'Skipped', 'Backlog', 'To-Do');
+
+# True for a task whose plan reads Cancelled and whose other phase files record
+# no work (Task 330). Recency and progress leave it out before they rank:
+# dropping its vote afterwards would also hide the task ranked second.
+# status_get answers Unknown for a file it cannot read or parse, which is not in
+# %NO_WORK, so a task that cannot be judged still counts.
+sub _is_cancelled {
+    my ($task_dir) = @_;
+    my $plan = CWF::TaskLayout::plan_file_of($task_dir);
+    return 0 unless defined $plan
+                 && CWF::TaskState::status_get("$task_dir/$plan") eq 'Cancelled';
+    my $cmp = CWF::TaskLayout::compare($task_dir);
+    return 0 unless $cmp->{determined};
+    my @on_disk = (@{ $cmp->{present} }, @{ $cmp->{off_set} },
+                   map { $_->{name} } grep { $_->{reason} ne 'absent' } @{ $cmp->{missing} });
+    return (List::Util::all { $NO_WORK{ CWF::TaskState::status_get("$task_dir/$_") } } @on_disk) ? 1 : 0;
 }
 
 sub _infer_phase {

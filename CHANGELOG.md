@@ -2,6 +2,17 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 330: stop cancelled tasks blocking task inference
+
+### Status: Complete (2026-12-20)
+### Impact: A cancelled task could stop CwF telling which task is current, so the status line showed no task and the planning-write guard refused; recency and progress now leave cancelled tasks out.
+
+### Changes
+- `CWF::TaskContextInference` leaves a task out of recency and progress, before ranking, when its `a-` reads Cancelled and no other phase file records work. A phase file that cannot be judged keeps the task counted.
+- Never-started and part-done stray tasks still make the result inconclusive (owner decision); branch, worktree and stack still name a cancelled task.
+- `state-tracking.md` states the rule and how to settle a task abandoned part-way.
+- 0.8 active hours against 1.4 estimated.
+
 ## Task 329: drop inert write deny rules for run records
 
 ### Status: Complete (2026-12-20)

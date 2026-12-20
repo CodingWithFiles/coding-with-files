@@ -593,6 +593,206 @@ subtest 'TC-10: recency retains a fresh/live task (no over-filter)' => sub {
 };
 
 #==============================================================================
+# A cancelled task is no candidate of recency or progress (Task 330). Task 9 is
+# the current one; task 3 is lower-numbered and touched more recently.
+#==============================================================================
+
+# Write task directory $name afresh: %$status maps a phase letter to its status.
+sub _put_task {
+    my ($name, $secs_ago, $status) = @_;
+    require CWF::WorkflowFiles::V21;
+    my $dir = "implementation-guide/$name";
+    File::Path::remove_tree($dir);
+    File::Path::make_path($dir);
+    for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files('feature') }) {
+        my $s = $status->{ substr($f, 0, 1) } // next;
+        _write_status("$dir/$f", $s);
+        utime time() - $secs_ago, time() - $secs_ago, "$dir/$f" or die "utime $dir/$f: $!";
+    }
+    return $dir;
+}
+
+# Run $body inside a git repo whose task 9 is on its branch and on the stack.
+sub _in_current_task_repo {
+    my ($body) = @_;
+    local %ENV = %ENV;
+    CWFTest::Fixtures::isolate_git(File::Temp::tempdir(CLEANUP => 1));
+    my $repo = CWFTest::Fixtures::create_git_repo(File::Temp::tempdir(CLEANUP => 1))
+        or plan skip_all => 'no git';
+    my $saved = Cwd::getcwd();
+    chdir $repo or die "chdir $repo: $!";
+    my $ok = eval {
+        my $dir = _put_task('9-bugfix-current', 600,
+            { (map { $_ => 'Finished' } 'a' .. 'd'), (map { $_ => 'Backlog' } qw(e f g j)) });
+        utime time() - 500, time() - 500, "$dir/d-implementation-plan.md" or die "utime: $!";
+        CWFTest::Fixtures::write_file('.cwf/task-stack', "9-bugfix-current\n");
+        CWFTest::Fixtures::git_must('.', 'checkout', '-q', '-b', 'bugfix/9-current');
+        $body->();
+        1;
+    };
+    my $err = $@;
+    chdir $saved or die "chdir $saved: $!";
+    die $err unless $ok;
+    done_testing();
+}
+
+sub _infer { CWF::TaskContextInference::infer_task_context() }
+
+sub _is_conclusive {
+    my ($what) = @_;
+    my $ctx = _infer();
+    is($ctx->{current}, 'conclusive', "$what: conclusive") or diag $ctx->{output};
+    is($ctx->{task_num}, '9', "$what: on the current task");
+    return $ctx;
+}
+
+sub _names_both {
+    my ($what, $other) = @_;
+    my $ctx = _infer();
+    is_deeply($ctx->{task_nums}, [$other // '3', '9'], "$what: inconclusive, naming both")
+        or diag $ctx->{output};
+}
+
+my %ALL_BACKLOG = map { $_ => 'Backlog' } qw(b c d e f g j);
+
+subtest 'Task 330 TC-1: a cancelled stub does not hide the current task' => sub {
+    _in_current_task_repo(sub {
+        _put_task('3-bugfix-other', 60, { a => 'Cancelled' });
+        is(_is_conclusive('stub')->{phase}, 'd-implementation-plan', 'the phase is task 9\'s newest');
+    });
+};
+
+# Task 3 scores the same progress as task 9, and the lower number wins the tie:
+# so this fails if either signal forgets the rule.
+subtest 'Task 330 TC-2: a full cancelled task does not either' => sub {
+    _in_current_task_repo(sub {
+        for my $case (
+            ['mixed', { %ALL_BACKLOG, a => 'Cancelled', c => 'To-Do', d => 'Skipped', e => 'Cancelled' }],
+            ['mostly Cancelled', { (map { $_ => 'Cancelled' } 'a' .. 'g'), j => 'Backlog' }],
+        ) {
+            _put_task('3-bugfix-other', 60, $case->[1]);
+            _is_conclusive($case->[0]);
+        }
+    });
+};
+
+subtest 'Task 330 TC-3: a cancelled plan beside recorded work still counts' => sub {
+    _in_current_task_repo(sub {
+        for my $status ('Finished', 'In Progress', 'Testing', 'Blocked') {
+            _put_task('3-bugfix-other', 60, { %ALL_BACKLOG, a => 'Cancelled', b => $status });
+            _names_both("a later phase $status");
+        }
+        _put_task('3-bugfix-other', 60, { %ALL_BACKLOG, a => 'Finished', b => 'Cancelled' });
+        _names_both('a Finished plan, a later phase Cancelled');
+    });
+};
+
+subtest 'Task 330 TC-4: a phase file that cannot be judged keeps the task counted' => sub {
+    _in_current_task_repo(sub {
+        my $stub = sub { _put_task('3-bugfix-other', 60, { a => 'Cancelled' }) };
+        my $dir = $stub->();
+        _write_status('elsewhere.md', 'Cancelled');
+        SKIP: {
+            skip 'symlink unsupported', 1
+                unless eval { symlink('../../elsewhere.md', "$dir/c-design-plan.md") };
+            _names_both('symlinked');
+        }
+
+        $stub->();
+        SKIP: {
+            skip 'chmod 0000 is not enforced here', 1
+                unless CWFTest::Fixtures::permissions_enforced($dir);
+            _write_status("$dir/c-design-plan.md", 'Cancelled');
+            chmod 0000, "$dir/c-design-plan.md" or die "chmod: $!";
+            _names_both('unreadable');
+        }
+
+        $stub->();
+        CWFTest::Fixtures::write_file("$dir/c-design-plan.md", "# no status here\n");
+        _names_both('no recognised status');
+
+        $stub->();
+        _write_status("$dir/h-rollout.md", 'In Progress');   # a bugfix has no h-
+        _names_both('In Progress, outside the type\'s set');
+
+        File::Path::remove_tree($dir);
+        _put_task('3-nosuchtype-other', 60, { a => 'Cancelled' });
+        local $SIG{__WARN__} = sub { };   # the layout warns that it cannot tell
+        _names_both('a type with no phase set');
+    });
+};
+
+subtest 'Task 330 TC-5: a stray task that is not cancelled still shows' => sub {
+    _in_current_task_repo(sub {
+        _put_task('3-bugfix-other', 60, { %ALL_BACKLOG, a => 'Finished', b => 'In Progress' });
+        _names_both('started, not ended');
+        _put_task('3-bugfix-other', 60, { %ALL_BACKLOG, a => 'Backlog' });
+        _names_both('never started');
+    });
+};
+
+subtest 'Task 330 TC-6: the task ranked below a cancelled one takes the vote' => sub {
+    _in_current_task_repo(sub {
+        _put_task('3-bugfix-other', 60, { (map { $_ => 'Cancelled' } 'a' .. 'g'), j => 'Backlog' });
+        _put_task('5-bugfix-started', 120, { (map { $_ => 'Finished' } 'a' .. 'e'), f => 'Backlog' });
+        is(_signal($_)->{top}, '5', "$_ names task 5") for qw(recency progress);
+        _names_both('cancelled 3 above started 5', '5');
+    });
+};
+
+subtest 'Task 330 TC-7: the branch still names a cancelled task' => sub {
+    _in_current_task_repo(sub {
+        _put_task('3-bugfix-other', 60, { a => 'Cancelled' });
+        CWFTest::Fixtures::git_must('.', 'checkout', '-q', '-b', 'bugfix/3-other');
+        is(_signal('branch')->{top}, '3', 'the branch signal names 3');
+    });
+};
+
+subtest 'Task 330 TC-8: a cancelled task reads as one that is not there' => sub {
+    _in_current_task_repo(sub {
+        for my $where ('on the branch and stack', 'on neither') {
+            if ($where eq 'on neither') {
+                CWFTest::Fixtures::git_must('.', 'checkout', '-q', '--detach');
+                unlink '.cwf/task-stack' or die "unlink: $!";
+            }
+            my $dir = _put_task('3-bugfix-other', 60, { a => 'Cancelled' });
+            my $with = _infer()->{output};
+            File::Path::remove_tree($dir);
+            is($with, _infer()->{output}, "$where: same output");
+        }
+    });
+};
+
+subtest 'Task 330 TC-11: a FIFO phase file neither blocks nor hides the task' => sub {
+    require POSIX;
+    _in_current_task_repo(sub {
+        my $dir = _put_task('3-bugfix-other', 60, { a => 'Cancelled' });
+        SKIP: {
+            skip 'mkfifo unsupported', 2 unless POSIX::mkfifo("$dir/c-design-plan.md", 0600);
+            # The signals, not infer_task_context, whose own eval would take the timeout.
+            my $recency = eval {
+                local $SIG{ALRM} = sub { die "timeout\n" };
+                alarm 20;
+                my $s = _signal('recency');
+                alarm 0;
+                $s;
+            };
+            is($@, '', 'returns within the alarm');
+            is($recency && $recency->{top}, '3', 'the task still counts');
+        }
+    });
+};
+
+subtest 'Task 330 TC-12: a task with no status, or no files, still counts' => sub {
+    _in_current_task_repo(sub {
+        my $dir = _put_task('3-bugfix-other', 60, {});
+        _names_both('empty directory');
+        CWFTest::Fixtures::write_file("$dir/a-task-plan.md", "# no status here\n");
+        _names_both('no recognised status');
+    });
+};
+
+#==============================================================================
 # Deterministic ties (Task 288, FR8). Five tied tasks, so a hash-ordered winner
 # is the lowest number by luck at most one time in five.
 #==============================================================================
