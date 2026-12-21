@@ -603,7 +603,7 @@
     "cwf-privgrep" : {
       "path" : ".cwf/scripts/command-helpers/cwf-privgrep",
       "permissions" : "0500",
-      "sha256" : "f9169dba3eee2ef9c5a7390cf967a9ddb75e0d6e3c0c50f21b2dfd9e36b6530f"
+      "sha256" : "f974cdadbd6ee9b70e3c885156b58431576278007161877e7032414ffbab4d02"
     },
     "cwf-record-finding-resolution" : {
       "path" : ".cwf/scripts/command-helpers/cwf-record-finding-resolution",

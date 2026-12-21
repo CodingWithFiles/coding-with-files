@@ -970,6 +970,33 @@ subtest 'a name or header holding a term inside a longer word fails verify' => s
     }
 };
 
+# Task 332 (e- TC-6): the scan judged content once, under the first path that
+# held it, so the second path's name was never read.
+subtest '332: a file name is found though a clean path has its content' => sub {
+    my ($tmp, $repo, $cfg) = plain_origin();
+    my $dest = "$tmp/dest";
+    my ($rc, $out, $err) = scrub($cfg, 'rewrite', $repo, $dest);
+    is($rc, 0, 'a rewrite without it: exit 0') or diag "$out\n$err";
+    git_must($dest, 'config', 'user.name', 'Test');
+    git_must($dest, 'config', 'user.email', 'test@example.invalid');
+    for my $dir ($dest, $repo) {
+        write_file("$dir/$_", "same\n") for 'a-clean.md', "x${TERM}x.md";
+        commit_all($dir, 'two files', 1_700_000_300);
+    }
+    ($rc, $out, $err) = scrub($cfg, 'verify', $dest);
+    is($rc, 1, 'verify: exit 1');
+    like($err, qr/verify failed:\n.*xHOSTAx\.md \([0-9a-f]+\) \(file name\)/s, 'verify names it');
+    unlike("$out$err", qr/\Q$TERM\E|verified:/, 'verify: no term, no success');
+
+    my $before = snapshot($repo);
+    ($rc, $out, $err) = scrub($cfg, 'rewrite', $repo, "$tmp/dest2");
+    is($rc, 1, 'rewrite: exit 1');
+    like($err, qr/xHOSTAx\.md \([0-9a-f]+\) \(file name\).*nothing was rewritten/s,
+         'rewrite stops before it changes anything');
+    unlike("$out$err", qr/\Q$TERM\E|verified:/, 'rewrite: no term, no success');
+    is(snapshot($repo), $before, 'the origin is unchanged');
+};
+
 # f- round 3, best-practice-1 and -2: the part a redaction leaves is never shown.
 subtest 'a ref name git would refuse stops the run, naming its object' => sub {
     my ($tmp, $repo, $cfg) = plain_origin(terms => "$TERM\tHO:ST\n");

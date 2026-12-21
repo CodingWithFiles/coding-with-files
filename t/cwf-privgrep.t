@@ -12,7 +12,8 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../.cwf/lib";
 use JSON::PP ();
-use CWFTest::Fixtures qw(run_cmd write_file must_read_text create_git_repo git_must isolate_git);
+use CWFTest::Fixtures qw(run_cmd write_file must_read_text create_git_repo git_must git_output
+                         isolate_git);
 CWFTest::Fixtures::tap_utf8();
 
 my $P    = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-privgrep";
@@ -307,6 +308,236 @@ subtest 'a core rule cannot be disabled' => sub {
     my ($rc, undef, $err) = pg($tmp, $repo, '--json', 'tree');
     is($rc, 2, 'refused');
     like($err, qr/cannot be disabled/, 'and says so');
+};
+
+# ---- Task 332: every name is judged, and content under every path (e- TC-1 to TC-12)
+
+# The places of the findings; neither stream may hold the term (TC-10).
+sub places {
+    my ($name, $want_rc, $tmp, $dir, @args) = @_;
+    my ($rc, $f, $err, $out) = pg($tmp, $dir, '--json', @args);
+    is($rc, $want_rc, "$name: exit $want_rc") or diag $err;
+    unlike($out . $err, qr/zzq/i, "$name: no output holds the term");
+    return [map { $_->{where} } @$f];
+}
+
+sub commit_index { return git_must($_[0], 'commit', '-q', '-m', $_[1] // 'seed') }
+
+sub blob_id { return git_output($_[0], 'rev-parse', $_[1]) =~ s/\n\z//r }
+
+# The index as a tree that only a ref names; $path is then taken out of the index.
+sub keep_tree {
+    my ($repo, $path) = @_;
+    git_must($repo, 'update-ref', 'refs/cwf/kept', git_output($repo, 'write-tree') =~ s/\n\z//r);
+    git_must($repo, 'rm', '-q', '--cached', $path);
+}
+
+# A submodule entry; its commit is in no fixture repository.
+sub gitlink {
+    my ($repo, $path, $digit) = @_;
+    git_must($repo, 'update-index', '--add', '--cacheinfo', '160000,' . ($digit // 'a') x 40 . ",$path");
+}
+
+# $text under $first and $second, with $first met first by the history scan
+# (which reads the newest commit first, then the refs). What is staged already
+# goes into the first commit.
+sub hold {
+    my ($repo, $form, $first, $second, $text) = @_;
+    my @start = $form eq 'commit' ? ($first, $second) : $form eq 'rename' ? $second : $first;
+    write_file("$repo/$_", $text) for @start;
+    git_must($repo, 'add', @start);
+    commit_index($repo);
+    if ($form eq 'rename') {
+        git_must($repo, 'mv', $second, $first);
+        commit_index($repo, 'renamed');
+    } elsif ($form eq 'tree') {
+        write_file("$repo/$second", $text);
+        git_must($repo, 'add', $second);
+        keep_tree($repo, $second);
+    } elsif ($form eq 'ref') {
+        git_must($repo, 'update-ref', $second, blob_id($repo, "HEAD:$first"));
+    }
+    return blob_id($repo, "HEAD:$first");
+}
+
+subtest '332 TC-1: a name is found when another path has its content' => sub {
+    for my $case (['commit', "z-$TERM.txt", 'z-HOSTA.txt'], ['rename', "z-$TERM.txt", 'z-HOSTA.txt'],
+                  ['tree', "z-$TERM.txt", 'refs/cwf/kept:z-HOSTA.txt'],
+                  ['ref', "refs/cwf/$TERM", 'refs/cwf/HOSTA']) {
+        my ($form, $second, $shown) = @$case;
+        my ($tmp, $repo) = fixture();
+        my $id = hold($repo, $form, 'a.txt', $second, "plain\n");
+        is_deeply(places($form, 1, $tmp, $repo, 'history'), ["$shown ($id) (file name)"],
+                  "$form: the name is the one finding");
+    }
+};
+
+subtest '332 TC-2: content is judged under each path, a pair once' => sub {
+    for my $case (['commit', 'z.txt', 'z.txt'], ['tree', 'z.txt', 'refs/cwf/kept:z.txt'],
+                  ['ref', 'refs/cwf/z.txt', 'refs/cwf/z.txt']) {
+        my ($form, $second, $shown) = @$case;
+        my ($tmp, $repo) = fixture();
+        write_file("$repo/a.txt", "x${TERM}y\n");
+        git_must($repo, 'add', 'a.txt');
+        my (undef, $f) = pg($tmp, $repo, '--json', 'staged');
+        write_file("$repo/.privgrep-allow", "$f->[0]{id}\ta.txt\tgeneric\n");
+        git_must($repo, 'add', '.privgrep-allow');
+        my $id = hold($repo, $form, 'a.txt', $second, "x${TERM}y\n");
+        # The same pairs listed again: by a later commit, and by another ref's tree.
+        git_must($repo, 'rm', '-q', 'a.txt');
+        commit_index($repo, 'gone');
+        write_file("$repo/a.txt", "x${TERM}y\n");
+        git_must($repo, 'add', 'a.txt');
+        commit_index($repo, 'back');
+        git_must($repo, 'update-ref', 'refs/cwf/again', blob_id($repo, 'HEAD^{tree}'));
+        is_deeply(places("$form, accepted for a.txt", 1, $tmp, $repo, 'history', '--allow-rev', 'HEAD'),
+                  ["$shown ($id)"], "$form: only the path not accepted is reported, once");
+
+        ($tmp, $repo) = fixture();
+        write_file("$tmp/cfg/rules/scoped.rules", "rule scoped\n  pattern widget\n  paths **z.txt\n", 0600);
+        $id = hold($repo, $form, 'a.txt', $second, "a widget\n");
+        is_deeply(places("$form, a scoped rule", 1, $tmp, $repo, 'history'), ["$shown ($id)"],
+                  "$form: a rule for the second path alone applies to it");
+    }
+};
+
+subtest '332 TC-3: a submodule\'s name is checked by every scan' => sub {
+    my ($tmp, $repo) = fixture();
+    my $sub = "sub-$TERM";
+    my $want = ['sub-HOSTA (file name)'];
+    gitlink($repo, $sub);
+    is_deeply(places('staged', 1, $tmp, $repo, 'staged'), $want, 'staged: its name');
+    is_deeply(places('the index', 1, $tmp, $repo, 'tree'), $want, 'the index: its name');
+    commit_index($repo);
+    is_deeply(places('HEAD', 1, $tmp, $repo, 'tree', 'HEAD'), $want, 'a tree: its name');
+    for my $digit (qw(b c)) {
+        gitlink($repo, $sub, $digit);
+        is_deeply(places("staged update $digit", 1, $tmp, $repo, 'staged'), $want, 'an update: its name');
+        commit_index($repo, "update $digit");
+    }
+    is_deeply(places('history', 1, $tmp, $repo, 'history'), $want, 'history: once, though updated twice');
+
+    ($tmp, $repo) = fixture();
+    write_file("$repo/a.txt", "plain\n");
+    git_must($repo, 'add', 'a.txt');
+    commit_index($repo);
+    gitlink($repo, $sub);
+    keep_tree($repo, $sub);
+    is_deeply(places('a kept tree', 1, $tmp, $repo, 'history'), ['refs/cwf/kept:sub-HOSTA (file name)'],
+              'history: in a tree only a ref names');
+};
+
+subtest '332 TC-4: no setting hides a submodule' => sub {
+    for my $how ('.gitmodules', 'diff.ignoreSubmodules') {
+        my ($tmp, $repo) = fixture();
+        my $sub = "sub-$TERM";
+        if ($how eq '.gitmodules') {
+            write_file("$repo/.gitmodules", "[submodule \"s\"]\n\tpath = $sub\n\turl = ../s\n\tignore = all\n");
+            git_must($repo, 'add', '.gitmodules');
+        } else {
+            git_must($repo, 'config', 'diff.ignoreSubmodules', 'all');
+        }
+        gitlink($repo, $sub);
+        my $named = sub { return scalar grep { $_ eq 'sub-HOSTA (file name)' } @{ $_[0] } };
+        is($named->(places("$how, staged", 1, $tmp, $repo, 'staged')), 1, "$how: staged finds it");
+        commit_index($repo);
+        is($named->(places("$how, history", 1, $tmp, $repo, 'history')), 1, "$how: history finds it");
+    }
+};
+
+subtest '332 TC-7: a scan run in a subdirectory gives what it gives at the top' => sub {
+    my ($tmp, $repo) = fixture();
+    git_must($repo, 'config', 'diff.relative', 'true');
+    write_file("$repo/ok.txt", "x${TERM}y\n");
+    git_must($repo, 'add', 'ok.txt');
+    my (undef, $f) = pg($tmp, $repo, '--json', 'staged');
+    write_file("$repo/.privgrep-allow", "$f->[0]{id}\tok.txt\tgeneric\n");
+    write_file("$repo/top.txt", "on $TERM\n");
+    write_file("$repo/sub/clean.txt", "plain\n");
+    git_must($repo, 'add', '-A');
+    is_deeply(places("staged in $_->[0]", 1, $tmp, $_->[1], 'staged'), ['top.txt'], "staged in $_->[0]")
+        for ['the top', $repo], ['a subdirectory', "$repo/sub"];
+    commit_index($repo);
+    my $id = blob_id($repo, 'HEAD:top.txt');
+    for my $case (['top.txt', 'tree'], ['top.txt', 'tree', 'HEAD'],
+                  ["top.txt ($id)", 'history', '--allow-rev', 'HEAD']) {
+        my ($want, @args) = @$case;
+        is_deeply(places("@args in $_->[0]", 1, $tmp, $_->[1], @args), [$want], "@args in $_->[0]")
+            for ['the top', $repo], ['a subdirectory', "$repo/sub"];
+    }
+    write_file("$repo/sub/msg", "about $TERM\n");
+    is_deeply(places('message', 1, $tmp, "$repo/sub", 'message', 'msg'), ['commit message'],
+              'a message file is still read from the current directory');
+};
+
+# A git that passes everything to the real one and, for the listing whose
+# arguments match $which, runs $alter (Perl, on $_) over its output.
+sub altered_git {
+    my ($dir, $which, $alter) = @_;
+    my ($real) = grep { -x } map { "$_/git" } split /:/, $ENV{PATH};
+    mkdir $dir;
+    write_file("$dir/git", <<"END", 0700);
+#!/usr/bin/env perl
+open my \$p, '-|', '$real', \@ARGV or exit 127;
+binmode \$p; binmode STDOUT;
+\$_ = do { local \$/; <\$p> } // '';
+close \$p;
+my \$rc = \$? >> 8;
+if ("\@ARGV" =~ /$which/) { $alter }
+print; exit \$rc;
+END
+    return "$dir:$ENV{PATH}";
+}
+
+subtest '332 TC-8: a record that cannot be parsed stops the scan' => sub {
+    my $no_tab = 's/\t/ /;';
+    for my $case (['the index', 'ls-files -s', $no_tab, 'ls-files', 'tree'],
+                  ['a tree', 'ls-tree -r', $no_tab, 'ls-tree', 'tree', 'HEAD'],
+                  ['a tree only a ref names', 'ls-tree -r', $no_tab, 'ls-tree', 'history'],
+                  ['a staged record', 'diff .*--cached', 's/\A:/;/;', 'diff', 'staged'],
+                  ['a commit record header', 'log .*--raw', 's/:000000 /:00000x /;', 'log', 'history'],
+                  ['a commit record with no path', 'log .*--raw', 's/\0[^\0]*\0\z/\0/;', 'log', 'history']) {
+        my ($name, $which, $alter, $says, @args) = @$case;
+        my ($tmp, $repo) = fixture();
+        write_file("$repo/p-$TERM.txt", "plain\n");
+        git_must($repo, 'add', '-A');
+        commit_index($repo) if $args[0] ne 'staged';
+        git_must($repo, 'update-ref', 'refs/cwf/kept', blob_id($repo, 'HEAD^{tree}')) if $name =~ /a ref/;
+        local $ENV{PATH} = altered_git("$tmp/bin", $which, $alter);
+        my ($rc, $f, $err) = pg($tmp, $repo, '--json', @args);
+        is($rc, 2, "$name: exit 2") or diag $err;
+        like($err, qr/\Acwf-privgrep: git \Q$says\E\b[^\n]*\n\z/, "$name: names the git command");
+        unlike($err, qr/zzq|HOSTA|[.]txt/i, "$name: and quotes no path");
+    }
+};
+
+subtest '332 TC-9: a missing blob stops the scan' => sub {
+    my ($tmp, $repo) = fixture();
+    write_file("$repo/a.txt", "plain\n");
+    git_must($repo, 'add', 'a.txt');
+    my $id = blob_id($repo, ':a.txt');
+    my $object = "$repo/.git/objects/" . substr($id, 0, 2) . '/' . substr $id, 2;
+    ok(rename($object, "$tmp/kept-object"), 'the blob is taken away');
+    places('staged', 2, $tmp, $repo, 'staged');
+    places('tree', 2, $tmp, $repo, 'tree');
+    ok(rename("$tmp/kept-object", $object), 'and put back for the commit');
+    commit_index($repo);
+    unlink $object or die "$!\n";
+    places('history', 2, $tmp, $repo, 'history');
+};
+
+subtest '332 TC-11, TC-12: a file\'s place, and a bare repository, are as before' => sub {
+    my ($tmp, $repo) = fixture();
+    write_file("$repo/a.txt", "on $TERM\n");
+    git_must($repo, 'add', 'a.txt');
+    is_deeply(places('a first commit', 1, $tmp, $repo, 'staged'), ['a.txt'], 'staged: the path');
+    is_deeply(places('the index', 1, $tmp, $repo, 'tree'), ['a.txt'], 'tree: the path');
+    commit_index($repo);
+    my $want = ['a.txt (' . blob_id($repo, 'HEAD:a.txt') . ')'];
+    is_deeply(places('history', 1, $tmp, $repo, 'history'), $want, 'history: the path and content id');
+    git_must($repo, 'clone', '-q', '--bare', $repo, "$tmp/bare");
+    is_deeply(places('bare, history', 1, $tmp, "$tmp/bare", 'history'), $want, 'the same in a bare repository');
+    is_deeply(places('bare, tree', 1, $tmp, "$tmp/bare", 'tree', 'HEAD'), ['a.txt'], 'and for its tree');
 };
 
 done_testing();

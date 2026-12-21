@@ -227,6 +227,36 @@ subtest 'TC-2.4, TC-2.5: the hook parts refuse, and pass what is clean or accept
     chmod 0600, "$f->{pg}/terms";
 };
 
+# Task 332 (e- TC-5): the check stopped with a fault on any staged submodule.
+subtest '332 TC-5: a staged submodule is checked by its name' => sub {
+    my $f = install();
+    my $repo = $f->{repo};
+    my $stage = sub {
+        my ($path, $digit) = @_;
+        git_must($repo, 'update-index', '--add', '--cacheinfo', '160000,' . $digit x 40 . ",$path");
+    };
+    my $check = sub {
+        my ($want, $name) = @_;
+        my ($rc, $out) = run_cmd({ chdir => $repo, stderr => 'merge' },
+                                 "$repo/$HELPERS/cwf-privacy-check", '--staged');
+        is($rc, $want, "$name: exit $want") or diag $out;
+        unlike($out, qr/\Q$TERM\E/, "$name: no output holds the term");
+    };
+    write_file("$repo/was-a-file", "ok\n");
+    git_must($repo, 'add', 'was-a-file');
+    my ($rc, $out) = commit($f, 'a file');
+    is($rc, 0, 'a file is committed') or diag $out;
+    for my $case (['added', 'lib', 'a'], ['updated', 'lib', 'b'], ['replacing a file', 'was-a-file', 'a']) {
+        my ($name, $path, $digit) = @$case;
+        $stage->($path, $digit);
+        $check->(0, $name);
+        ($rc, $out) = commit($f, "submodule $name");
+        is($rc, 0, "$name: and it can be committed") or diag $out;
+    }
+    $stage->("lib-$TERM", 'a');
+    $check->(1, 'a name holding the term');
+};
+
 subtest 'TC-2.6: an intact preserved report is left for the rewrite; a changed one refuses' => sub {
     my $f = install();
     (my $moved = $f->{task}) =~ s/9-feature-x/9-feature-y/;

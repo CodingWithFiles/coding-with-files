@@ -11619,22 +11619,38 @@ The settings merge still writes five path-scoped `Write(...)` denies: `~/.cwf/pr
 
 Removing them is the same change as Task 329 plus one more: `CWF::Privacy::denies_trusted` is given the ledger and transcript denies, `Write` forms included, and reports `deny-missing` when one is absent, so the lists it is given must change with the generator. Keep recognising the retired text in the merge so that existing settings files are cleaned. The protection does not change either way; the gain is fewer dead rules, and no new warnings if Claude Code starts reporting these.
 
-## Task: History scan misses a file name whose content another path already had
+## Task: Review changeset can miss a submodule hidden by ignore=all
 
-### UID: xCeyFOL9mzh2FvFMO7vTxg
+### UID: krAWpnZcJiDAbHx4Ndm2rA
 ### Task-Type: bugfix
 ### Priority: High
-### Identified in: Task 331 implementation exec, review round 3 follow-up
+### Identified in: Task 332 requirements, review round 1
 
-`cwf-privgrep history` checks a path's name only the first time it meets that path's blob:
-`scan_history` and `scan_ref_objects` skip a blob already in `%seen`, and with it the path.
-So a file name holding a private term passes when any other path has the same content.
+Git leaves submodule entries out of `git diff` and `git log` output when `ignore = all` is set
+for the submodule, in `.gitmodules` (a tracked file), in `submodule.<name>.ignore` or in
+`diff.ignoreSubmodules`. Only `--ignore-submodules=none` on the command line overrides them
+all. Shown in Task 332 with a probe repository, for `git diff --cached --name-only` and
+`git log --raw`; Task 332 fixes the privacy scanner.
 
-Probed in Task 331 with a term inside a longer word: a file with its own content gives
-exit 1, and the same file with another file's content gives exit 0. `cwf-history-scrub`
-relies on this scan before and after a rewrite, so such a name reaches a scrubbed
-repository reported as verified. A whole-word term is still replaced, since the rewrite
-transforms every tree entry's name.
+`security-review-changeset` and `CWF::Seal` build the review window, its file list, its size
+count and the check for uncommitted work with `git diff`, and neither passes that option. So a
+submodule moved to another commit can be missing from the changeset the reviewers read, and the
+closure gate can miss that it changed. This is from reading the calls; it has not been
+reproduced through either helper.
 
-Fix: read each blob once, but scan every distinct path name. Test both a shared blob in
-one commit and a rename that keeps the content.
+Reproduce it first, then pass the option in each such call, and look at the other `git diff`,
+`git log` and `git status` calls that a gate depends on. Related: "A configured clean filter can
+erase a changed file from the security changeset, its path list and its cap count".
+
+## Task: control reports a committed phase as uncommitted when it had nothing to review
+
+### UID: kO2t5dgbCQ0_4FKzzTSycQ
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 332 retrospective (j-retrospective.md)
+
+In Task 332, g- changed nothing under review, so it needed no review round and `cwf-checkpoint-commit` closed it. `workflow-manager control --current-phase=g-testing-exec` then still printed "The phase is Finished but not yet committed: commit the phase", and named no next phase.
+
+Cause, from reading the code: `CWF::Seal::phase_closed` accepts a checkpoint commit of a reviewed phase only above one of that phase's own seals. A phase with an empty range has none.
+
+Fix: accept the checkpoint when the chain has no work under review between its tip and that commit. A hand-made subject over unreviewed work must still not close a phase. Check the other callers of `phase_closed` for the same case.

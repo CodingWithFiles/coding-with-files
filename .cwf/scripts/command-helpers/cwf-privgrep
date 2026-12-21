@@ -67,7 +67,7 @@ use lib "$FindBin::Bin/../../lib";
 use Digest::SHA qw(hmac_sha256_hex);
 use Getopt::Long ();
 use JSON::PP ();
-use CWF::Common qw(capture_git pinned_git);
+use CWF::Common qw(pinned_git);
 use CWF::IO qw(init_script read_bytes write_bytes read_stdin_bytes print_bytes display);
 use CWF::Privacy ();
 use CWF::ReportPreserve ();
@@ -99,6 +99,8 @@ my $IN_TOKEN = {
 };
 # A term match is whole when neither neighbour continues a word.
 my $WORD = 'A-Za-z0-9';
+# repo_top's answer, in a list because "no work tree" (undef) is one too.
+my $TOP;
 
 exit main(@ARGV);
 
@@ -365,9 +367,7 @@ sub norm { return lc join q{}, split /[-_.\s]+/xms, $_[0] }
 
 # A checkout may name itself: a private project's own name is not a leak there.
 sub own_name {
-    my ($top, $st) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
-    return if $st;
-    chomp $top;
+    my $top = repo_top() // return;
     return $top =~ m{([^/]+)\z}xms ? $1 : undef;
 }
 
@@ -406,43 +406,74 @@ sub glob_re {
 
 # ---- git
 
+# The top of the work tree, or undef when there is none (a bare repository).
+sub repo_top {
+    $TOP //= do {
+        my ($top, $st) = pinned_git('.', 'rev-parse', '--show-toplevel');
+        [$st ? undef : $top =~ s/\n\z//xmsr];
+    };
+    return $TOP->[0];
+}
+
 # Object and history reads are pinned (CWF::Common::pinned_git): no replace
-# refs, no grafts, literal pathspecs.
+# refs, no grafts, literal pathspecs. They run from the top, as git cuts a
+# listing made in a subdirectory down to it.
 sub git_ok {
     my (@args) = @_;
-    my ($out, $st) = pinned_git('.', @args);
+    my ($out, $st) = pinned_git(repo_top() // '.', @args);
     die "git $args[0] failed\n" if $st;
     return $out;
 }
 
-# [path, blob id] for the regular files and links at $rev, or in the index when
-# $rev is undef, under $spec when given. An unborn HEAD has none; any other
-# failure is a fault.
+# [blob id, path] for every entry at $rev, or in the index when $rev is undef,
+# under $spec when given; the id is undef for a submodule, whose content is in
+# another repository. An unborn HEAD has none; any other failure is a fault, and
+# so is a record that does not parse (named without its text, which may be private).
 sub tree_entries {
     my ($rev, $spec) = @_;
     my @lim = defined $spec ? ('--', $spec) : ();
-    my @e;
+    my ($cmd, $out, $st) = ('ls-files');
     if (!defined $rev) {
-        for my $rec (split /\0/xms, git_ok('ls-files', '-s', '-z', @lim)) {
-            my ($mode, $sha, $p) = $rec =~ /\A(\d+)[ ]([0-9a-f]+)[ ]\d\t(.*)\z/xms or next;
-            push @e, [$p, $sha] if $mode ne '160000';
+        $out = git_ok($cmd, '-s', '-z', @lim);
+    } else {
+        $cmd = 'ls-tree';
+        ($out, $st) = pinned_git(repo_top() // '.', $cmd, '-r', '-z', $rev, @lim);
+        if ($st) {
+            my (undef, $hc) = pinned_git('.', 'rev-parse', '--verify', '-q', "$rev^{commit}");
+            return () if $rev eq 'HEAD' && $hc == 1;
+            die "git ls-tree $rev failed\n";
         }
-        return @e;
     }
-    my ($out, $st) = pinned_git('.', 'ls-tree', '-r', '-z', $rev, @lim);
-    if ($st) {
-        my (undef, $hc) = pinned_git('.', 'rev-parse', '--verify', '-q', "$rev^{commit}");
-        return () if $rev eq 'HEAD' && $hc == 1;
-        die "git ls-tree $rev failed\n";
-    }
+    my @e;
     for my $rec (split /\0/xms, $out) {
-        my ($type, $sha, $p) = $rec =~ /\A\d+[ ](\w+)[ ]([0-9a-f]+)\t(.*)\z/xms or next;
-        push @e, [$p, $sha] if $type eq 'blob';
+        my ($mode, $id, $p) =
+          $rec =~ /\A([0-7]+)[ ](?:(?:blob|commit)[ ])?([0-9a-f]+)(?:[ ]\d)?\t(.+)\z/xms
+          or die "git $cmd: unexpected output\n";
+        push @e, [$mode eq '160000' ? undef : $id, $p];
     }
     return @e;
 }
 
-sub committed_files { return map { @$_ } tree_entries(@_) }
+# The same entries for what a `git log` or `git diff --cached` added or changed.
+# No setting, the tracked .gitmodules included, may hide a submodule.
+sub raw_entries {
+    my ($cmd, @args) = @_;
+    my @raw = split /\0/xms, git_ok($cmd, '--raw', '-z', '--no-renames', '--no-abbrev',
+                                    '--ignore-submodules=none', @args);
+    my @e;
+    while (@raw) {
+        my $tok = shift @raw;
+        next if $tok =~ /\A[\x01\n]*\z/xms;    # a commit's separator
+        my ($mode, $id) = $tok =~ /(?:\A|\n):[0-7]+[ ]([0-7]+)[ ][0-9a-f]+[ ]([0-9a-f]+)[ ][A-Z]+\z/xms
+          or die "git $cmd --raw: unexpected output\n";
+        my $p = shift @raw // die "git $cmd --raw: a record has no path\n";
+        push @e, [$mode eq '160000' ? undef : $id, $p] if $mode ne '000000';
+    }
+    return @e;
+}
+
+# path => blob id, for the files alone.
+sub committed_files { return map { ($_->[1], $_->[0]) } grep { defined $_->[0] } tree_entries(@_) }
 
 sub blob { return git_ok('cat-file', 'blob', $_[0]) }
 
@@ -543,9 +574,7 @@ sub own_location {
 
 # This user's locations, for the repository the scan runs in, or undef.
 sub user_locations {
-    my ($top, $st) = pinned_git('.', 'rev-parse', '--show-toplevel');
-    return undef if $st || !defined $top;
-    chomp $top;
+    my $top = repo_top() // return undef;
     my ($locs) = CWF::Privacy::locations($top);
     return $locs;
 }
@@ -636,13 +665,7 @@ sub mask_terms {
 
 sub scan_staged {
     my ($ctx) = @_;
-    my $n = 0;
-    my $list = git_ok('diff', '--cached', '--name-only', '-z', '--no-renames',
-                      '--diff-filter=ACMRT');
-    for my $p (grep { length } split /\0/xms, $list) {
-        $n += scan_file($ctx, $p, $p, git_ok('cat-file', 'blob', ":$p"));
-    }
-    return $n;
+    return scan_blobs($ctx, [raw_entries('diff', '--cached', '--diff-filter=ACMRT')]);
 }
 
 sub scan_message {
@@ -675,18 +698,19 @@ sub scan_files {
 
 sub scan_tree {
     my ($ctx, $rev) = @_;
-    return scan_blobs($ctx, [map { [$_->[1], $_->[0], $_->[0]] } tree_entries($rev)]);
+    return scan_blobs($ctx, [tree_entries($rev)]);
 }
 
-# Every commit and annotated-tag message and every blob reachable from any ref
-# (through a commit, or a tree a ref names directly); acceptances only
-# from the revision `--allow-rev` names (the origin's HEAD, for the rewrite).
+# Every commit and annotated-tag message, and every blob and submodule reachable
+# from any ref (through a commit, or a tree a ref names directly) under every
+# path that held it; acceptances only from the revision `--allow-rev` names (the
+# origin's HEAD, for the rewrite).
 #
 # A fixed number of git processes, whatever the history's size: one log for the
-# messages, one log --raw -z for every blob a commit introduced (against each
-# parent, and the root's whole tree; that is every reachable blob, each with a
-# NUL-separated path), and one cat-file --batch for the contents; then one or
-# two more for each ref that names a tag, a tree or a blob.
+# messages, one log --raw -z for every path a commit added or changed (against
+# each parent, and the root's whole tree; that is every reachable content and
+# path), and one cat-file --batch for each batch of contents; then one or two
+# more for each ref that names a tag, a tree or a blob.
 sub scan_history {
     my ($ctx) = @_;
     my $n = 0;
@@ -703,24 +727,25 @@ sub scan_history {
     }
     die "git log: unexpected output after the last commit message\n" if grep { /\S/xms } @msg;
     my (%seen, @blobs);
-    my @raw = split /\0/xms, git_ok('log', @fixed, '--all', '--raw', '-z', '--diff-merges=separate',
-                                    '--root', '--no-renames', '--no-abbrev', '--format=%x01');
-    while (@raw) {
-        my $tok = shift @raw;
-        next if $tok =~ /\A[\x01\n]*\z/xms;    # a commit's separator
-        my ($mode, $sha) = $tok =~ /(?:\A|\n):[0-7]+[ ]([0-7]+)[ ][0-9a-f]+[ ]([0-9a-f]+)[ ][A-Z]+\z/xms
-          or die "git log --raw: unexpected output\n";
-        my $p = shift @raw;
-        next if !defined $p || $mode eq '000000' || $mode eq '160000' || $sha =~ /\A0+\z/xms;
-        push @blobs, [$sha, $p, "$p ($sha)"] if !$seen{$sha}++;
-    }
+    add_entry(\@blobs, \%seen, @$_)
+        for raw_entries('log', @fixed, '--all', '--diff-merges=separate', '--root', '--format=%x01');
     $n += scan_ref_objects($ctx, \%seen, \@blobs);
     return $n + scan_blobs($ctx, \@blobs);
 }
 
+# An entry met again, the same content under the same path, is judged once; a
+# submodule has no content, so its name is judged once.
+sub add_entry {
+    my ($list, $seen, $id, $path, $shown) = @_;
+    return if $seen->{ ($id // q{}) . "\0$path" }++;
+    $shown //= $path;
+    push @$list, [$id, $path, defined $id ? "$shown ($id)" : $shown];
+    return;
+}
+
 # What `log --all` does not walk: an annotated tag's message, and a tree or
 # blob a ref (or a tag) names directly, such as a review round's kept end tree
-# under refs/cwf. Messages are scanned here; blobs are added to @$blobs.
+# under refs/cwf. Messages are scanned here; entries are added to @$blobs.
 sub scan_ref_objects {
     my ($ctx, $seen, $blobs) = @_;
     my $n = 0;
@@ -735,21 +760,20 @@ sub scan_ref_objects {
               or die "git cat-file tag: unexpected output for $obj\n";
         }
         if ($type eq 'tree') {
-            for my $rec (split /\0/xms, git_ok('ls-tree', '-r', '-z', $obj)) {
-                my ($t, $sha, $p) = $rec =~ /\A\d+[ ](\w+)[ ]([0-9a-f]+)\t(.*)\z/xms or next;
-                push @$blobs, [$sha, $p, "$name:$p ($sha)"] if $t eq 'blob' && !$seen->{$sha}++;
-            }
-        } elsif ($type eq 'blob' && !$seen->{$obj}++) {
-            push @$blobs, [$obj, $name, "$name ($obj)"];
+            add_entry($blobs, $seen, @$_, "$name:$_->[1]") for tree_entries($obj);
+        } elsif ($type eq 'blob') {
+            add_entry($blobs, $seen, $obj, $name);
         }
     }
     return $n;
 }
 
-# Scan [blob id, path, where] triples, reading the blobs through cat-file
-# --batch. capture_cmd writes all of stdin before reading, so each batch's ids
-# must fit a pipe buffer (16 KiB at the smallest) or the two sides would block:
-# the batch size is that bound over the longest id line (64 hex and a newline).
+# Scan [blob id, path, where] entries, reading the blobs through cat-file
+# --batch; `where` is the path when absent, and an entry with no id (a
+# submodule) has only its name scanned. capture_cmd writes all of stdin before
+# reading, so each batch's ids must fit a pipe buffer (16 KiB at the smallest)
+# or the two sides would block: the batch size is that bound over the longest id
+# line (64 hex and a newline).
 # Constants, not file-scope `my`: main runs before any later assignment would.
 use constant PIPE_BOUND  => 16 * 1024;
 use constant BATCH_BLOBS => int(PIPE_BOUND / (64 + 1));
@@ -768,12 +792,14 @@ sub scan_batch {
     my ($ctx, $chunk) = @_;
     my $n = 0;
     my ($out, $st) = CWF::IO::capture_cmd(
-        { stderr => 'discard', stdin => join(q{}, map { "$_->[0]\n" } @$chunk) },
+        { stderr => 'discard', stdin => join(q{}, map { "$_->[0]\n" } grep { defined $_->[0] } @$chunk) },
         'git', '--no-replace-objects', 'cat-file', '--batch');
     die "git cat-file --batch failed\n" if $st;
     my $pos = 0;
     for my $b (@$chunk) {
         my ($sha, $path, $where) = @$b;
+        $where //= $path;
+        if (!defined $sha) { $n += scan_file($ctx, $path, $where, q{}); next }
         my $nl = index $out, "\n", $pos;
         die "git cat-file --batch: short output\n" if $nl < 0;
         my ($got, $type, $size) = substr($out, $pos, $nl - $pos) =~ /\A(\S+)[ ](\w+)[ ](\d+)\z/xms
@@ -824,8 +850,7 @@ sub baseline {
     die "usage: cwf-privgrep baseline [tree [REV]]\n" if $mode ne 'tree';
     local $ctx->{collect} = [];
     scan_tree($ctx, @args);
-    my $top = git_ok('rev-parse', '--show-toplevel');
-    chomp $top;
+    my $top = repo_top() // die "baseline needs a work tree\n";
     my $file = "$top/$ALLOW";
     my ($have_text, $why) = read_bytes($file);
     die "cannot read $ALLOW ($why)\n" if !defined $have_text && $why ne 'absent';

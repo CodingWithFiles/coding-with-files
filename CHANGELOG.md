@@ -2,6 +2,39 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 332: history scan misses reused content file names
+
+### Status: Complete (2026-12-21)
+### Impact: The privacy scanner skipped a file name when another path had the same content, and skipped submodule names; it now checks every name, and content under every path, so a scan may report names it missed before.
+
+### Changes
+- `cwf-privgrep history` checks every file name, and judges content under each path that holds it, so a rule or an acceptance for one path no longer hides another.
+- The staged, tree and history scans check submodule names, whatever `.gitmodules` or git's settings say.
+- The commit check no longer fails on an added or updated submodule.
+- A scan run in a subdirectory covers the whole repository.
+- A git record the scanner cannot read stops the scan with exit 2; it used to be skipped.
+- `cwf-history-scrub rewrite` may now stop, before it changes anything, on a file name it missed before.
+- Scan time on this repository is unchanged (328 s against 331 s).
+- 1.2 active hours against 1.9 estimated.
+
+### Retired Backlog Items
+#### History scan misses a file name whose content another path already had
+
+<!-- UID: xCeyFOL9mzh2FvFMO7vTxg -->
+
+`cwf-privgrep history` checks a path's name only the first time it meets that path's blob:
+`scan_history` and `scan_ref_objects` skip a blob already in `%seen`, and with it the path.
+So a file name holding a private term passes when any other path has the same content.
+
+Probed in Task 331 with a term inside a longer word: a file with its own content gives
+exit 1, and the same file with another file's content gives exit 0. `cwf-history-scrub`
+relies on this scan before and after a rewrite, so such a name reaches a scrubbed
+repository reported as verified. A whole-word term is still replaced, since the rewrite
+transforms every tree entry's name.
+
+Fix: read each blob once, but scan every distinct path name. Test both a shared blob in
+one commit and a rename that keeps the content.
+
 ## Task 331: add refs and identity options to history scrub
 
 ### Status: Complete (2026-12-21)
