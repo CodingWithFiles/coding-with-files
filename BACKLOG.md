@@ -11618,3 +11618,23 @@ checkpoint-commit.md § Script (primary method) and the exec skills' Step 7/9 sa
 The settings merge still writes five path-scoped `Write(...)` denies: `~/.cwf/privacy/**`, `~/.cwf/settings.json`, `**/.privgrep-allow`, the session transcripts and the owner-route scripts. Claude Code matches no path-scoped `Write(...)` rule; the `Edit(...)` twin of each does the work (Task 329 confirmed this with a live probe on the run-record paths). Claude Code did not warn about these five at the time, so Task 329 left them alone.
 
 Removing them is the same change as Task 329 plus one more: `CWF::Privacy::denies_trusted` is given the ledger and transcript denies, `Write` forms included, and reports `deny-missing` when one is absent, so the lists it is given must change with the generator. Keep recognising the retired text in the merge so that existing settings files are cleaned. The protection does not change either way; the gain is fewer dead rules, and no new warnings if Claude Code starts reporting these.
+
+## Task: History scan misses a file name whose content another path already had
+
+### UID: xCeyFOL9mzh2FvFMO7vTxg
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 331 implementation exec, review round 3 follow-up
+
+`cwf-privgrep history` checks a path's name only the first time it meets that path's blob:
+`scan_history` and `scan_ref_objects` skip a blob already in `%seen`, and with it the path.
+So a file name holding a private term passes when any other path has the same content.
+
+Probed in Task 331 with a term inside a longer word: a file with its own content gives
+exit 1, and the same file with another file's content gives exit 0. `cwf-history-scrub`
+relies on this scan before and after a rewrite, so such a name reaches a scrubbed
+repository reported as verified. A whole-word term is still replaced, since the rewrite
+transforms every tree entry's name.
+
+Fix: read each blob once, but scan every distinct path name. Test both a shared blob in
+one commit and a rename that keeps the content.

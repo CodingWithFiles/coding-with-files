@@ -6,8 +6,22 @@
 # rehearsed on a clone first.
 #
 # Usage:
-#   cwf-history-scrub rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]... ORIGIN DEST
+#   cwf-history-scrub rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]...
+#                             [--refs-from=FILE] [--identities] ORIGIN DEST
 #   cwf-history-scrub verify  [--config=DIR] DEST
+#
+# --refs-from=FILE keeps only the refs FILE lists (one full ref name a line,
+# blank lines ignored; FILE unreadable, empty or holding a line that is not a
+# full ref name is exit 2). A listed ref ORIGIN lacks, a HEAD naming an unlisted
+# branch, or a detached HEAD no listed ref reaches stops the run; the rest are
+# deleted and their history pruned before anything is scanned. --identities
+# also redacts the name and address of every author, committer and tagger (time
+# and zone kept); an identity that spans lines, is not UTF-8 (convert that
+# history's encoding first) or has no `<address>` the redaction would change
+# stops the run, and verify then scans every identity too. A detached HEAD is
+# rewritten and moved like a ref; a symbolic one follows its branch's new name.
+# No message names a ref, a FILE line or an
+# identity: line numbers and object ids only.
 #
 # `rewrite` never writes to ORIGIN: it clones it, with every ref, into DEST (which
 # must not exist), and works there. Before rewriting anything it checks every
@@ -40,7 +54,8 @@
 #     (`resealed-broken`): the owner's acknowledgement is the authority, and a
 #     name that matches no broken seal stops the run. Every re-recorded script-hashes.json
 #     entry is listed (`rehashed`): its file's bytes changed, so review its diff;
-#   - commits and tags: author and committer kept byte for byte, a signature
+#   - commits and tags: author, committer and tagger kept byte for byte (but
+#     with --identities: each changed one listed `identity`), a signature
 #     dropped and listed;
 #   - a tree a ref names directly (a review round's kept end tree, under
 #     refs/cwf) is rewritten as a root, as a commit's tree is.
@@ -48,9 +63,12 @@
 # then pruned from DEST. Then `verify` runs (FR5f): a clean full-history scan
 # (tag messages and tree refs included), every acceptance line at HEAD one the
 # rewrite checked, every remapped name resolving to a reachable object, every
-# binding verifying (script-hashes.json entries included), no unreachable
-# object, and `git fsck`. A run that stops leaves DEST unusable: discard it and
-# run again into a fresh DEST (NFR5).
+# binding verifying (script-hashes.json entries included), the report and map
+# present and well formed, no rewritten commit or tag still reachable, every ref
+# name, the branch HEAD names and every object header clean, and every identity
+# after an --identities run; the index's acceptance record the one at HEAD, no
+# unreachable object, and `git fsck`. A run that stops leaves DEST unusable:
+# discard it and run again into a fresh DEST (NFR5).
 #
 # Objects are written by this script, as loose objects in git's own format (zlib
 # over `type len\0data`, named by SHA-1), not through `git hash-object -w`,
@@ -95,7 +113,8 @@ my $PROG     = 'cwf-history-scrub';
 my $SELF     = '.cwf/scripts/command-helpers/cwf-history-scrub';
 my $MANIFEST = '.cwf/security/script-hashes.json';
 my $ALLOW    = '.privgrep-allow';
-my $USAGE = "usage: $PROG rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]... ORIGIN DEST\n"
+my $USAGE = "usage: $PROG rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]...\n"
+          . "                         [--refs-from=FILE] [--identities] ORIGIN DEST\n"
           . "       $PROG verify [--config=DIR] DEST\n";
 my $KEY = $CWF::Common::RUN_KEY_ATOM;
 my $RESEAL_NOTE = '_Resealed by the history rewrite at the owner\'s request: this record\'s seal did '
@@ -126,14 +145,20 @@ my $PFX_MAX = 16;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev', 'require_order',
                         'prefix_pattern=--', 'long_prefix_pattern=--');
 my $cmd = shift @ARGV // '';
-my %o = (extra => [], reseal => []);
-Getopt::Long::GetOptions(\%o, 'config=s', 'extra-location=s@' => $o{extra}, 'reseal-broken=s@' => $o{reseal})
+my %o = (extra => [], reseal => [], refs => []);
+Getopt::Long::GetOptions(\%o, 'config=s', 'extra-location=s@' => $o{extra}, 'reseal-broken=s@' => $o{reseal},
+                         'refs-from=s@' => $o{refs}, 'identities')
     or do { print {*STDERR} $USAGE; exit 2 };
 my %RESEAL = map { $_ => 0 } @{ $o{reseal} };
-if (!($cmd eq 'rewrite' && @ARGV == 2) && !($cmd eq 'verify' && @ARGV == 1 && !%RESEAL)) {
+if (!($cmd eq 'rewrite' && @ARGV == 2 && @{ $o{refs} } <= 1)
+    && !($cmd eq 'verify' && @ARGV == 1 && !%RESEAL && !@{ $o{refs} } && !$o{identities})) {
     print {*STDERR} $USAGE;
     exit 2;
 }
+
+# Every git call here names its repository by directory: an inherited GIT_DIR
+# would send the ref deletes and prunes to another one, ORIGIN included.
+delete @ENV{@CWF::Common::GIT_LOCATION_VARS};
 
 # The run's state: the clone, the scanner, the locations, the old objects, the
 # memos and the report.
@@ -173,6 +198,11 @@ sub rewrite {
     my $exists = lstat $dest;
     return fail2('DEST already exists: a run needs a fresh DEST (a stopped one is discarded)')
         if $exists || !$!{ENOENT};
+    if (@{ $o{refs} }) {
+        my ($listed, $why) = read_refs_file($o{refs}[0]);
+        return fail2($why) unless $listed;
+        $R{listed} = $listed;
+    }
     my (undef, $c, undef, $err) = capture_git({ stderr => 'capture' }, 'clone', '--mirror', '--no-local',
                                               '-q', '--', $real, "$dest/.git");
     return fail2('the clone failed: ' . display(($err // '') =~ s/\s+\z//r)) if $c;
@@ -219,6 +249,88 @@ sub git_ok {
     return $out;
 }
 
+# A change to DEST whose stderr could name a ref: git's message is dropped and
+# the fixed $why stands for it.
+sub git_quiet {
+    my ($why, $stdin, @args) = @_;
+    my (undef, $c) = capture_git({ chdir => $R{dest}, stderr => 'capture',
+                                   (defined $stdin ? (stdin => $stdin) : ()) }, @args);
+    stop($why) if $c;
+    return;
+}
+
+# A file's lines, each without its newline.
+sub lines_of {
+    my ($octets) = @_;
+    return map { s/\n\z//r } split /^/, $octets;
+}
+
+# FILE's refs, each with the number of the line that first names it. A message
+# names a line by number, never by its text.
+sub read_refs_file {
+    my ($path) = @_;
+    my ($octets, $why) = read_bytes($path);
+    return (undef, "--refs-from cannot be read ($why)") unless defined $octets;
+    my (%listed, $n);
+    for my $line (lines_of($octets)) {
+        $n++;
+        next unless $line =~ /\S/;
+        my $bad = "--refs-from line $n is not a full ref name";
+        return (undef, $bad) unless $line =~ m{\Arefs/};
+        my (undef, $c) = capture_git({ stderr => 'capture' }, 'check-ref-format', $line);
+        return (undef, $bad) if $c == 1;
+        return (undef, "--refs-from line $n could not be checked (git check-ref-format failed)") if $c;
+        $listed{$line} //= $n;
+    }
+    return (undef, '--refs-from names no ref') unless %listed;
+    return (\%listed);
+}
+
+# HEAD: the branch it names ($R{head_ref}), or the commit a detached HEAD names
+# ($R{head}), its raw id so the move can name it as old. It is read from ORIGIN
+# and set in the clone: a mirror clone makes a HEAD detached at a branch's tip
+# symbolic, and may choose another branch for an unborn one.
+sub detached_head {
+    my ($origin) = @_;
+    my ($name, $c) = pinned_git($origin, 'symbolic-ref', '-q', 'HEAD');
+    if (!$c) {
+        $R{head_ref} = $name =~ s/\n\z//r;
+        git_quiet('setting HEAD failed', undef, 'symbolic-ref', 'HEAD', $R{head_ref});
+        return;
+    }
+    stop('reading HEAD failed') unless $c == 1;
+    my ($id, $rc) = pinned_git($origin, 'rev-parse', '--verify', '-q', 'HEAD');
+    $id = ($id // '') =~ s/\n\z//r;
+    stop('HEAD is detached at an object that is not a commit')
+        if $rc || $id !~ /\A[0-9a-f]{40}\z/ || git_read('cat-file', '-t', $id) ne "commit\n";
+    git_quiet('detaching HEAD failed', undef, 'update-ref', '--no-deref', 'HEAD', $id);
+    $R{head} = $id;
+    return;
+}
+
+# --refs-from: every listed ref present, HEAD within the selection, and every
+# other ref deleted with the history only it reached.
+sub select_refs {
+    my ($listed) = @_;
+    my %have = map { $_ => 1 } split /\n/, git_read('for-each-ref', '--format=%(refname)');
+    for my $name (sort { $listed->{$a} <=> $listed->{$b} } keys %$listed) {
+        stop("--refs-from line $listed->{$name} names a ref ORIGIN does not have") unless $have{$name};
+    }
+    stop('HEAD names a branch --refs-from does not list')
+        if defined $R{head_ref} && $have{ $R{head_ref} } && !$listed->{ $R{head_ref} };
+    if (defined $R{head}) {
+        my @in = grep { $listed->{$_} }
+                 split /\n/, git_read('for-each-ref', "--contains=$R{head}", '--format=%(refname)');
+        stop('HEAD is detached at a commit no listed ref reaches') unless @in;
+    }
+    my $tx = join '', map { "delete $_\n" } sort grep { !$listed->{$_} } keys %have;
+    return unless length $tx;
+    git_quiet('removing the unlisted refs failed', $tx, 'update-ref', '--stdin');
+    git_quiet('pruning the unlisted history failed', undef, 'reflog', 'expire', '--expire=now', '--all');
+    git_quiet('pruning the unlisted history failed', undef, 'gc', '-q', '--prune=now');
+    return;
+}
+
 sub rewrite_clone {
     my ($origin) = @_;
     my $dest = $R{dest};
@@ -229,6 +341,8 @@ sub rewrite_clone {
     my $format = git_read('rev-parse', '--show-object-format');
     stop('only SHA-1 repositories are supported (objects are written by this script)')
         unless $format =~ /\Asha1\n?\z/;
+    detached_head($origin);
+    select_refs($R{listed}) if $R{listed};
 
     $R{state} = CWF::Privacy::scanner_probe($R{argv}, $dest, cwf => 1);
     stop("the privacy scanner is broken: $R{state}{why}") unless $R{state}{state} eq 'configured';
@@ -264,6 +378,7 @@ sub rewrite_clone {
                git_read('for-each-ref', '--format=%(objectname) %(objecttype) %(refname)');
     my @tips = map { $_->[0] } grep { $_->[1] eq 'commit' } @refs;
     push @tips, grep { length } split /\n/, git_read('for-each-ref', '--format=%(*objectname)', 'refs/tags');
+    push @tips, $R{head} if defined $R{head};
     my %is_commit = map { $_ => 1 } grep { ($R{type}{$_} // '') eq 'commit' } @tips;
     if (%is_commit) {
         for my $c (split /\n/, git_read('rev-list', '--topo-order', '--reverse', sort keys %is_commit)) {
@@ -276,23 +391,31 @@ sub rewrite_clone {
     stop('--reseal-broken names no file with a broken seal: ' . join(', ', map { display($_) } @unused))
         if @unused;
     my $tx = '';
+    if (defined $R{head}) {
+        my $new = rewrite_object($R{head});
+        $tx .= "option no-deref\nupdate HEAD $new $R{head}\n" if $new ne $R{head};
+    }
     for my $ref (@refs) {
         my ($old, undef, $name) = @$ref;
         my $new = rewrite_object($old);
-        my $newname = transform_ref($name);
+        my $newname = transform_ref($name, "a ref to object $old");
         if ($newname eq $name) {
             $tx .= "update $name $new $old\n" if $new ne $old;
         } else {
             $tx .= "delete $name $old\ncreate $newname $new\n";
         }
     }
-    my (undef, $uc, undef, $uerr) = capture_git({ chdir => $dest, stdin => $tx, stderr => 'capture' },
-                                                'update-ref', '--stdin');
-    stop('moving the refs failed: ' . display(($uerr // '') =~ s/\s+\z//r)) if $uc;
+    # git's messages here name refs, so a fixed one stands for each.
+    git_quiet('moving the refs failed', $tx, 'update-ref', '--stdin');
+    if (defined $R{head_ref}) {
+        # HEAD follows its branch's new name, born or not: no ref listing shows it.
+        my $new = transform_ref($R{head_ref}, 'the branch HEAD names');
+        git_quiet('moving HEAD failed', undef, 'symbolic-ref', 'HEAD', $new) if $new ne $R{head_ref};
+    }
     close_batch();
     # The old history out of DEST: no reflog keeps it, and nothing unreachable is kept.
-    git_ok('reflog', 'expire', '--expire=now', '--all');
-    git_ok('gc', '-q', '--prune=now');
+    git_quiet('pruning the old history failed', undef, 'reflog', 'expire', '--expire=now', '--all');
+    git_quiet('pruning the old history failed', undef, 'gc', '-q', '--prune=now');
     my $head_ok = !(pinned_git($dest, 'rev-parse', '--verify', '-q', 'HEAD'))[1];
     git_ok('reset', '-q', '--hard') if $head_ok;
     write_report();
@@ -357,6 +480,7 @@ sub acceptance_id {
 sub write_report {
     my $dir = "$R{dest}/.git/cwf-history-scrub";
     mkdir $dir, 0700 or $!{EEXIST} or stop("cannot create the report directory ($!)");
+    note('option', 'identities') if $o{identities};
     my $report = '';
     for my $kind (sort keys %{ $R{report} }) {
         for my $value (sort keys %{ $R{report}{$kind} }) {
@@ -366,7 +490,7 @@ sub write_report {
     write_bytes("$dir/report", $report, mode => 0600);
     write_bytes("$dir/map", join('', map { "$_ $R{new}{$_} $R{type}{$_}\n" }
                                      grep { defined $R{type}{$_} } sort keys %{ $R{new} }), mode => 0600);
-    for my $kind (sort grep { $_ ne 'remapped' && $_ ne 'accepted' } keys %{ $R{report} }) {
+    for my $kind (sort grep { !/\A(?:remapped|accepted|option)\z/ } keys %{ $R{report} }) {
         print "$PROG: listed $kind: " . scalar(keys %{ $R{report}{$kind} }) . "\n";
     }
     return;
@@ -376,11 +500,10 @@ sub write_report {
 
 # One `git cat-file --batch` for the whole run: a history is tens of thousands of
 # objects, too many for a spawn each and too large to capture at once. Pinned as
-# pinned_git pins: no replace refs, no grafts, no inherited shallow file, and no
-# inherited GIT_DIR pointing it at another repository.
+# pinned_git pins: no replace refs, no grafts, no inherited shallow file.
 sub cat_file_batch {
     my ($dest) = @_;
-    delete local @ENV{@CWF::Common::GIT_LOCATION_VARS, 'GIT_SHALLOW_FILE'};
+    delete local $ENV{GIT_SHALLOW_FILE};
     local $ENV{GIT_GRAFT_FILE} = '/dev/null';
     IPC::Open2::open2(my $out, my $in, 'git', '-C', $dest, '--no-replace-objects', 'cat-file', '--batch');
     binmode $in;
@@ -497,6 +620,8 @@ sub rewrite_commit {
             push @out, [parent => $R{new}{$v} // rewrite_object($v)];
         } elsif ($k =~ /\A(?:gpgsig|gpgsig-sha256|mergetag)\z/) {
             note('signature-dropped', $id);
+        } elsif ($o{identities} && $k =~ /\A(?:author|committer)\z/ && defined $v) {
+            push @out, [$k => identity_of($v, $id)];
         } else {
             push @out, $f;
         }
@@ -513,13 +638,59 @@ sub rewrite_tag {
     my @out;
     for my $f (@$h) {
         if    ($f->[0] eq 'object') { push @out, [object => rewrite_object($f->[1])] }
-        elsif ($f->[0] eq 'tag')    { push @out, [tag => transform_ref($f->[1])] }
+        elsif ($f->[0] eq 'tag')    { push @out, [tag => transform_ref($f->[1], "tag object $id")] }
+        elsif ($o{identities} && $f->[0] eq 'tagger' && defined $f->[1]) {
+            push @out, [tagger => identity_of($f->[1], $id)];
+        }
         else                        { push @out, $f }
     }
     if (defined $msg && $msg =~ s/^-----BEGIN (?:PGP|SSH) SIGNATURE-----\n.*\z//ms) {
         note('signature-dropped', $id);
     }
     return $R{new}{$id} = write_object('tag', join_headers(\@out, defined $msg ? transform_text($msg) : undef));
+}
+
+# ---- identities --------------------------------------------------------------------
+
+sub identity_of {
+    my ($value, $id) = @_;
+    my $new = transform_identity($value, $id);
+    note('identity', $id) if $new ne $value;
+    return $new;
+}
+
+# An author, committer or tagger: the name and the address (the last `<…>`)
+# redacted each on its own, the time and zone after it kept byte for byte.
+sub transform_identity {
+    my ($value, $id) = @_;
+    stop("an identity in object $id spans lines") if $value =~ /\n/;
+    stop("an identity in object $id is not UTF-8 text, which this tool cannot redact; convert that "
+       . "history's encoding first") unless is_text($value);
+    my ($name, $addr, $rest) = $value =~ /\A(.*)<([^<>]*)>([^<>]*)\z/s;
+    unless (defined $rest) {
+        stop("an identity in object $id is malformed and holds text the scrub would change")
+            if redact_part($value) ne $value;
+        return $value;
+    }
+    my ($nn, $na) = (redact_part($name), redact_part($addr));
+    return $value if $nn eq $name && $na eq $addr;
+    my $new = "$nn<$na>";
+    stop("an identity in object $id would be rewritten to a malformed one")
+        unless $new =~ /\A[^<>\n]*<[^<>\n]*>\z/;
+    return "$new$rest";
+}
+
+# One name or address, once per distinct value (each is a scanner run). A
+# changed part loses any `<` or `>` (the scanner writes an unnamed term as
+# `<private>`), which would break the identity's syntax.
+sub redact_part {
+    my ($part) = @_;
+    return $part unless length $part;
+    return $R{ident}{$part} //= do {
+        my ($out, $why) = CWF::Privacy::fix_clear($R{dest}, $part, locs => $R{locs}, state => $R{state});
+        stop("the transform failed ($why)") unless defined $out;
+        $out eq $part ? $out : $out =~ tr/<>//dr;
+    };
 }
 
 # ---- trees -------------------------------------------------------------------------
@@ -627,7 +798,7 @@ sub round_rec {
 # caller passes the result to the library parser that judges that record.
 sub reseal {
     my ($octets, $identity) = @_;
-    my @l = map { s/\n\z//r } split /^/, $octets;
+    my @l = lines_of($octets);
     pop @l;
     return join('', map { "$_\n" } @l) . 'digest ' . CWF::ArtefactHelpers::record_digest($identity, \@l) . "\n";
 }
@@ -940,10 +1111,15 @@ sub set_path {
 
 # ---- text --------------------------------------------------------------------------
 
+sub is_text {
+    my ($octets) = @_;
+    return $octets !~ /\0/ && eval { decode_text($octets); 1 };
+}
+
 # Locations and terms fixed, then object names remapped. Binary content is left.
 sub transform_text {
     my ($octets) = @_;
-    return $octets if $octets =~ /\0/ || !eval { decode_text($octets); 1 };
+    return $octets unless is_text($octets);
     my ($out, $why) = CWF::Privacy::fix_clear($R{dest}, $octets, locs => $R{locs}, state => $R{state});
     stop("the transform failed ($why)") unless defined $out;
     $out =~ s{($PROTECTED)|$HEX_RUN}{ defined $1 ? $1 : remap_hex($2) }ge;
@@ -979,13 +1155,14 @@ sub own_location_finding {
 }
 
 # A ref name, or the name a tag object carries. A label may hold spaces, which
-# a ref cannot: its words are joined with '-', and git judges the result.
+# a ref cannot: its words are joined with '-', and git judges the result. A stop
+# shows $what holds the name, never the name.
 sub transform_ref {
-    my ($name) = @_;
+    my ($name, $what) = @_;
     my $new = join '/', map { transform_name($_) =~ s/\s+/-/gr } split m{/}, $name;
     return $new if $new eq $name;
     my (undef, $c) = capture_git({ stderr => 'capture' }, 'check-ref-format', '--allow-onelevel', $new);
-    stop('a ref name would be rewritten to one git refuses: ' . display($new)) if $c;
+    stop("the name of $what would be rewritten to one git refuses") if $c;
     return $new;
 }
 
@@ -1059,28 +1236,27 @@ sub verify {
     my $scan = history_scan($dest, $state);
     push @fail, $scan->{ran} ? (map { 'finding: ' . CWF::Privacy::finding_line($_) } @{ $scan->{findings} })
                              : $scan->{broken};
-    my ($report) = read_bytes("$dest/.git/cwf-history-scrub/report");
-    my %listed;
-    for my $line (split /\n/, $report // '') {
-        my ($k, $v) = split /\t/, $line, 2;
-        $listed{$k}{$v} = 1;
-    }
-    push @fail, verify_acceptances($dest, $listed{accepted} || {});
+    my ($listed, $rewritten, @bad) = read_scrub_files($dest);
+    push @fail, @bad;
+    push @fail, verify_acceptances($dest, $listed->{accepted} || {});
     my ($objs, $c) = pinned_git($dest, 'rev-list', '--objects', '--all');
     push @fail, 'git rev-list failed' if $c;
     $R{old} = [sort map { (split / /)[0] } split /\n/, $objs // ''];
-    for my $abbr (sort keys %{ $listed{remapped} || {} }) {
+    for my $abbr (sort keys %{ $listed->{remapped} || {} }) {
         push @fail, "a remapped name does not resolve to one reachable object: $abbr"
             unless candidates($abbr) == 1;
     }
+    push @fail, map { "an old commit or tag is still reachable: $_" } grep { candidates($_) } @$rewritten;
     cat_file_batch($dest);
-    my %listed_path = map { %{ $listed{$_} || {} } } qw(binding-failed-before unsealed-record);
+    my %listed_path = map { %{ $listed->{$_} || {} } } qw(binding-failed-before unsealed-record);
     my %seen;
-    for my $root (verify_roots($dest)) {
+    my ($roots, $values) = verify_roots($dest, $listed->{option}{identities});
+    for my $root (@$roots) {
         push @fail, check_tree($root, '', \%seen, \%listed_path);
         push @fail, check_manifest($root, \%listed_path);
     }
     close_batch();
+    push @fail, check_values($dest, $state, $values);
     my ($fout, $fc, undef, $ferr) = capture_git({ chdir => $dest, stderr => 'capture' },
                                                 'fsck', '--full', '--unreachable', '--no-reflogs',
                                                 '--no-progress');
@@ -1097,6 +1273,94 @@ sub verify {
         . "acceptance line was checked against the ledger, every remapped name resolves, every "
         . "binding verifies, no old object remains, git fsck is clean\n";
     return 0;
+}
+
+# The report (kind => value => 1) and the old ids of every commit and tag the
+# map lists as rewritten, then a failure for each file missing or malformed,
+# named by file and line number, never by the line.
+sub read_scrub_files {
+    my ($dest) = @_;
+    my $dir = "$dest/.git/cwf-history-scrub";
+    my (%listed, @rewritten, @fail);
+    my ($report, $rwhy) = read_bytes("$dir/report");
+    push @fail, "the report cannot be read ($rwhy)" unless defined $report;
+    my $n = 0;
+    for my $line (lines_of($report // '')) {
+        $n++;
+        my ($k, $v) = $line =~ /\A([a-z][a-z-]*)\t([^\n]+)\z/;
+        if (!defined $k || ($k eq 'option' && $v ne 'identities')) {
+            push @fail, "the report is malformed at line $n";
+            next;
+        }
+        $listed{$k}{$v} = 1;
+    }
+    my ($map, $mwhy) = read_bytes("$dir/map");
+    push @fail, "the map cannot be read ($mwhy)" unless defined $map;
+    $n = 0;
+    for my $line (lines_of($map // '')) {
+        $n++;
+        my ($old, $new, $type) = $line =~ /\A([0-9a-f]{40}) ([0-9a-f]{40}) (commit|tree|blob|tag)\z/;
+        if (!defined $old) {
+            push @fail, "the map is malformed at line $n";
+            next;
+        }
+        push @rewritten, $old if $new ne $old && ($type eq 'commit' || $type eq 'tag');
+    }
+    return (\%listed, \@rewritten, @fail);
+}
+
+# What the history scan does not read, scanned once, as a commit message is,
+# against the acceptance record at HEAD: every ref name, the branch a symbolic
+# HEAD names (an unborn one is no ref) and the header values given. A failure
+# names the object, never the value.
+sub check_values {
+    my ($dest, $state, $headers) = @_;
+    my @fail;
+    if (!(pinned_git($dest, 'rev-parse', '--verify', '-q', 'HEAD'))[1]) {
+        # The scan reads the index's record; only HEAD's was checked against the ledger.
+        my (undef, $c) = pinned_git($dest, 'diff-index', '--cached', '--quiet', 'HEAD', '--', $ALLOW);
+        push @fail, $c == 1 ? "$ALLOW in the index is not the one at HEAD"
+                  : $c      ? 'git diff-index failed' : ();
+    } else {
+        my ($out, $c) = pinned_git($dest, 'ls-files', '--cached', '--', $ALLOW);
+        push @fail, $c ? 'git ls-files failed' : length($out // '') ? "$ALLOW is in the index with no HEAD" : ();
+    }
+    my @values = map { [$_, $headers->{$_}] } sort keys %$headers;
+    my ($refs, $rc) = pinned_git($dest, 'for-each-ref', '--format=%(objectname) %(refname)');
+    push @fail, 'git for-each-ref failed' if $rc;
+    for my $ref (split /\n/, $refs // '') {
+        my ($id, $name) = split / /, $ref, 2;
+        push @values, [$name, "the name of a ref to object $id"];
+    }
+    my ($head, $hc) = pinned_git($dest, 'symbolic-ref', '-q', 'HEAD');
+    push @fail, 'git symbolic-ref failed' if $hc && $hc != 1;
+    push @values, [$head =~ s/\n\z//r, 'the name of the branch HEAD names'] unless $hc;
+
+    my (@lines, @what);
+    for my $v (@values) {
+        my ($value, $what) = @$v;
+        if ($value =~ /\n/ || !is_text($value)) {
+            push @fail, "$what is not one line of text";
+            next;
+        }
+        # `i:` so no line is the scanner's scissors line.
+        push @lines, "i:$value\n";
+        push @what, $what;
+    }
+    return @fail unless @lines;
+    my $file = "$dest/.git/cwf-history-scrub/values";
+    write_bytes($file, join('', @lines), mode => 0600);
+    my $r = eval { CWF::Privacy::scan($dest, $state, 'message', file => $file) };
+    my $e = $r ? undef : $@;
+    unlink $file;
+    die $e if $e;
+    return (@fail, $r->{broken} // 'the scan of names and headers did not run') unless $r->{ran};
+    for my $f (@{ $r->{findings} }) {
+        my $what = $f->{line} ? $what[ $f->{line} - 1 ] : undef;   # line 0: the scanner gave none
+        push @fail, ($what // 'a name or header') . ' holds a finding: '
+                  . ($f->{rule} // 'unknown rule') . " [id $f->{id}]";
+    }
+    return @fail;
 }
 
 # Every acceptance line at DEST's HEAD is one the rewrite checked against the
@@ -1117,26 +1381,44 @@ sub verify_acceptances {
 }
 
 # Every root tree in DEST: each commit's, and each a ref names directly or
-# through tags (a review round's kept end tree).
+# through tags (a review round's kept end tree); beside them, every header line
+# of those commits and tags that holds text (a tag's own name among them), and
+# with $identities each identity value, with what first holds it.
 sub verify_roots {
-    my ($dest) = @_;
-    my @roots;
+    my ($dest, $identities) = @_;
+    my (@roots, %value);
+    my $take = sub {
+        my ($raw, $id) = @_;
+        my ($h) = split_headers($raw);
+        for my $f (@$h) {
+            my ($k, $v) = ($f->[0], $f->[1] // '');
+            if ($k =~ /\A(?:author|committer|tagger)\z/) {
+                $value{$v} //= "an identity in object $id" if $identities;
+            } elsif ("$k $v" !~ /\A(?:(?:tree|parent|object) [0-9a-f]{40}|type (?:commit|tree|blob|tag))\z/) {
+                # Judged by value too: git fsck accepts a commit header named `type` holding any text.
+                $value{$_} //= "a header in object $id" for split /\n/, "$k $v";
+            }
+        }
+    };
     for my $commit (grep { length } split /\n/, (pinned_git($dest, 'rev-list', '--all'))[0] // '') {
-        my ($tree) = (read_object($commit))[1] =~ /\Atree ([0-9a-f]{40})/;
+        my $raw = (read_object($commit))[1];
+        my ($tree) = $raw =~ /\Atree ([0-9a-f]{40})/;
         push @roots, $tree if defined $tree;
+        $take->($raw, $commit);
     }
     my ($refs) = pinned_git($dest, 'for-each-ref', '--format=%(objectname) %(objecttype)');
     for my $ref (split /\n/, $refs // '') {
         my ($id, $type) = split / /, $ref;
         my %tag_seen;
         while ($type eq 'tag' && !$tag_seen{$id}++) {
-            ($id, $type) = (read_object($id))[1] =~ /\Aobject ([0-9a-f]{40})\ntype (\w+)\n/
-                or last;
+            my $raw = (read_object($id))[1];
+            $take->($raw, $id);
+            ($id, $type) = $raw =~ /\Aobject ([0-9a-f]{40})\ntype (\w+)\n/ or last;
         }
         push @roots, $id if $type eq 'tree';
     }
     my %u;
-    return grep { !$u{$_}++ } @roots;
+    return ([grep { !$u{$_}++ } @roots], \%value);
 }
 
 # Every binding in the tree at $prefix, but those listed as failing before.

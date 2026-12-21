@@ -2,6 +2,19 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 331: add refs and identity options to history scrub
+
+### Status: Complete (2026-12-21)
+### Impact: A history scrub had to cover every ref and left author, committer and tagger lines as they were; it can now cover chosen refs and redact those lines, and verify checks more of what it vouches for.
+
+### Changes
+- `cwf-history-scrub rewrite --refs-from=FILE` keeps only the listed refs and prunes the rest before anything is scanned.
+- `--identities` redacts listed terms in author, committer and tagger lines, keeping time and zone; `verify` then checks every identity, also when run alone later.
+- `verify` now also fails, with or without the options, on a term in a ref name or object header, a missing or malformed report or map, an index acceptance record that differs from HEAD's, and a rewritten commit or tag still reachable.
+- A detached `HEAD` is rewritten like a ref, a symbolic one follows its branch's new name, and an inherited `GIT_DIR` is ignored.
+- Known gap: the history scan can miss a private file name when another path has the same content (in the backlog).
+- 2.2 active hours against 6.4 estimated.
+
 ## Task 330: stop cancelled tasks blocking task inference
 
 ### Status: Complete (2026-12-20)

@@ -483,7 +483,7 @@
     "cwf-history-scrub" : {
       "path" : ".cwf/scripts/command-helpers/cwf-history-scrub",
       "permissions" : "0500",
-      "sha256" : "67c0dba23dc2b6d9f89055148af8969ae235165b75d1e69977e8526d99e3f8e8"
+      "sha256" : "b0d328b8563bc3b48e1b54aa4821da2d214a7c4aa0a785871eb5f0134bdb7907"
     },
     "cwf-review-round-discard" : {
       "path" : ".cwf/scripts/command-helpers/cwf-review-round-discard",
