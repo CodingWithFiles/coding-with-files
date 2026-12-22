@@ -354,19 +354,20 @@ sub status_record_fields {
 # 4 KiB PATH_MAX stay inside the 1 MiB ARG_MAX of macOS, the smallest we run on.
 my $ARGV_BATCH = 200;
 
-# Of @$paths (relative to $root), those whose bytes on disk differ from HEAD's
-# blob, or that are absent, not a regular file, or not a regular file at HEAD:
+# Of @$paths (relative to $root), those whose bytes on disk differ from their
+# blob at $commit (default HEAD), or that are absent, not a regular file, or not
+# a regular file there:
 # ({ path => 1 }, undef), or (undef, $why). It hashes the bytes, because a
 # `git status` trusts the stat cache, which an index flag (skip-worktree,
 # assume-unchanged), core.checkStat, core.trustctime or an fsmonitor can mute.
 # The same rule as security-review-changeset's staged_as_on_disk.
 sub paths_differing_from_head {
-    my ($root, $git_prefix, $paths) = @_;
+    my ($root, $git_prefix, $paths, $commit) = @_;
     my @git = ({ chdir => $root, stderr => 'discard' }, @$git_prefix, '--literal-pathspecs');
     my (%differs, %blob);
     my @rest = @$paths;
     while (my @batch = splice @rest, 0, $ARGV_BATCH) {
-        my ($tree, $tc, $td) = capture_git(@git, 'ls-tree', '-z', 'HEAD', '--', @batch);
+        my ($tree, $tc, $td) = capture_git(@git, 'ls-tree', '-z', $commit // 'HEAD', '--', @batch);
         return (undef, git_failed('ls-tree', $tc, $td)) if $tc;
         for my $r (grep { length } split /\0/, $tree) {
             my ($mode, $type, $sha, $path) = $r =~ /\A(\d+) (\w+) ([0-9a-f]+)\t(.+)\z/s

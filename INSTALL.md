@@ -669,6 +669,11 @@ artefact), so CwF and your project can each run hooks without replacing the othe
   records it in `.privgrep-allow` and in this repository's ledger under `~/.cwf/privacy/`
   (one directory per repository, named as Claude Code names its project directories).
   `cwf-privacy-accept --revoke=<id>` takes an acceptance back out of that ledger.
+  `commit-msg.d/16-cwf-closure` runs the closure gate (`cwf-commit-closure-check`): it
+  refuses a commit that would close a reviewed phase over unreviewed work or unresolved
+  findings, a task's squash that does not match its reviewed checkpoints branch, and a
+  change that takes a v2.2 task out of review. Every other commit passes. A refusal
+  prints its cause and what to do; CwF has no option to skip it.
 - **Told at session start.** Each time an agent session starts (or resumes, clears,
   compacts or forks), you are shown a note if git here would not run CwF's hooks: no
   hooks path, an override, CwF's copies missing, differing or displaced, or hooks of

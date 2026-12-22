@@ -153,9 +153,9 @@ if (my $err = $@) {
 # A Finished phase ends at its checkpoint commit (Task 327 c- D4). A closed
 # phase's agent close is settled, so its line is not repeated; any other owner
 # question (an open finding on its own tip seal) still asks.
-my $closed;
+my ($closed, $unclosed_why);
 if ($status eq 'Finished') {
-    $closed = eval { CWF::Seal::phase_closed($task_info, "$current_phase.md") };
+    ($closed, $unclosed_why) = eval { CWF::Seal::phase_close_state($task_info, "$current_phase.md") };
     if (my $e = $@) {
         refusal_exit($e) if CWF::TaskState::is_refusal($e);
         print "ask-user\nthe closed-phase check could not run: " . one_line($e) . "\n";
@@ -197,7 +197,9 @@ if ($status eq 'Finished') {
     # phase its type lacks. Only the stem is interpolated, and only for a v2.1
     # layout: v2.0 stems (plan, design, ...) are not skill names.
     unless (defined $closed) {
-        print "continue\nThe phase is Finished but not yet committed: commit the phase (cwf-checkpoint-commit)\n";
+        print "continue\nThe phase is Finished but not yet committed: commit the phase (cwf-checkpoint-commit)"
+            . (defined $unclosed_why ? ' (its last checkpoint commit does not close it: '
+                                       . one_line($unclosed_why) . ')' : '') . "\n";
         exit 0;
     }
     my $layout = CWF::TaskLayout::resolve($task_dir, $task_info->{type});

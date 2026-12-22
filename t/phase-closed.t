@@ -58,7 +58,11 @@ sub repo {
     return ($repo, { full_path => $tdir, num => '7' });
 }
 sub commit { my ($subject) = @_; git('commit', '-q', '--allow-empty', '-m', $subject); git('rev-parse', 'HEAD') }
-sub closed { CWF::Seal::phase_closed(@_) }
+sub closed {
+    my @r = CWF::Seal::phase_close_state(@_);
+    is(scalar(@r), 2, 'phase_close_state: two values') if @r != 2;
+    return $r[0];
+}
 
 subtest 'v2.2 task' => sub {
     my ($repo, $task) = repo('2.2');
@@ -85,6 +89,29 @@ subtest 'v2.2 task' => sub {
     git('checkout', '-q', 'main');
     git('merge', '-q', '--no-ff', '-m', 'merge side', 'side');
     ok(!defined closed($task, 'f-implementation-exec.md'), 'the subject only on a side branch: not closed');
+    chdir $orig;
+};
+
+subtest 'closed means the gate accepts that commit (Task 333)' => sub {
+    my ($repo, $task) = repo('2.2');
+    git('add', '-A');
+    commit('task');
+    my $state = sub { [CWF::Seal::phase_close_state($task, $F{ $_[0] })] };
+    is_deeply($state->('f'), [undef, undef], 'no checkpoint: no cause');
+    CWF::Seal::seal_waiver($task, 'f', git('rev-parse', 'HEAD'));
+    commit('Task 7: Complete implementation exec phase');
+    my $g = commit('Task 7: Complete testing exec phase');
+    is_deeply($state->('g'), [$g, undef], 'nothing to review: its checkpoint alone closes it');
+    write_file("$repo/lib/x.pm", "2\n");
+    git('add', 'lib/x.pm');
+    $g = commit('Task 7: Complete testing exec phase');
+    my $got = $state->('g');
+    ok(!defined $got->[0], 'over unreviewed work: not closed');
+    like($got->[1], qr/work changed .*lib\/x\.pm/, '...and the cause names the path');
+    CWF::Seal::seal_waiver($task, 'g', git('rev-parse', 'HEAD'));
+    like($state->('g')->[1], qr/a later review or waiver \([0-9a-f]{7}\) reopened it/, 'a later own seal reopens it');
+    $g = commit('Task 7: Complete testing exec phase');
+    is_deeply($state->('g'), [$g, undef], 'a second checkpoint closes it again');
     chdir $orig;
 };
 

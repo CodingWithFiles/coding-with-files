@@ -2,6 +2,40 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 333: closure gate bypassed without checkpoint commit
+
+### Status: Complete (2026-12-22)
+### Impact: A plain `git commit` could close a reviewed phase over work no review or waiver covered; it is now refused when it is made, and one made past the hook does not read as closed.
+
+### Changes
+- A new `commit-msg` hook part, `16-cwf-closure`, applies the closure gate to any `git commit` that closes a reviewed phase or squashes a task, and refuses a phase file's change to a format that keeps no review rounds. A refusal names the cause and one thing to do.
+- `workflow-manager control` and `cwf-checkpoint-commit` read a phase as closed only where the gate accepts its checkpoint commit, and `control` says why when it does not.
+- A phase with nothing to review now reads as closed, so `control` names the next phase.
+- A finding deferred to `BACKLOG.md` needs its entry in the commit that closes the phase.
+- A commit message that quotes a checkpoint subject at the start of a line is judged as closing that phase; reword the line if it is refused.
+- Existing installs get the hook part as INSTALL.md § 4 describes. The ways git offers past a hook are listed in `checkpoint-commit.md`.
+- A plain commit takes about 0.08 s longer.
+- 2.1 active hours against 6.7 estimated.
+
+### Retired Backlog Items
+#### Closure gate is bypassed by committing a phase without cwf-checkpoint-commit
+
+<!-- UID: HUaxHfWnofqnZTbmUFF_vw -->
+
+The closure gate (`closure_refusal`) runs only from `cwf-checkpoint-commit` and `cwf-set-status`. A phase committed with plain `git commit`, with its Status set to Finished, escapes every closure check: post-round changes, unresolved findings and, after Task 305, the agent-close integrity steps. `cwf-manage validate` judges committed phases from records only, because a round's end tree is not reachable after the task's squash.
+
+Task 305's c- security review (round 2) raised it for the agent close. It predates that task. A candidate fix is a pre-commit check, through the existing git-hook dispatcher, that runs the closure gate whenever a commit sets a v2.2 phase Finished.
+
+#### control reports a committed phase as uncommitted when it had nothing to review
+
+<!-- UID: kO2t5dgbCQ0_4FKzzTSycQ -->
+
+In Task 332, g- changed nothing under review, so it needed no review round and `cwf-checkpoint-commit` closed it. `workflow-manager control --current-phase=g-testing-exec` then still printed "The phase is Finished but not yet committed: commit the phase", and named no next phase.
+
+Cause, from reading the code: `CWF::Seal::phase_closed` accepts a checkpoint commit of a reviewed phase only above one of that phase's own seals. A phase with an empty range has none.
+
+Fix: accept the checkpoint when the chain has no work under review between its tip and that commit. A hand-made subject over unreviewed work must still not close a phase. Check the other callers of `phase_closed` for the same case.
+
 ## Task 332: history scan misses reused content file names
 
 ### Status: Complete (2026-12-21)

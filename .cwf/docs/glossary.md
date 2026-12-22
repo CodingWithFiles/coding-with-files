@@ -829,10 +829,16 @@ The refusal that stands between a review round and a **phase** being marked Fini
 `cwf-checkpoint-commit` and `cwf-set-status` both exit 4, before writing the status, for a
 phase that keeps rounds (`b`, `c`, `d`, `f`, `g`, `j`) when the chain's tip review
 [seal](#seal) has unresolved findings, or when any work under review (working tree,
-index, or an untracked file below the top level) differs from the tip. Each refusal prints its cause and
-one route: commit with `cwf-seal work` and run a review round, or the owner's
+index, or an untracked file below the top level) differs from the tip, other than in the
+masked lines of a plan phase's own file, or of `j-`'s after its seal (see [Content after
+the round, and unresolved
+findings](skills/checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024)).
+Each refusal prints its cause and one route: commit with `cwf-seal work` and run a review round, or the owner's
 `cwf-seal waive` ([code-review waiver](#code-review-waiver)). An unchanged phase closes
-with no round and no question. Stated in full in
+with no round and no question. CwF's `commit-msg` [hook part](#hook-part) applies the same
+gate to any `git commit` that closes a phase or squashes a task, and a phase reads as
+closed only where the gate accepts its checkpoint commit. Stated in full, with the gaps
+that remain, in
 [The closure gate](skills/checkpoint-commit.md#the-closure-gate). Only when a v2.1 phase
 is migrated to v2.2 is there a second owner route past a refusal: the
 [closure waiver](#closure-waiver-migration). Not to be confused with the checkpoint's

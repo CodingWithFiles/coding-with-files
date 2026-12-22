@@ -2670,6 +2670,7 @@ declined security finding), C<flag> or C<fix>, in that order. A verified Waived 
 classes. No round, or a latest round with no usable record, is the empty list:
 the other clauses govern those. A C<resolutions> record that is present but does
 not verify B<dies> naming its cause, as does an owner record that cannot be read.
+C<commit =E<gt> $sha> reads C<BACKLOG.md> as that commit holds it.
 C<closure_refusal> and C<workflow-manager control> both call this.
 
 =cut
@@ -2704,7 +2705,7 @@ sub finding_resolution_refusal {
     die "the resolutions record of round $latest->{key} was deleted after it was staged\n"
         if !$res && known_to_git($task_dir, resolutions_path($task_dir, $letter, $latest->{key}));
     my @flags = $res ? @{ $res->{flags} } : ();
-    my $uids  = grep({ $_->{resolution} eq 'backlog' } @flags) ? backlog_uids($file_path) : {};
+    my $uids  = grep({ $_->{resolution} eq 'backlog' } @flags) ? backlog_uids($file_path, $o{commit}) : {};
 
     # A round holding a decline is settled finding by finding (Task 312.3, c- DD4):
     # one decline must not close a lens with other findings open. A round with
@@ -2866,16 +2867,25 @@ sub phase_review_audit {
 # Exported as backlog_uids: cwf-record-finding-resolution checks a flag's UID
 # against the same file, found the same way, as the gate that reads it.
 sub backlog_uids {
-    my ($file_path) = @_;
+    my ($file_path, $commit) = @_;
     require CWF::Backlog;
     my ($root, $code) = CWF::Common::capture_git(
-        { chdir => dirname(File::Spec->rel2abs($file_path)), stderr => 'discard' },
+        { chdir => dirname(File::Spec->rel2abs($file_path)), stderr => 'discard',
+          unset => [@CWF::Common::GIT_LOCATION_VARS] },    # set in a commit hook
         'rev-parse', '--show-toplevel');
     chomp $root;
     die "no repository root to find BACKLOG.md in\n" unless $code == 0 && length $root;
     my $path = "$root/BACKLOG.md";
-    return {} unless -e $path;
-    my ($tree, $errs) = eval { CWF::Backlog::parse_backlog_tree($path) };
+    my $octets;
+    if (defined $commit) {
+        require CWF::Seal;
+        $octets = CWF::Seal::blob_at($root, $commit, 'BACKLOG.md') // return {};
+    }
+    elsif (!-e $path) { return {} }
+    my ($tree, $errs) = eval {
+        defined $octets ? CWF::Backlog::parse_tree_string($octets, 'backlog', $path)
+                        : CWF::Backlog::parse_backlog_tree($path);
+    };
     die 'BACKLOG.md cannot be read (' . one_line($@) . ")\n" unless $tree;
     die "BACKLOG.md does not parse (" . scalar(@$errs) . " error(s))\n" if @$errs;
     return { map { $_ => 1 } CWF::Backlog::valid_uids($tree) };
@@ -3240,8 +3250,9 @@ sub round_limit_text {
 
 # The phase's round count, the one count the run boundary and the limit rule
 # share (Task 305): ({runs, counted_runs, counted}, undef) or (undef, $cause).
+# $seals: count these (CWF::Seal::records' answer at a commit), not HEAD's.
 sub _round_count {
-    my ($task_dir, $family, $letter, $file_path, $version) = @_;
+    my ($task_dir, $family, $letter, $file_path, $version, $seals) = @_;
     # Task 324 (c- D4): every review seal of the phase, passing or not, since the
     # chain's newest passing waiver seal (at the signing level in force: a
     # failing waiver lifts no limit); oldest first, each with its round record
@@ -3253,7 +3264,7 @@ sub _round_count {
     # "rounds uncountable", and a task not yet committed has no rounds.
     require CWF::Seal;
     my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'round'));
-    my $recs = eval {
+    my $recs = $seals // eval {
         my $ctx = CWF::Seal::task_context({ full_path => $task_dir, num => $num }, start => 0);
         CWF::Seal::records($ctx, CWF::Seal::chain_of($letter), CWF::Seal::level($ctx->{root}));
     };
@@ -3296,12 +3307,12 @@ sub at_limit {
 # the rounds once. Croaks when $family is not the
 # letter's own: two adjacent string arguments are easily swapped.
 sub _at_limit {
-    my ($task_dir, $family, $letter, $file_path) = @_;
+    my ($task_dir, $family, $letter, $file_path, $seals) = @_;
     my $version = CWF::TaskPath::detect_format($task_dir);
     return (0) unless shared_rounds($version) && keeps_rounds($version, $letter);
     croak "at_limit: family '$family' is not phase $letter\'s"
         unless ($family // '') eq (round_family($letter, $task_dir) // '');
-    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version);
+    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version, $seals);
     die "the rounds cannot be counted ($cause)\n" unless $c;
     return (0, $c) unless @{ $c->{counted_runs} };
     my $rec = $c->{counted_runs}[-1]{record};
@@ -3397,7 +3408,9 @@ lookup and the deleted-record check (no git is spawned): the status walk and
 C<validate> run that way. At g-, any C<applied> flag is an owner C<flags> answer;
 C<closed_under_old_rule =E<gt> 1> limits that to security findings. C<validate>
 passes it for every g- phase, so g- phases closed before Task 327 stay valid; the
-closure gate applies the new rule when a phase closes. Any other C<%opt> key dies.
+closure gate applies the new rule when a phase closes. C<seals> and C<commit>
+judge the phase as of a commit (Task 333): the chain's seals read there, and the
+C<BACKLOG.md> it holds. Any other C<%opt> key dies.
 
 A clean round at the limit, or a binding owner waiver, is C<not-at-limit>: the
 existing rules govern both.
@@ -3406,8 +3419,8 @@ existing rules govern both.
 
 sub limit_decision {
     my ($task_dir, $family, $letter, $file_path, %opt) = @_;
-    check_named_args('limit_decision', \%opt, [], [qw(records_only closed_under_old_rule)]);
-    my ($at, $c) = eval { _at_limit($task_dir, $family, $letter, $file_path) };
+    check_named_args('limit_decision', \%opt, [], [qw(records_only closed_under_old_rule seals commit)]);
+    my ($at, $c) = eval { _at_limit($task_dir, $family, $letter, $file_path, $opt{seals}) };
     if ($@) {
         my ($e, $condition) = _at_limit_failure($@);
         return ('owner', {condition => $condition, detail => _one_cause($e)});
@@ -3415,6 +3428,7 @@ sub limit_decision {
     return ('not-at-limit') unless $at;
     my @r = eval { _limit_decision(task_dir => $task_dir, family => $family, letter => $letter,
                                    file_path => $file_path, records_only => $opt{records_only},
+                                   commit => $opt{commit},
                                    closed_under_old_rule => $opt{closed_under_old_rule}, count => $c) };
     return ('owner', {condition => 'unreadable', detail => _one_cause($@)}) if $@;
     $r[1]{detail} = _one_cause($r[1]{detail}) if $r[0] eq 'owner';
@@ -3430,7 +3444,7 @@ sub limit_owner_text {
 sub _limit_decision {
     my (%arg) = @_;
     check_named_args('_limit_decision', \%arg, [qw(task_dir family letter file_path count)],
-                     [qw(records_only closed_under_old_rule)]);
+                     [qw(records_only closed_under_old_rule commit)]);
     my ($task_dir, $family, $letter, $file_path, $records_only, $c, $closed_old)
         = @arg{qw(task_dir family letter file_path records_only count closed_under_old_rule)};
     my $owner = sub { ('owner', {condition => $_[0], detail => $_[1]}) };
@@ -3503,7 +3517,7 @@ sub _limit_decision {
     unless ($records_only) {
         # Step 7, measured: a backlog flag's entry exists.
         if (grep { $_->{resolution} eq 'backlog' } values %flagged) {
-            my $uids = backlog_uids($file_path);
+            my $uids = backlog_uids($file_path, $arg{commit});
             if (my ($f) = grep { $_->{resolution} eq 'backlog' && !$uids->{ $_->{uid} } }
                           values %flagged) {
                 my ($lens, $n) = @{ $label{"$f->{lens} $f->{finding}"} };

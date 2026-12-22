@@ -10812,17 +10812,6 @@ Below the review-round limit, `cwf-record-finding-resolution --resolution=backlo
 
 Decide whether a security finding should need an owner act to settle at every round, not only at the limit.
 
-## Task: Closure gate is bypassed by committing a phase without cwf-checkpoint-commit
-
-### UID: HUaxHfWnofqnZTbmUFF_vw
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 305 design review (c-design-plan.md), round 2
-
-The closure gate (`closure_refusal`) runs only from `cwf-checkpoint-commit` and `cwf-set-status`. A phase committed with plain `git commit`, with its Status set to Finished, escapes every closure check: post-round changes, unresolved findings and, after Task 305, the agent-close integrity steps. `cwf-manage validate` judges committed phases from records only, because a round's end tree is not reachable after the task's squash.
-
-Task 305's c- security review (round 2) raised it for the agent close. It predates that task. A candidate fix is a pre-commit check, through the existing git-hook dispatcher, that runs the closure gate whenever a commit sets a v2.2 phase Finished.
-
 ## Task: Share the v2.2 round test fixture
 
 ### UID: AVaPwu3iLe0bwNnLPRd22Q
@@ -11642,15 +11631,52 @@ Reproduce it first, then pass the option in each such call, and look at the othe
 `git log` and `git status` calls that a gate depends on. Related: "A configured clean filter can
 erase a changed file from the security changeset, its path list and its cap count".
 
-## Task: control reports a committed phase as uncommitted when it had nothing to review
+## Task: A subtask's squash commit never verifies
 
-### UID: kO2t5dgbCQ0_4FKzzTSycQ
+### UID: qjn7Ddvdqa8DjmTdeJP08g
 ### Task-Type: bugfix
 ### Priority: Medium
-### Identified in: Task 332 retrospective (j-retrospective.md)
+### Identified in: Task 333 d-implementation-plan.md
 
-In Task 332, g- changed nothing under review, so it needed no review round and `cwf-checkpoint-commit` closed it. `workflow-manager control --current-phase=g-testing-exec` then still printed "The phase is Finished but not yet committed: commit the phase", and named no next phase.
+After a subtask is squashed onto its parent's branch, `checkpoints-branch-manager verify`
+always refuses it. Reproduced in Task 333 d- with a throwaway repository: parent 7 with a
+passing seal and a checkpoint commit above it, subtask 7.1 closed by a `j` waiver and
+squashed as retrospective § 10.2 says. The refusal is "it does not add task 7.1's
+directory".
 
-Cause, from reading the code: `CWF::Seal::phase_closed` accepts a checkpoint commit of a reviewed phase only above one of that phase's own seals. A phase with an empty range has none.
+Two causes, one behind the other:
 
-Fix: accept the checkpoint when the chain has no work under review between its tip and that commit. A hand-made subject over unreviewed work must still not close a phase. Check the other callers of `phase_closed` for the same case.
+- `CWF::Seal::_squash_mark` stops at the outermost task directory of each added path
+  (`last unless $n eq $num`), which for a subtask is its parent's.
+- With that passed, `_verify_tip` wants the subtask's recorded start to be the squash's
+  parent. A subtask starts at its parent's newest passing seal, and the parent normally
+  has a checkpoint commit above that seal, so the two differ.
+
+So a squashed subtask's phases also never read as closed (`_closed_by_squash` asks the
+same mark), and the commit-time closure check (Task 333) leaves a subtask's squash
+unjudged rather than refuse every one.
+
+Do not fix the first by letting `_squash_mark` look deeper for every caller:
+`find_squash` would then take a subtask's squash as the start of a top-level task branched
+from it, and skip the parent's unreviewed work.
+
+## Task: Closing a phase takes about 90 seconds, mostly repeated git calls
+
+### UID: qFSo0nx_3TegjsDvHEz8gw
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 333 g-
+
+Closing a phase with `cwf-checkpoint-commit` takes 84 to 96 s in this repository, measured
+in Task 333 on d- of that task, on the code before and after it alike. A `git` trace of one
+close shows about 9,500 git calls spread over the whole run. No single call takes more than
+2 s, so the count is the cost.
+
+About 3,000 of the calls are the same one, `git rev-parse --path-format=absolute
+--git-common-dir`, whose answer does not change during a run. The next groups are
+`diff-tree` (about 1,600), `show` (1,550) and `ls-tree` (1,140), which look like one call per
+commit or per task. Five calls that describe the repository are each made about 175 times.
+
+Start by finding who asks for the common directory, and ask once per process and root. Then
+trace again before changing anything else: which step of the close makes the per-commit calls
+has not been checked.

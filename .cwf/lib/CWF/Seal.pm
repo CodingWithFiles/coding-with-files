@@ -148,12 +148,17 @@ my @UNSET = (@CWF::Common::GIT_LOCATION_VARS, qw(XDG_CONFIG_HOME GNUPGHOME));
 # { xdg => 1 } keeps XDG_CONFIG_HOME: the untracked listing reads the owner's
 # global excludes there, and hiding a file gains an agent nothing it lacks
 # already (.git/info/exclude).
-sub _unset { return $_[0]{xdg} ? [grep { $_ ne 'XDG_CONFIG_HOME' } @UNSET] : [@UNSET] }
+# { index => 1 } keeps GIT_INDEX_FILE: in a commit hook that index is the commit
+# (git's own lock file under -a or a pathspec), and the real one is not.
+sub _unset {
+    my %keep = (XDG_CONFIG_HOME => $_[0]{xdg}, GIT_INDEX_FILE => $_[0]{index});
+    return [grep { !$keep{$_} } @UNSET];
+}
 
 # git with history as committed (pinned_git's flags, less --literal-pathspecs:
 # the chain specs are magic pathspecs), location variables dropped and HOME the
 # account's own; dies naming the call on failure, with git's own words when the
-# first argument is { loud => 1 } (the owner's waiver).
+# first argument is { loud => 1 } (the owner's waiver). { stdin => $octets } feeds it.
 sub _git {
     my $o = ref $_[0] eq 'HASH' ? shift : {};
     my ($root, @args) = @_;
@@ -162,14 +167,17 @@ sub _git {
     # (log.showSignature): reading must never write the index or run repo config.
     my ($out, $code, undef, $err) = CWF::Common::capture_git({ chdir => $root,
         stderr => $o->{loud} ? 'capture' : 'discard',
+        defined $o->{stdin} ? (stdin => $o->{stdin}) : (),
         env => { GIT_GRAFT_FILE => '/dev/null', HOME => _home(), GIT_OPTIONAL_LOCKS => '0' },
         unset => _unset($o) },
         '--no-replace-objects', '-c', 'core.hooksPath=/dev/null', '-c', 'log.showSignature=false', @args);
     # { status => 1 }: the exit code is the answer (0 or 1), as for merge-base
     # --is-ancestor. Could-not-run (-1) and killed (-2) are not answers: they die.
     return $code if $o->{status} && ($code == 0 || $code == 1);
-    die "git $args[0] failed (exit $code)" . ($o->{loud} ? ': ' . CWF::Common::printable($err // '') : '') . "\n"
-        if $code;
+    if ($code) {
+        splice @args, 0, 2 while $args[0] eq '-c';
+        die "git $args[0] failed (exit $code)" . ($o->{loud} ? ': ' . CWF::Common::printable($err // '') : '') . "\n";
+    }
     return $out;
 }
 
@@ -274,8 +282,10 @@ sub _origin {
 
 # seals_judge($task) -> the version seals judge it at, or 0 (Task 326 D9): the
 # working-tree headers when they read 2.2, else 2.2 history (first_v22 from the
-# origin) dies a 'format' Refusal; a history read error dies 'history'. Only
-# the history answer is cached, per process and task path.
+# origin) dies a 'format' Refusal; a history read error dies 'history'. With no
+# origin (not committed yet, or its plan file moved away) the history is read by
+# the task's number, so moving the file cannot hide it (Task 333). Only the
+# history answer is cached, per process and task path.
 my %HISTORY_V22;
 sub seals_judge {
     my ($task) = @_;
@@ -285,7 +295,8 @@ sub seals_judge {
     my ($root, $rel) = locate($task) or return 0;
     $HISTORY_V22{"$root\0$rel"} //= do {
         my $o = _origin($root, $rel);
-        my $f = $o ? CWF::PhaseSetHistory::first_v22($root, $o) : {};
+        my $f = $o ? CWF::PhaseSetHistory::first_v22($root, $o)
+              : defined CWF::Common::head_commit($root) ? _number_first_v22($root, $task->{num}, 'HEAD') : {};
         _refuse('history', "the task's history cannot be read (git failed)")
             if ($f->{why} // '') eq 'git-failed';
         defined $f->{sha} ? 1 : 0;
@@ -293,6 +304,22 @@ sub seals_judge {
     _refuse('format', "the task's history is format v2.2 but its headers read v$version",
             'restore the 2.2 headers') if $HISTORY_V22{"$root\0$rel"};
     return 0;
+}
+
+# first_v22 up to $tip over every a-task-plan.md path its history holds in a
+# directory for task $num; {} when there is none.
+sub _number_first_v22 {
+    my ($root, $num, $tip) = @_;
+    my %plan;
+    for my $p (grep { length } map { s/\A\n+//r } split /\0/, _git($root, 'log', '--full-history', '--no-renames',
+                   '--name-only', '-z', '--format=', $tip, '--', ':(top,glob)**/a-task-plan.md')) {
+        my ($dir) = $p =~ m{([^/]+)/a-task-plan\.md\z} or next;
+        my ($n) = CWF::TaskPath::parse_dirname($dir);
+        $plan{$p} = 1 if defined $n && $n eq $num;
+    }
+    return {} unless %plan;    # an empty path list would be the whole history to git
+    require CWF::PhaseSetHistory;
+    return CWF::PhaseSetHistory::first_v22($root, { paths => [sort keys %plan] }, $tip);
 }
 
 # The task's context (Task 326 D3): {root, rel, num, dir, version, origin,
@@ -317,15 +344,16 @@ sub task_context {
 }
 
 # The context of a task as committed at $sha, its chain started at $start (D1):
-# no derivation, so verifying a squash never recurses.
+# no derivation, so verifying a squash never recurses. %bound: where the seals
+# are read from (lower or rootless), when not $start.
 sub task_context_at {
-    my ($root, $rel, $sha, $start) = @_;
-    my $plan = _blob($root, $sha, "$rel/a-task-plan.md") // die "no a-task-plan.md at $sha\n";
+    my ($root, $rel, $sha, $start, %bound) = @_;
+    my $plan = blob_at($root, $sha, "$rel/a-task-plan.md") // die "no a-task-plan.md at $sha\n";
     require CWF::WorkflowFiles;
     my ($num) = CWF::TaskPath::parse_dirname((split m{/}, $rel)[-1]);
     my $ctx = { root => $root, rel => $rel, num => $num, dir => "$root/$rel", end => $sha,
                 version => CWF::WorkflowFiles::template_version_of_text($plan) // '2.1',
-                lower => $start, baseline => $start };
+                lower => $start, baseline => $start, %bound };
     $ctx->{entries} = _read_seals($ctx);
     return $ctx;
 }
@@ -563,6 +591,16 @@ sub _on_parent_walk {
     return 0;
 }
 
+# The refs of task $num's local checkpoints branches.
+sub _checkpoints_branches {
+    my ($root, $num) = @_;
+    return grep {
+        my $n = s{\Arefs/heads/}{}r;
+        $n =~ s/-checkpoints\z// && do { my ($bn) = CWF::TaskPath::parse_branch($n); defined $bn && $bn eq $num };
+    } grep { /-checkpoints\z/ } map { s/\n\z//r } split /^/,
+        _git($root, 'for-each-ref', '--format=%(refname)', 'refs/heads/');
+}
+
 # verify_squash($root, $sha, $level) -> undef when $sha is a verified closure of
 # the previous task, else the cause (c- D2 steps 1-6).
 sub verify_squash {
@@ -570,11 +608,7 @@ sub verify_squash {
     $level //= level($root);
     my ($num, $rel) = _squash_mark($root, $sha);
     return "it looks like a squash commit but is not one ($rel)" unless defined $num;
-    my @cp = grep {
-        my $n = s{\Arefs/heads/}{}r;
-        $n =~ s/-checkpoints\z// && do { my ($bn) = CWF::TaskPath::parse_branch($n); defined $bn && $bn eq $num };
-    } grep { /-checkpoints\z/ } map { s/\n\z//r } split /^/,
-        _git($root, 'for-each-ref', '--format=%(refname)', 'refs/heads/');
+    my @cp = _checkpoints_branches($root, $num);
     return "task $num has " . (@cp ? 'several checkpoints branches' : 'no local checkpoints branch')
         unless @cp == 1;
     chomp(my $tip = _git($root, 'rev-parse', '--verify', "$cp[0]^{commit}"));
@@ -658,7 +692,7 @@ sub bookkeeping_offenders {
         push @off, $path unless _is_bookkeeping($ctx->{rel}, $path);
         push @off, $path unless $new eq '100644' || $new eq '000000';
     }
-    push @off, $cfg if CWF::Versioning::differs_beyond_version(map { _blob($root, $_, $cfg) } $from, $to);
+    push @off, $cfg if CWF::Versioning::differs_beyond_version(map { blob_at($root, $_, $cfg) } $from, $to);
     my %seen;
     return sort grep { !$seen{$_}++ } @off;
 }
@@ -671,7 +705,7 @@ sub _paths_between {
 }
 
 # The octets of $path at $commit, or undef when the commit has no such file.
-sub _blob {
+sub blob_at {
     my ($root, $commit, $path) = @_;
     return undef unless length _git($root, 'ls-tree', '-z', '--full-tree', $commit, '--', $path);
     return _git($root, 'cat-file', 'blob', "$commit:$path");
@@ -687,26 +721,32 @@ sub tip {
 
 # phase_closed($task, $file) -> the commit that closed the phase file $file (a
 # name, e.g. f-implementation-exec.md) on HEAD's first-parent history, or undef
-# (c- D5). Takes the task: task_context dies for v2.1. A checkpoint subject
-# closes a reviewed v2.2 phase only above one of its own seals, so a hand-made
-# subject cannot. A git failure dies.
-sub phase_closed {
+# (c- D5).
+sub phase_closed { return (phase_close_state(@_))[0] }
+
+# phase_close_state($task, $file) -> ($sha, undef), (undef, $cause) when its
+# newest checkpoint commit does not close it, or (undef, undef) with none (Task
+# 333). Always two values. Takes the task: task_context dies for v2.1. A
+# reviewed v2.2 phase is closed only where the closure gate accepts that commit,
+# so a hand-made subject closes nothing the gate refuses, and a later seal of
+# the phase reopens it. A git failure dies.
+sub phase_close_state {
     my ($task, $file) = @_;
     require CWF::WorkflowFiles;
     my ($letter, $stem) = (CWF::WorkflowFiles::phase_letter_of($file), CWF::WorkflowFiles::phase_stem_of($file));
     die "not a phase file name\n" unless defined $letter && defined $stem;
-    my ($root, $rel) = locate($task) or return undef;
+    my ($root, $rel) = locate($task) or return (undef, undef);
     my $chain = chain_of($letter);
     my ($ctx, %own);
     if (seals_judge($task)) {
         $ctx = eval { task_context($task, start => 0) };
-        if (my $e = $@) { return undef if is_refusal($e) && $e->kind eq 'uncommitted'; die $e }
+        if (my $e = $@) { return (undef, undef) if is_refusal($e) && $e->kind eq 'uncommitted'; die $e }
         %own = map { $_->{phase} eq $letter && $_->{pass} ? ($_->{sha} => 1) : () }
                @{ records($ctx, $chain, level($root)) }
             if $chain;
     }
     else {
-        my $o = _origin($root, $rel) // return undef;
+        my $o = _origin($root, $rel) // return (undef, undef);
         $ctx = { origin => $o->{commit}, defined $o->{parent} ? (lower => $o->{parent}) : (rootless => 1) };
         $chain = undef;
     }
@@ -715,15 +755,38 @@ sub phase_closed {
                                $ctx->{rootless} ? 'HEAD' : "$ctx->{lower}..HEAD");
     my ($num, @c) = ($task->{num});
     push @c, [splice @log, 0, 2] while @log >= 2;
-    return $ctx->{origin} if _closed_by_squash($root, $rel, $num, $ctx->{origin}, \@c);
-    my $match;
-    for my $commit (@c) {
-        return $match if $own{ $commit->[0] };
-        next if $match || (CWF::TaskLayout::checkpoint_stem($num, $commit->[1]) // '') ne $stem;
-        $match = $commit->[0];
-        return $match unless $chain;
+    return ($ctx->{origin}, undef) if _closed_by_squash($root, $rel, $num, $ctx->{origin}, \@c);
+    my $reopened;
+    for my $sha_subject (@c) {
+        my ($sha, $subject) = @$sha_subject;
+        $reopened //= $sha if $own{$sha};
+        next if (CWF::TaskLayout::checkpoint_stem($num, $subject) // '') ne $stem;
+        return (undef, 'a later review or waiver (' . substr($reopened, 0, 7) . ') reopened it') if $reopened;
+        my ($cause) = $chain ? commit_closed_refusal($task, $letter, $sha, $ctx) : ();
+        return defined $cause ? (undef, $cause) : ($sha, undef);
     }
-    return undef;
+    return (undef, undef);
+}
+
+# commit_closed_refusal($task, $letter, $sha, $ctx) -> () when the closure gate
+# accepts $sha as the commit that closes $letter, else ($cause, $route) (Task
+# 333): the work as $sha holds it, the records as they stand on disk. $ctx is
+# the caller's HEAD context; its start is filled in when absent. The one
+# judgement of the commit hook (on the commit about to be made) and of the
+# closed reading, so the two agree.
+sub commit_closed_refusal {
+    my ($task, $letter, $sha, $ctx) = @_;
+    my @r = eval {
+        $ctx->{baseline} //= start_of($ctx);
+        my $at = task_context_at($ctx->{root}, $ctx->{rel}, $sha, $ctx->{baseline},
+                                 map { $_ => $ctx->{$_} } qw(lower rootless));
+        closure($task, $letter, ctx => $at, end => $sha, findings => 1);
+    };
+    if (my $e = $@) {
+        die $e unless is_refusal($e);
+        return ($e->message, $e->route // 'see the cause');
+    }
+    return @r;
 }
 
 # A squashed task's one commit closes every phase: the oldest in the range, not
@@ -737,7 +800,7 @@ sub _closed_by_squash {
         || defined CWF::TaskLayout::checkpoint_stem($num, $c->[-1][1])
         || List::Util::any { $_->[1] =~ /\ATask \Q$num\E: / } @$c[0 .. $#$c - 1];
     return 0 unless ((_squash_mark($root, $origin))[0] // '') eq $num;
-    my $j = _blob($root, $origin, "$rel/j-retrospective.md") // return 0;
+    my $j = blob_at($root, $origin, "$rel/j-retrospective.md") // return 0;
     return CWF::TaskState::status_of_lines([split /^/m, $j]) eq 'Finished' ? 1 : 0;
 }
 
@@ -753,19 +816,31 @@ sub changed_since {
     $p{$_} = 1 for grep { length } map { split /\0/ }
         _git($root, 'diff', '--name-only', '-z', '--no-renames', $tip, '--', @specs),
         _git($root, 'diff', '--cached', '--name-only', '-z', '--no-renames', $tip, '--', @specs);
-    my @u = sort grep { m{/} && (-l "$root/$_" || (-f _ && -s _)) } grep { length } split /\0/,
-        _git({ xdg => 1 }, $root, 'ls-files', '--others', '--exclude-standard', '-z', '--', @specs);
-    return ([sort keys %p], \@u);
+    return ([sort keys %p], [_untracked({}, $root, @specs)]);
+}
+
+# The untracked rule above; %$o goes to _git (index => 1 in a commit hook).
+sub _untracked {
+    my ($o, $root, @specs) = @_;
+    return sort grep { m{/} && (-l "$root/$_" || (-f _ && -s _)) } grep { length } split /\0/,
+        _git({ %$o, xdg => 1 }, $root, 'ls-files', '--others', '--exclude-standard', '-z', '--', @specs);
+}
+sub _untracked_refusal {
+    my ($untracked) = @_;
+    return ('untracked files under review (' . _show($untracked) . ')',
+            'commit each with cwf-seal work --add=<path> and run a review round, or remove'
+            . ' or ignore it');
 }
 
 # closure($task, $letter, squash => 1) -> () when the phase may close, else
 # ($cause, $route). At HEAD by default; with end => $sha, the chain as committed
-# at $sha, no working tree read and no finding checks (D1); ctx => is accepted
-# only with end. A start Refusal is returned as (message, route); any other
+# at $sha, no working tree read and no finding checks (D1) unless findings => 1
+# asks for them, on the records as they stand on disk (Task 333, owner); ctx and
+# findings are accepted only with end. A start Refusal is returned as (message, route); any other
 # failure dies (callers refuse).
 sub closure {
     my ($task, $letter, %o) = @_;
-    die "closure: ctx without end\n" if $o{ctx} && !defined $o{end};
+    for (qw(ctx findings)) { die "closure: $_ without end\n" if $o{$_} && !defined $o{end} }
     my @r = eval { _closure($task, $letter, %o) };
     if (my $e = $@) {
         return ($e->message, $e->route // 'see the cause') if is_refusal($e) && $e->kind ne 'history';
@@ -788,32 +863,36 @@ sub _closure {
     my $waive = waive_line($ctx->{num}, $letter, CWF::Common::head_commit($ctx->{root}));
     # Only this phase's own review seal: another phase's tip resolved its
     # findings at its own closure. The squash asks for j, the last phase, so a
-    # j round's findings hold it too. Not at a commit: the phase files describe
-    # the current task.
-    if (!defined $at && $seal && $seal->{kind} eq 'review' && $seal->{phase} eq $letter
+    # j round's findings hold it too. Not at a commit by default: the phase files
+    # describe the current task.
+    if ((!defined $at || $o{findings}) && $seal && $seal->{kind} eq 'review' && $seal->{phase} eq $letter
         && CWF::TaskState::resolves_findings($letter, $task->{full_path})) {
         my $family = CWF::TaskState::letter_family($letter);
         my ($wf, $why) = CWF::TaskState::review_wf_file($ctx->{dir}, family => $family,
             phase => CWF::TaskState::round_phase($family, $letter));
         die "the phase file of $letter cannot be found ($why)\n" unless defined $wf;
         # At the round limit the limit decision answers, as control does (c- D6, FR8).
-        my ($ans, $d) = CWF::TaskState::limit_decision($ctx->{dir}, $family, $letter, $wf);
+        # At a commit, the rounds and BACKLOG.md as of that commit: a later
+        # phase's waiver, or a retired entry, does not reopen this one.
+        my @as_of = defined $at ? (commit => $at) : ();
+        my ($ans, $d) = CWF::TaskState::limit_decision($ctx->{dir}, $family, $letter, $wf, seals => $recs, @as_of);
+        my $also = defined $at ? 'commit BACKLOG.md if a finding was deferred to it; otherwise ' : '';
         # The decision reads the newest round, passing or not: it may close only
         # when that round is the tip's.
         my $newest = List::Util::first { $_->{kind} eq 'review' && $_->{phase} eq $letter } @$recs;
         $ans = 'not-at-limit' if $ans eq 'agent-close' && $newest->{sha} ne $seal->{sha};
         if ($ans eq 'owner') {
             my $q = CWF::TaskState::owner_question(undef, undef, undef, [$ans, $d]);
-            return ("the round limit is reached: $q->[1]", "the owner runs: $waive");
+            return ("the round limit is reached: $q->[1]", "${also}the owner runs: $waive");
         }
         return ('the last round has unflagged findings at the round limit',
                 'record a flag for each finding (cwf-record-finding-resolution)')
             if $ans eq 'flags-pending';
         my @r = $ans eq 'agent-close' ? ()
-              : CWF::TaskState::finding_resolution_refusal($wf, $letter, seal => $seal, root => $ctx->{root});
+              : CWF::TaskState::finding_resolution_refusal($wf, $letter, seal => $seal, root => $ctx->{root}, @as_of);
         return ("the last round has unresolved findings ($r[0]"
                 . (ref $r[1] && $r[1]{route} ? ", route $r[1]{route}" : '') . ')',
-                'record a flag for each finding (cwf-record-finding-resolution), or the owner waives: '
+                $also . 'record a flag for each finding (cwf-record-finding-resolution), or the owner waives: '
                 . $waive) if @r;
     }
     my $is_j = $o{squash} || $letter eq 'j';
@@ -826,21 +905,19 @@ sub _closure {
     };
     if ($j_tip) {
         # After the j seal (c- D5): every tracked path, less the j round's own
-        # directory; j-retrospective.md passes when only its masked lines moved.
+        # directory.
         ($changed, $untracked) = $since->([':(top)',
             $seal->{kind} eq 'review' ? (":(top,glob,exclude)$seal->{dir}/**") : ()]);
-        my $jf = "$ctx->{rel}/j-retrospective.md";
-        @$changed = grep { $_ ne $jf } @$changed
-            if grep({ $_ eq $jf } @$changed) && _j_masked_same($ctx, $tip, $jf, $at);
     }
     else {
         # With no j seal, j's bookkeeping is unread too (c- D3), whichever skill ran.
         ($changed, $untracked) = $since->($is_j ? 'all' : $chain);
     }
+    # The closing phase's own file passes when only its masked lines (Status, the
+    # records) moved. Not a j file no j seal read.
+    $changed = [grep { !_masked_same($ctx, $tip, $_, $at, $letter) } @$changed] if $j_tip || !$is_j;
     # Untracked first: no waiver clears it, as the file still differs from HEAD.
-    return ('untracked files under review (' . _show($untracked) . ')',
-            'commit each with cwf-seal work --add=<path> and run a review round, or remove'
-            . ' or ignore it') if @$untracked;
+    return _untracked_refusal($untracked) if @$untracked;
     return () unless @$changed;
     my $cause = 'work changed since the last review or waiver (' . _show($changed) . ')';
     my $newest = $recs->[0];
@@ -856,19 +933,276 @@ sub _closure {
     return ($cause, "commit it (cwf-seal work) and run a review round, or the owner runs: $waive");
 }
 
-# Whether j-retrospective.md, in the working tree and the index (or at commit
-# $at), differs from the seal's end in masked lines only.
-sub _j_masked_same {
-    my ($ctx, $end, $jf, $at) = @_;
-    my $then = _blob($ctx->{root}, $end, $jf) // return 0;
+# Whether $path is $letter's own phase file and, in the working tree and the
+# index (or at commit $at), differs from the seal's end in masked lines only.
+sub _masked_same {
+    my ($ctx, $end, $path, $at, $letter) = @_;
+    my ($name) = $path =~ m{\A\Q$ctx->{rel}\E/([^/]+)\z} or return 0;
+    return 0 unless (CWF::WorkflowFiles::phase_letter_of($name) // '') eq $letter;
+    my $then = blob_at($ctx->{root}, $end, $path) // return 0;
     require CWF::IO;
-    my ($now) = defined $at ? _blob($ctx->{root}, $at, $jf) : CWF::IO::read_bytes("$ctx->{root}/$jf");
-    my $staged = defined $at ? $now : eval { _git($ctx->{root}, 'cat-file', 'blob', ":$jf") };
+    my ($now) = defined $at ? blob_at($ctx->{root}, $at, $path) : CWF::IO::read_bytes("$ctx->{root}/$path");
+    my $staged = defined $at ? $now : eval { _git($ctx->{root}, 'cat-file', 'blob', ":$path") };
     return 0 unless defined $now && defined $staged;
-    my @k = ('j', $ctx->{num}, $ctx->{version});
+    my @k = ($letter, $ctx->{num}, $ctx->{version});
     my $want = CWF::TaskState::review_record_masked_hash($then, @k);
     return $want eq CWF::TaskState::review_record_masked_hash($now, @k)
         && $want eq CWF::TaskState::review_record_masked_hash($staged, @k);
+}
+
+# ---- the commit judgement (Task 333) ----------------------------------------
+# Called by CwF's commit-msg hook part, before git writes the commit.
+
+my $RETRY = 'fix the cause, then commit again';
+
+# commit_refusal($root, $octets) -> () when the commit being made may go ahead,
+# else ($what, $cause, $route): $what completes "refusing ...". $octets is the
+# raw message. Three shapes are judged, and one commit may have several: a
+# squash of a top-level task, a format change that ends a v2.2 task's review,
+# and a checkpoint commit of a reviewed phase; any other commit passes. A
+# failure in the check refuses.
+sub commit_refusal {
+    my ($root, $octets) = @_;
+    my $what = 'this commit';
+    my @r;
+    return @r ? ($what, @r) : () if eval { @r = _commit_refusal($root, $octets, \$what); 1 };
+    my $e = $@ || 'unknown error';
+    return ($what, $e->message, $e->route // 'see the cause') if is_refusal($e);
+    return ($what, 'the check could not run: ' . ($e =~ s/\s+\z//r), $RETRY);
+}
+
+sub _commit_refusal {
+    my ($root, $octets, $what) = @_;
+    require CWF::TaskState;
+    require CWF::TaskLayout;
+    my $head = CWF::Common::head_commit($root);
+    my $strip = sub { _git({ stdin => $_[0] }, $root, 'stripspace', '--strip-comments') };
+    # `git commit -v` adds a diff below its scissors line, and cuts it only after
+    # this hook. For the would-be commit only: other modes do not cut there.
+    my $c = { root => $root, head => $head,
+              stripped => $strip->($octets =~ s/^\S+ -{24} >8 -{24}\n.*\z//msr) };
+    # The directory the tasks live in, as a path in the repository.
+    my $guide = "$root/implementation-guide";
+    my $base = CWF::TaskPath::resolve_task_root($guide) // $guide;
+    return ('implementation-guide on disk is a link, but this commit holds a directory of that name',
+            'put the directory back, then commit again')
+        if $base ne $guide
+            && length _git({ index => 1 }, $root, 'ls-files', '-z', '--', ':(top,glob)implementation-guide/**');
+    return () unless index($base, "$root/") == 0;
+    $c->{base} = substr $base, length($root) + 1;
+    my @f = split /\0/, _git({ index => 1 }, $root, 'diff', '--cached', '--no-renames', '--raw', '--no-abbrev',
+                             '-z', '--');    # against HEAD, or nothing when it is unborn
+    while (my ($meta, $path) = splice @f, 0, 2) {
+        my ($mode, $sha, $status) = $meta =~ /\A:[0-7]{6} ([0-7]{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/a
+            or die "git diff --raw output unreadable\n";
+        push @{ $c->{staged} }, { mode => $mode, sha => $sha, status => $status, path => $path };
+    }
+    my @r = _squash_refusal($c, $what);
+    @r = _format_refusal($c, $what) unless @r;
+    return @r if @r;
+    my ($first) = $octets =~ /\A\s*^([^\n]*[^\s])/m;
+    my %seen;
+    for my $subject (grep { !$seen{$_}++ } map { _subjects($_) } $octets, $strip->($octets)) {
+        my ($cause, $route) = _checkpoint_refusal($c, $what, $subject) or next;
+        $route = "if the message only quotes that subject, reword the line; otherwise $route"
+            if index($subject, $first) != 0;
+        return ($cause, $route);
+    }
+    return ();
+}
+
+# Every checkpoint subject the message could end up with. Git's (%s) is the first
+# paragraph's lines joined by a space, but which lines git will still strip, above
+# or below, depends on options a hook cannot see. So each run of lines that starts
+# with a line whose first word is "Task" counts, wherever it stands.
+sub _subjects {
+    my ($octets) = @_;
+    my (@found, @open);
+    for my $l (split /^/, $octets) {
+        $l =~ s/\s+\z//a;
+        @open = length $l ? map { "$_ $l" } grep { length $_ < 1000 } @open : ();    # no checkpoint subject is longer
+        push @open, $l if $l =~ /\ATask(?: |\z)/;
+        push @found, @open;
+    }
+    return @found;
+}
+
+# The commit git is about to write, as an unreferenced object: the hook's index,
+# every parent the commit will have, and the message.
+sub _would_be {
+    my ($c) = @_;
+    return $c->{new} //= do {
+        require CWF::ArtefactHelpers;
+        my ($rc, $tree) = CWF::ArtefactHelpers::git_with_lock_retry(
+            { chdir => $c->{root}, unset => _unset({ index => 1 }) }, 'write-tree');
+        # Its output mixes in stderr, so anything but one object id is a failure.
+        ($tree // '') =~ /\A([0-9a-f]{40})\n\z/ && defined $rc && $rc == 0
+            or die 'git write-tree failed: ' . CWF::Common::printable(($tree // '') =~ s/\s+\z//r) . "\n";
+        my $id = $1;
+        # Its own identity: the commit's may come from a -c this call does not see.
+        chomp(my $new = _git({ loud => 1, stdin => $c->{stripped} }, $c->{root}, '-c', 'user.name=cwf',
+                             '-c', 'user.email=cwf@localhost', '-c', 'commit.gpgSign=false', 'commit-tree',
+                             (map { ('-p', $_) } _parents($c)), $id));
+        $new;
+    };
+}
+
+# HEAD, and what is being merged into it.
+sub _parents {
+    my ($c) = @_;
+    return @{ $c->{parents} //= do {
+        chomp(my $file = _git($c->{root}, 'rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD'));
+        require CWF::IO;
+        my ($octets, $why) = CWF::IO::read_bytes($file);
+        die "MERGE_HEAD cannot be read ($why)\n" unless defined $octets || $why eq 'absent';
+        [$c->{head} // (), ($octets // '') =~ /^([0-9a-f]{40})$/mg];
+    } };
+}
+
+# A squash commit adds a top-level task's directory, which no parent holds at
+# that path, with its retrospective Finished: what _closed_by_squash reads. A
+# directory for the same number elsewhere exempts nothing.
+sub _squash_refusal {
+    my ($c, $what) = @_;
+    my $root = $c->{root};
+    for my $f (grep { $_->{status} eq 'A' } @{ $c->{staged} }) {
+        my ($name) = $f->{path} =~ m{\A\Q$c->{base}\E/([^/]+)/j-retrospective\.md\z} or next;
+        my ($num) = CWF::TaskPath::parse_dirname($name);
+        next if !defined $num || $num =~ /\./;
+        my $j = _git($root, 'cat-file', 'blob', $f->{sha});
+        next unless CWF::TaskState::status_of_lines([split /^/m, $j]) eq 'Finished';
+        next if List::Util::any { length _git($root, 'ls-tree', '-d', '-z', '--name-only', $_, '--',
+                                               "$c->{base}/$name") } _parents($c);
+        next if _before_v22($c, $num);
+        $$what = "to squash task $num";
+        my $cause = verify_squash($root, _would_be($c)) // next;
+        return ($cause, 'if only the message is at fault, correct it and commit again; otherwise put the branch'
+            . " back on the task's last checkpoint commit (`git reflog` shows it), fix the cause there, and redo"
+            . " the retrospective's Step 10");
+    }
+    return ();
+}
+
+# Whether the commit is shown to be the squash of a task from before v2.2, which
+# has no seals to verify: its tree is its one checkpoints branch's, and no plan
+# file in that branch's history ever read 2.2. Anything less is not shown.
+sub _before_v22 {
+    my ($c, $num) = @_;
+    my $root = $c->{root};
+    my @cp = _checkpoints_branches($root, $num);
+    return 0 unless @cp == 1;
+    chomp(my $tip = _git($root, 'rev-parse', '--verify', "$cp[0]^{commit}"));
+    return 0 if _git({ index => 1, status => 1 }, $root, 'diff', '--cached', '--quiet', $tip, '--');
+    return (_number_first_v22($root, $num, $tip)->{why} // '') eq 'not-the-migration-commit' ? 1 : 0;
+}
+
+# A staged phase file of a task that is v2.2 in HEAD must keep a version whose
+# phases keep every review round 2.2 does.
+sub _format_refusal {
+    my ($c, $what) = @_;
+    my ($root, $head) = @$c{qw(root head)};
+    return () unless defined $head;
+    my %v22;
+    for my $f (grep { $_->{status} ne 'D' } @{ $c->{staged} }) {
+        my ($dir, $task, $name) = $f->{path} =~ m{\A(\Q$c->{base}\E/(?:.+/)?([^/]+))/([^/]+)\z} or next;
+        my ($num) = CWF::TaskPath::parse_dirname($task);
+        next unless defined $num && defined CWF::WorkflowFiles::phase_letter_of($name);
+        $$what = "the format change of task $num";
+        my $version_at = sub {    # (whether HEAD holds it, its version)
+            my $blob = blob_at($root, $head, $_[0]) // return (0, '');
+            return (1, CWF::WorkflowFiles::template_version_of_text($blob) // '');
+        };
+        next unless $v22{$dir} //= ($version_at->("$dir/a-task-plan.md"))[1] eq '2.2' ? 1 : 0;
+        my $shown = CWF::Common::printable($f->{path});
+        my $route = 'restore the 2.2 headers, then commit again';
+        return ("$shown is not a regular file in this commit", $route) unless $f->{mode} =~ /\A100/;
+        my $now = CWF::WorkflowFiles::template_version_of_text(_git($root, 'cat-file', 'blob', $f->{sha}));
+        my ($held, $was) = $version_at->($f->{path});
+        next if $held && $was eq ($now // '');
+        my $why = '';
+        if (defined $now) {
+            next if eval { !grep { CWF::TaskState::keeps_rounds('2.2', $_)
+                                   && !CWF::TaskState::keeps_rounds($now, $_) } 'a' .. 'j' };
+            # A version it does not know; any other failure is rethrown.
+            $why = ' (' . CWF::TaskPath::trap_format_version($@) . ')' if $@;
+        }
+        return ("$shown has Template Version " . CWF::Common::printable($now // '(none)')
+                . ", which keeps no review rounds as 2.2 does$why", $route);
+    }
+    $$what = 'this commit';
+    return ();
+}
+
+# A checkpoint commit for a reviewed phase of a v2.2 task.
+sub _checkpoint_refusal {
+    my ($c, $what, $subject) = @_;
+    my $root = $c->{root};
+    my ($num) = $subject =~ /\ATask ($CWF::TaskPath::TASK_NUM_RE): / or return ();
+    my $stem = CWF::TaskLayout::checkpoint_stem($num, $subject) // return ();
+    # The step's own letter, never a file's: any letter goes with any name, so an
+    # extra, renamed or missing file must not decide which phase this is.
+    my $token = CWF::TaskLayout::review_token_of($stem) // return ();
+    my ($letter) = grep { defined } map { $_->{$token} } values %{ CWF::WorkflowFiles::round_table() };
+    my $chain = chain_of($letter) // return ();
+    my @index = split /\0/, _git({ index => 1 }, $root, 'ls-files', '-z');
+    my (%dirs, @wf);
+    for my $p (@index) {
+        my ($below) = $p =~ m{\A\Q$c->{base}\E/(.+)\z}s or next;
+        my @seg = split m{/}, $below;
+        for my $i (0 .. $#seg - 1) {
+            my ($n) = CWF::TaskPath::parse_dirname($seg[$i]) or last;
+            next unless $n eq $num;
+            $dirs{ join '/', $c->{base}, @seg[0 .. $i] } = 1;
+            push @wf, $p if $i == $#seg - 1 && (CWF::WorkflowFiles::phase_stem_of($seg[-1]) // '') eq $stem;
+        }
+    }
+    return () unless %dirs;    # no such task
+    $$what = "to close '$letter'";
+    my ($rel, @more) = sort keys %dirs;
+    return ('the commit holds ' . (1 + @more) . " directories for task $num ("
+            . join(', ', map { CWF::Common::printable($_) } $rel, @more) . ')',
+            'keep one directory for the task, then commit again') if @more;
+    my $task = CWF::TaskPath::resolve_num($num, "$root/$c->{base}");
+    return ("task $num on disk is not the directory being committed (" . CWF::Common::printable($rel) . ')', $RETRY)
+        unless $task && $task->{full_path} eq "$root/$rel";
+    unless (seals_judge($task)) {
+        return () unless List::Util::any { $_ eq "$rel/a-task-plan.md" } @index;
+        my $plan = _git({ index => 1 }, $root, 'cat-file', 'blob', ":$rel/a-task-plan.md");
+        return () if (CWF::WorkflowFiles::template_version_of_text($plan) // '') ne '2.2';
+        return ("$rel/a-task-plan.md reads 2.2 in this commit but not on disk", $RETRY);
+    }
+    my $wf = "$rel/$letter-$stem.md";
+    return ("the commit must hold $letter-$stem.md alone for this step; it holds "
+            . (join(', ', map { CWF::Common::printable($_) } @wf) || 'none'),
+            "put it back as $wf, and remove any other, then commit again")
+        unless @wf == 1 && $wf[0] eq $wf;
+
+    # What the gate reads on disk must be what is committed. By name and by bytes:
+    # an index flag (assume-unchanged, skip-worktree) mutes a `git diff`, and a
+    # `git add -N` file is in the index, so not untracked, but not in the commit.
+    my $new = _would_be($c);
+    my %held = map { $_ => 1 } split /\0/, _git($root, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', $new);
+    my $family = CWF::TaskState::letter_family($letter);
+    my $rounds = "$rel/" . CWF::Common::preserved_rel(family => $family,
+                                                      phase => CWF::TaskState::round_phase($family, $letter));
+    my $is_record = sub { $_[0] eq $wf || index($_[0], "$rounds/") == 0 };
+    my @records = grep { $is_record->($_) } keys %held;
+    my ($differs, $why) = CWF::Common::paths_differing_from_head($root, ['--no-replace-objects'], \@records, $new);
+    die "$why\n" unless $differs;
+    my @specs = map { ":(top,literal)$_" } $wf, $rounds;
+    $differs->{$_} = 1 for grep { !(lstat "$root/$_" && (-c _ || -b _)) }    # the sandbox's placeholders
+        split /\0/, _git({ index => 1 }, $root, 'ls-files', '--others', '-z', '--', @specs);
+    $differs->{$_} = 1 for grep { $is_record->($_) && !$held{$_} } @index;
+    return ('the phase file or its review records differ between this commit and the disk ('
+            . _show([sort keys %$differs]) . ')', 'stage them (git add), put them back, or remove a file that is'
+            . ' not a review record, then commit again; git must not convert their line endings')
+        if %$differs;
+
+    my @work = chain_specs($rel, $letter eq 'j' ? 'all' : $chain);
+    my %u = map { $_ => 1 } _untracked({ index => 1 }, $root, @work),
+        grep { !$held{$_} } split /\0/, _git({ index => 1 }, $root, 'ls-files', '-z', '--', @work);
+    return _untracked_refusal([sort keys %u]) if %u;
+    return commit_closed_refusal($task, $letter, $new, task_context($task, start => 0));
 }
 
 sub _show {

@@ -1,0 +1,55 @@
+#!/usr/bin/env perl
+#
+# cwf-commit-closure-check - the closure gate at commit time (Task 333).
+#
+# Usage:
+#   cwf-commit-closure-check --message=FILE
+#
+# Run by CwF's commit-msg hook part. It verifies itself and every module it
+# loads against the recorded hashes, then asks CWF::Seal::commit_refusal about
+# the commit git is about to make. There is no option to skip it.
+#
+# Exit: 0 the commit may go ahead, 1 refused (cause and route on stderr), 2 a
+# usage error or a failed verification.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Cwd ();
+use Getopt::Long ();
+use CWF::Common qw(capture_git);
+use CWF::IO qw(init_script read_bytes display);
+use CWF::Privacy ();
+use CWF::Seal ();
+init_script();
+
+my $PROG = 'cwf-commit-closure-check';
+
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+my $message;
+Getopt::Long::GetOptions('message=s' => \$message) && !@ARGV && defined $message
+    or do { print {*STDERR} "usage: $PROG --message=FILE\n"; exit 2 };
+
+exit main();
+
+sub broken { print {*STDERR} "$PROG: $_[0]\n"; return 2 }
+
+sub main {
+    my $install = Cwd::realpath("$FindBin::Bin/../../..");
+    # The modules CWF::Seal requires late: one missing here is refused by name
+    # when it would load, never loaded unverified.
+    my ($ok, $why) = CWF::Privacy::verify_running($install, scripts => [".cwf/scripts/command-helpers/$PROG"],
+        modules => [map { "CWF::$_" } qw(TaskState PhaseSetHistory Backlog Validate::Templates)]);
+    return broken("the closure check does not match its recorded hashes ($why); restore it with "
+                . 'cwf-manage update, or find out why it differs') unless $ok;
+    my ($root, $rc) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    chomp $root;
+    return broken('not inside a git work tree') if $rc || !length $root;
+    my ($octets, $rwhy) = read_bytes($message);
+    return broken('the commit message cannot be read (' . ($rwhy // 'unknown error') . ')') unless defined $octets;
+    my ($what, $cause, $route) = CWF::Seal::commit_refusal($root, $octets) or return 0;
+    print {*STDERR} "$PROG: refusing $what \x{2014} " . display($cause) . "\n  route: " . display($route) . "\n";
+    return 1;
+}

@@ -87,10 +87,17 @@ subtest 'Task 327 D4: a Finished phase is committed before control names its suc
     system('git', '-C', $root, 'add', '-A') == 0 or die;
     system('git', '-C', $root, 'commit', '-qm', 'task') == 0 or die;
     system('git', '-C', $root, 'commit', '-q', '--allow-empty', '-m', 'Task 1: Complete implementation exec phase') == 0 or die;
-    is((control($root, 'f-implementation-exec'))[2], $out[1], 'a subject with no own seal: still commit the phase');
+    like((control($root, 'f-implementation-exec'))[2],
+         qr/\A\Q$out[1]\E \(its last checkpoint commit does not close it: work changed .*\)\z/,
+         'a subject over unreviewed work: still commit the phase, and why');
     close_phase($root, $dir, 'f-implementation-exec.md');
     is_deeply([(control($root, 'f-implementation-exec'))[1, 2]], ['continue', 'Next phase: /cwf-testing-exec'],
               'closed: continue to the next phase');
+    # Nothing to review in g-, so no seal of its own (Task 333).
+    write_file("$dir/g-testing-exec.md", phase_file('Finished'));
+    system('git', '-C', $root, 'commit', '-qam', 'Task 1: Complete testing exec phase') == 0 or die;
+    is_deeply([(control($root, 'g-testing-exec'))[1, 2]], ['continue', 'Next phase: /cwf-retrospective'],
+              'an empty range: closed by its checkpoint alone');
 };
 
 subtest 'Task 327: a closed-phase check that cannot run stops, never continues' => sub {

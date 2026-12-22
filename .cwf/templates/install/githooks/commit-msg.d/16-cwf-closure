@@ -1,0 +1,5 @@
+#!/bin/sh
+# CwF's commit-msg part: the closure gate at commit time (Task 333). It refuses a
+# checkpoint commit the gate would refuse, a squash that does not verify, and a
+# commit that takes a v2.2 task out of review. It never changes the message.
+exec "${0%/*}/../../.cwf/scripts/command-helpers/cwf-commit-closure-check" --message="$1"

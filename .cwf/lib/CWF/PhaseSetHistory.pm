@@ -533,13 +533,14 @@ sub _first_raise {
     return first_v22($git_root, { paths => ["$base_rel/$tree/a-task-plan.md"] });
 }
 
-# first_v22($git_root, $origin) -> { sha } or { why }: the first commit giving
-# any path the carrier has had (origin's rename-followed paths) a 2.2 header,
-# so a rename plus a header edit cannot hide a 2.2 history (Task 326 D4).
+# first_v22($git_root, $origin, $tip) -> { sha } or { why }: the first commit up
+# to $tip (default HEAD) giving any path the carrier has had (origin's
+# rename-followed paths) a 2.2 header, so a rename plus a header edit cannot
+# hide a 2.2 history (Task 326 D4).
 sub first_v22 {
-    my ($git_root, $o) = @_;
+    my ($git_root, $o, $tip) = @_;
     my @paths = @{ $o->{paths} };
-    my ($log, $code) = _git($git_root, 'log', '--reverse', '--format=%H', '--', @paths);
+    my ($log, $code) = _git($git_root, 'log', '--reverse', '--format=%H', $tip // 'HEAD', '--', @paths);
     return { why => 'git-failed' } if $code != 0;
     for my $sha ($log =~ /^([0-9a-f]{40,64})$/mg) {
         for my $carrier (@paths) {

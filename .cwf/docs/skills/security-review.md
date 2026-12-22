@@ -1180,7 +1180,9 @@ top level ([The closure gate](checkpoint-commit.md#the-closure-gate)). For the e
 task's `f-`…`j-` phase files, round output and `BACKLOG.md` are not work under
 review, so recording the round's outcome in the phase file is not a change; `j-`
 is the exception, where after its seal only its masked lines may change
-([seal](../glossary.md#seal)). Any other edit after the seal is: commit it with `cwf-seal work` and run a review
+([seal](../glossary.md#seal)). A plan phase's own file, too, may change only in its masked
+lines (see [Content after the round, and unresolved
+findings](checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024)). Any other edit after the seal is: commit it with `cwf-seal work` and run a review
 round, or the owner waives. Filling a kept report's `# Author Response` region is
 not a change either; the [body bound](../glossary.md#body-bound) keeps the
 reviewer's bytes fixed.

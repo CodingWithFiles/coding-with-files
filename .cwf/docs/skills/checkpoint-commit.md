@@ -32,9 +32,9 @@ If you do not know them, ask the owner — never guess or copy one from an earli
 Every commit you write by hand ends with the same `Co-developed-by: <AI-Model-Name>
 <model-id>` trailer as its sole final paragraph.
 
-The script handles, in order: the already-closed refusal (a phase whose checkpoint
-commit exists is refused with exit 4; a later edit to it is committed with the
-current phase's work) → privacy fix of the phase file → the closure gate → stage the
+The script handles, in order: the already-closed refusal (a phase that reads as closed,
+see [Where the gate runs](#where-the-gate-runs-task-333), is refused with exit 4; a later
+edit to it is committed with the current phase's work) → privacy fix of the phase file → the closure gate → stage the
 wf file → privacy check → status update → commit with the exact subject `Task <num>:
 Complete <phase stem, dashes as spaces> phase` → subject read-back (a hook that
 rewrote the subject leaves the phase unclosed, with the subject to amend back to) →
@@ -67,6 +67,39 @@ refuses with its text and the waiver line. It reads the chain's tip [seal](../gl
 commits, not phase-file records. Both `cwf-checkpoint-commit` and `cwf-set-status`
 refuse with **exit 4**, *before* writing the status, and neither commits anything.
 
+### Where the gate runs (Task 333)
+
+1. **The helpers**, before they write the status: `cwf-checkpoint-commit` and
+   `cwf-set-status`.
+2. **At commit time**, whichever command commits: CwF's `commit-msg` part
+   `16-cwf-closure`. It refuses a commit whose subject is a reviewed phase's checkpoint
+   subject (any line of the message that starts one counts, as the hook cannot know which
+   lines git will strip) when the gate refuses the work in that commit, or when the phase file or its
+   review records differ between the commit and the disk (a finding deferred to
+   `BACKLOG.md` needs its entry in the commit); a top-level task's squash that
+   does not verify against its checkpoints branch; and a change of a v2.2 phase file's
+   `Template Version` to one that keeps no rounds. A refusal reads
+   `cwf-commit-closure-check: refusing to close 'f' — <cause>`, then `route: <what to do>`.
+3. **Afterwards**: `workflow-manager control` and `cwf-checkpoint-commit` read a phase as
+   closed only where the gate accepts its newest checkpoint commit, with the review
+   records as they stand now. `control` prints why when it does not. A later passing seal
+   of a closed phase reopens it, until it is closed again.
+
+CwF has no option, variable or config key that skips the gate. Git has ways past the
+commit-time check: `--no-verify`; `core.hooksPath` changed, unset or overridden with `-c`;
+`commit-tree` with `update-ref`; `rebase`, `cherry-pick` and `am`; a fast-forward to a
+commit made elsewhere; an `--amend` that rewords a commit into a checkpoint subject, or
+that amends a squash; a checkpoint subject on a commit that does not hold the task's
+directory; and a comment line inside a folded subject whose comment character
+is given with `-c` or chosen by git. The third reading catches
+each of them, or the next task's start does, for a squash. Two gaps nothing catches: a
+checkpoints branch replaced by one whose headers never read 2.2, which looks like a task
+from before v2.2; and an edit to the gate that also rewrites its recorded hashes, which
+only a review of the diff shows. A subtask's squash is not judged: its parent's exec
+chain reviews its work. `j-`'s own commit is not judged either: the squash closes `j-`.
+Renaming a finished task's directory looks like a squash, and is
+refused.
+
 ### Content after the round, and unresolved findings (Task 302.4)
 
 The gate refuses when:
@@ -77,7 +110,8 @@ The gate refuses when:
   or ignored; no waiver clears it. For the plan chain the work is the task's `a-`…`e-`
   phase files; for the exec chain, every tracked path except the task's `f-`…`j-`
   phase files, round output (`plan-reviews/`, `changeset-reviews/`) and
-  `BACKLOG.md`; or
+  `BACKLOG.md`. A plan phase's own file, and `j-`'s after its seal, may still differ in
+  its **masked lines**: its Status and Next Action values and its review records; or
 - **the tip review seal has unresolved findings**: every finding of a `findings`
   lens needs a flag (`cwf-record-finding-resolution`), and a `raised` flag goes to
   the owner.

@@ -24,6 +24,8 @@ sub import {
         unless defined $home && $home =~ m{\A/};
     no warnings 'once';
     $CWF::ReportPreserve::HOME_OF = sub { $home };
+    # Seals read the account's own git config the same way (Task 333).
+    $CWF::Seal::HOME = $home;
     return;
 }
 

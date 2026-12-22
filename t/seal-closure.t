@@ -221,5 +221,43 @@ subtest 'the Baseline Commit line does not set the start (TC-34, Task 326)' => s
     git('checkout', '--', "$T/a-task-plan.md");
 };
 
+subtest 'the judgement at a commit (Task 333)' => sub {
+    ok(!eval { CWF::Seal::closure($task, 'b', findings => 1); 1 } && $@ =~ /findings without end/, 'findings needs end');
+    write_file("$tdir/b-requirements-plan.md", "# B\nv4 again\n\n## Status\n**Status**: In Progress\n");
+    git('commit', '-qam', 'edit');
+    seal(round($LENSES[0] => 'findings'));
+    my $at = sub {
+        my ($sha, %o) = @_;
+        my $ctx = CWF::Seal::task_context($task);
+        return CWF::Seal::closure($task, 'b', end => $sha, %o,
+                                  ctx => CWF::Seal::task_context_at($repo, $T, $sha, $ctx->{baseline}));
+    };
+    my $head = git('rev-parse', 'HEAD');
+    is_deeply([$at->($head)], [], 'the work alone is covered');
+    like(($at->($head, findings => 1))[0], qr/unresolved findings/, 'the unflagged finding refuses there');
+    waive();
+    is_deeply([$at->(git('rev-parse', 'HEAD'), findings => 1)], [], 'and not once waived');
+
+    # The closing phase's own Status line is not work; anything else is.
+    my $b = "$tdir/b-requirements-plan.md";
+    my $text = CWFTest::Fixtures::must_read_text($b);
+    write_file($b, $text =~ s/In Progress/Finished/r);
+    ok(closes(), 'own Status line, on disk');
+    git('commit', '-qam', 'finished');
+    is_deeply([$at->(git('rev-parse', 'HEAD'))], [], 'own Status line, at a commit');
+    write_file($b, $text =~ s/v4/v5/r);
+    ok(!closes(), 'another line of it, on disk');
+    git('commit', '-qam', 'edit');
+    like(($at->(git('rev-parse', 'HEAD')))[0], qr/work changed/, 'another line of it, at a commit');
+    write_file($b, $text =~ s/In Progress/Finished/r);
+    my $a = "$tdir/a-task-plan.md";
+    my $plan = CWFTest::Fixtures::must_read_text($a);
+    write_file($a, $plan =~ s/\*\*Status\*\*: Finished/**Status**: Testing/r);
+    ok(!closes(), "another plan phase's Status line");
+    write_file($a, $plan);
+    write_file($b, $text);
+    git('commit', '-qam', 'as it was');
+};
+
 chdir $orig;
 done_testing;
