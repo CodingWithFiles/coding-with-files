@@ -356,8 +356,7 @@ my @phase_files;
 {
     my $layout = CWF::TaskLayout::resolve($full_path);
     my %phase  = map { $_ => 1 } $layout->{determined} ? @{ $layout->{files} } : ();
-    my ($records, $why, $first) = status_records({ chdir => $main_rp,
-                                                    env => { GIT_OPTIONAL_LOCKS => 0 } }, \@git, $rel);
+    my ($records, $why, $first) = status_records({ chdir => $main_rp }, \@git, $rel);
     die_err("cannot read the task directory's state ($why: " . diag_path($first)
           . ") — refusing to delete") unless $records;
     my @bad;

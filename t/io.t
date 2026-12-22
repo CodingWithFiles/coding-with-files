@@ -120,7 +120,7 @@ subtest 'read_json: a null or bare-scalar top level is not-container' => sub {
 
 subtest 'reads croak outside list context' => sub {
     write_file("$tmp/f", "abc");
-    for my $f (\&read_bytes, \&read_text, \&read_json, \&read_context_block) {
+    for my $f (\&read_bytes, \&read_text, \&read_json, \&CWF::IO::decode_json_text, \&read_context_block) {
         my $r = eval { my $x = $f->("$tmp/f"); 1 };
         like($@, qr/list context required/, 'scalar call croaks');
     }

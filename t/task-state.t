@@ -83,6 +83,29 @@ subtest 'status_percent() - status value mapping' => sub {
     is(status_percent('Backlog'), 0, 'Backlog = 0%');
 };
 
+subtest 'the status names follow the config (Task 334)' => sub {
+    my $cwd = Cwd::getcwd();
+    my @repo = map { CWFTest::Fixtures::create_git_repo(tempdir(CLEANUP => 1)) } 1, 2;
+    plan skip_all => 'git unavailable' if grep { !defined } @repo;
+    my $config = sub {
+        my ($repo, $word) = @_;
+        my $f = "$repo/implementation-guide/cwf-project.json";
+        CWFTest::Fixtures::write_file($f, qq({"workflow":{"status-values":{"$word":7}}}));
+        utime 1_700_000_000, 1_700_000_000, $f or die "utime: $!";
+    };
+    $config->($repo[0], 'Aaaa');
+    $config->($repo[1], 'Cccc');
+    chdir $repo[0] or die "chdir: $!";
+    is(CWF::TaskState::status_percent('Aaaa'), 7, 'a configured status');
+    $config->($repo[0], 'Bbbb');
+    is(CWF::TaskState::status_percent('Aaaa'), undef, 'gone after an edit');
+    ok(CWF::TaskState::status_is_valid('Bbbb'), 'and the new one is valid');
+    chdir $repo[1] or die "chdir: $!";
+    is(CWF::TaskState::status_percent('cccc'), 7, 'another repository has its own');
+
+    chdir $cwd or die "chdir: $!";
+};
+
 # Task 294 D5: undef means unrecognised, 0 means recognised at 0%.
 subtest 'TC-S1..S4: status_percent tells unknown from 0%' => sub {
     my @warned;

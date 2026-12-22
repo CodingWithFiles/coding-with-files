@@ -181,17 +181,40 @@ sub _git {
     return $out;
 }
 
-# git config or verify-commit, HOME the account's own: ($out, $code).
+# git config or verify-commit, HOME the account's own: capture_git's values.
+# { merge => 1 } puts what git says on stderr in the output.
 sub _plain {
+    my $o = ref $_[0] eq 'HASH' ? shift : {};
     my ($root, @args) = @_;
-    return CWF::Common::capture_git({ chdir => $root, stderr => 'discard',
+    return CWF::Common::capture_git({ chdir => $root, stderr => $o->{merge} ? 'merge' : 'discard',
         env => { HOME => _home() }, unset => [@UNSET] }, @args);
 }
-sub _cfg { my ($out, $code) = _plain(shift, 'config', @_); return $code ? undef : $out }
+
+# One git config read: its output, or undef for "not set". git exits 1 for that,
+# and also for a file it cannot open; only the second prints anything. Dies on
+# every failure, so a broken config never reads as an unsigned one. The message
+# is asked for apart, after a failure: merged into a value it would change it,
+# and capturing it needs a temporary file, which a sandbox may not allow.
+sub _cfg {
+    my ($root, @args) = @_;
+    my ($out, $code, $detail) = _plain($root, 'config', @args);
+    return $out if $code == 0;
+    my ($err, $again) = _plain({ merge => 1 }, $root, 'config', @args);
+    $err =~ s/\s+\z//;
+    return undef if $code == 1 && $again == 1 && !length $err;
+    die CWF::Common::git_failed(CWF::Common::printable("config @args"), $code, $detail)
+        . (length $err ? ': ' . CWF::Common::printable($err) : '') . "\n";
+}
 
 # 'required' or 'default'; when required, dies on agent-writable signing
-# config or a missing global key (c- D6). Every caller checks first.
+# config or a missing global key (c- D6). Every caller checks first. reads =>
+# \%reads: as CWF::PhaseSetHistory::origin's.
 sub level {
+    my ($root, %o) = @_;
+    return ($o{reads} // {})->{level}{$root} //= _level($root);
+}
+
+sub _level {
     my ($root) = @_;
     my $v;
     for my $scope (qw(system global)) {
@@ -208,12 +231,13 @@ sub level {
             . " move it to ~/.gitconfig\n" if defined $x && $x =~ /\Arequired\s*\z/i;
     }
     return 'default' unless $required;
-    for my $scope (qw(local worktree)) {
-        my $names = _cfg($root, "--$scope", '--no-includes', '--name-only', '--list') // '';
-        for my $k (map { s/\n\z//r } split /^/, $names) {
-            die "seal signing is required, but repo-local config sets $k: remove it\n"
-                if $k =~ /\A(?:gpg\.|include\.|includeif\.|user\.signingkey\z|cwf\.reviewsigning\z|commit\.gpgsign\z)/i;
-        }
+    # Listed and filtered here: git's own --get-regexp compares a pattern with
+    # the lower-cased key, so one in the usual spelling matches nothing.
+    for my $line (split /^/, _cfg($root, qw(--show-scope --no-includes --name-only --list)) // '') {
+        my ($scope, $k) = $line =~ /\A([a-z]+)\t(.+)\n\z/ or die "git config output unreadable\n";
+        die "seal signing is required, but repo-local config sets $k: remove it\n"
+            if ($scope eq 'local' || $scope eq 'worktree')
+            && $k =~ /\A(?:gpg\.|include\.|includeif\.|user\.signingkey\z|cwf\.reviewsigning\z|commit\.gpgsign\z)/i;
     }
     die "seal signing is required: set user.signingKey in your global git config\n"
         unless defined _cfg($root, '--global', '--no-includes', '--get', 'user.signingKey');
@@ -223,7 +247,9 @@ sub level {
     return 'required';
 }
 
-sub verify { return (_plain($_[0], 'verify-commit', $_[1]))[1] == 0 }
+# verify-commit's exit code: 0 verified; 1 not, or an object git cannot read
+# (it does not tell them apart); anything else is no answer.
+sub _verify_code { return (_plain($_[0], 'verify-commit', $_[1]))[1] }
 
 # locate($task) -> ($root, $rel) of a resolved task, or () when its directory is
 # not in a git work tree; any other failure dies, so a history check is never
@@ -273,36 +299,31 @@ sub is_refusal { require CWF::TaskState; return CWF::TaskState::is_refusal($_[0]
 # The task's first commit (Task 326 D3, D4): CWF::PhaseSetHistory::origin with
 # the task base taken from the path (the segments above the task directories).
 sub _origin {
-    my ($root, $rel) = @_;
+    my ($root, $rel, $reads) = @_;
     my @seg = split m{/}, $rel;
     pop @seg while @seg && CWF::TaskPath::parse_dirname($seg[-1]);
     require CWF::PhaseSetHistory;
-    return CWF::PhaseSetHistory::origin($root, join('/', @seg), $rel);
+    return CWF::PhaseSetHistory::origin($root, join('/', @seg), $rel, reads => $reads);
 }
 
 # seals_judge($task) -> the version seals judge it at, or 0 (Task 326 D9): the
 # working-tree headers when they read 2.2, else 2.2 history (first_v22 from the
 # origin) dies a 'format' Refusal; a history read error dies 'history'. With no
 # origin (not committed yet, or its plan file moved away) the history is read by
-# the task's number, so moving the file cannot hide it (Task 333). Only the
-# history answer is cached, per process and task path.
-my %HISTORY_V22;
+# the task's number, so moving the file cannot hide it (Task 333).
 sub seals_judge {
     my ($task) = @_;
     require CWF::TaskState;
     my $version = CWF::TaskPath::detect_format($task->{full_path});
     return $version if CWF::TaskState::shared_rounds($version);
     my ($root, $rel) = locate($task) or return 0;
-    $HISTORY_V22{"$root\0$rel"} //= do {
-        my $o = _origin($root, $rel);
-        my $f = $o ? CWF::PhaseSetHistory::first_v22($root, $o)
-              : defined CWF::Common::head_commit($root) ? _number_first_v22($root, $task->{num}, 'HEAD') : {};
-        _refuse('history', "the task's history cannot be read (git failed)")
-            if ($f->{why} // '') eq 'git-failed';
-        defined $f->{sha} ? 1 : 0;
-    };
+    my $o = _origin($root, $rel);
+    my $f = $o ? CWF::PhaseSetHistory::first_v22($root, $o)
+          : defined CWF::Common::head_commit($root) ? _number_first_v22($root, $task->{num}, 'HEAD') : {};
+    _refuse('history', "the task's history cannot be read (git failed)")
+        if ($f->{why} // '') eq 'git-failed';
     _refuse('format', "the task's history is format v2.2 but its headers read v$version",
-            'restore the 2.2 headers') if $HISTORY_V22{"$root\0$rel"};
+            'restore the 2.2 headers') if defined $f->{sha};
     return 0;
 }
 
@@ -325,22 +346,27 @@ sub _number_first_v22 {
 # The task's context (Task 326 D3): {root, rel, num, dir, version, origin,
 # lower|rootless, end, entries, baseline}. `entries` is the one history read,
 # every seal over origin^..HEAD; `baseline` is the derived start (start_of),
-# skipped with start => 0.
+# skipped with start => 0. reads => \%reads (as origin's) keeps the context, for
+# start => 0 only: a kept one has no baseline for a caller that needs it.
 sub task_context {
     my ($task, %o) = @_;
+    my $derive = !exists $o{start} || $o{start};
+    my $kept = $derive ? {} : (($o{reads} // {})->{context} //= {});
+    my $key = $task->{full_path};
+    return $kept->{$key} if $kept->{$key};
     my ($root, $rel) = locate($task) or die "the task directory is not in a git work tree\n";
     # Seals review v2.2 tasks only (owner, Task 324): a v2.1 task is not judged as one.
     my $version = seals_judge($task) or die "the task is format v"
         . CWF::TaskPath::detect_format($task->{full_path}) . ", and seals review v2.2 tasks only:"
         . " migrate it with .cwf/scripts/migrations/migrate-v2.1-to-v2.2\n";
-    my $origin = _origin($root, $rel)
+    my $origin = _origin($root, $rel, $o{reads})
         // _refuse('uncommitted', 'the task is not committed yet', 'commit a-task-plan.md first');
     my $ctx = { root => $root, rel => $rel, num => $task->{num}, dir => $task->{full_path},
                 version => $version, origin => $origin->{commit}, end => 'HEAD' };
     if (defined $origin->{parent}) { $ctx->{lower} = $origin->{parent} } else { $ctx->{rootless} = 1 }
     $ctx->{entries} = _read_seals($ctx);
-    $ctx->{baseline} = start_of($ctx) unless exists $o{start} && !$o{start};
-    return $ctx;
+    $ctx->{baseline} = start_of($ctx) if $derive;
+    return $kept->{$key} = $ctx;
 }
 
 # The context of a task as committed at $sha, its chain started at $start (D1):
@@ -359,7 +385,7 @@ sub task_context_at {
 }
 
 # Every seal commit over lower..end (end alone when the task's first commit is
-# the root), trailers only: [sha, \@parents, message], newest first.
+# the root): [sha, \@parents, message, [[status, path], ..]], newest first.
 sub _read_seals {
     my ($ctx) = @_;
     die "the seal range has no lower bound\n" unless defined $ctx->{lower} || $ctx->{rootless};
@@ -371,26 +397,53 @@ sub _read_seals {
             or die "git log output unreadable\n";
         push @out, [$sha, [grep { length } split / /, $parents], $msg];
     }
+    my $paths = _changed_paths($ctx->{root}, map { $_->[0] } @out);
+    push @$_, $paths->{ $_->[0] } for @out;
     return \@out;
 }
 
+# Commit ids given to one `diff-tree --stdin`. It answers while it still reads,
+# and capture_cmd writes all its input before reading: the ids must fit the
+# smallest pipe (16 KiB), or both sides wait for ever.
+our $IDS_PER_CALL = 256;
+
+# {sha => [[status, path], ..]} for @shas. Git says nothing about a commit it
+# cannot read, and a waiver passes only when it changes no file, so the answer
+# must name exactly the commits asked about (--always lists one with no
+# changes). Read by position: a path may look like a commit id.
+sub _changed_paths {
+    my ($root, @shas) = @_;
+    my @left = @shas;
+    my @f;
+    while (my @some = splice @left, 0, $IDS_PER_CALL) {
+        push @f, split /\0/, _git({ stdin => join('', map { "$_\n" } @some) }, $root, 'diff-tree', '--stdin',
+                                  '--always', '-r', '-z', '--no-renames', '--name-status');
+    }
+    my (%paths, $sha);
+    while (@f) {
+        my $f = shift @f;
+        if ($f =~ /\A[A-Z]\z/ && defined $sha && @f) { push @{ $paths{$sha} }, [$f, shift @f]; next }
+        die "git diff-tree output unreadable\n" unless $f =~ /\A[0-9a-f]{40}\z/ && !$paths{$f};
+        $paths{ $sha = $f } = [];
+    }
+    die "git diff-tree did not answer for every seal\n"
+        unless join(' ', sort keys %paths) eq join(' ', sort @shas);
+    return \%paths;
+}
+
 # Every seal of $chain in the context's range, newest first, each judged (c- D2,
-# D8); a start seal belongs to both chains. Memoised on the context.
+# D8); a start seal belongs to both chains. Memoised on the context, unless git
+# failed to read one ({unread}): that seal does not pass, and is asked again.
 sub records {
     my ($ctx, $chain, $level) = @_;
     return $ctx->{judged}{$chain}{$level} if $ctx->{judged}{$chain}{$level};
     my %letters = map { $_ => 1 } _letters($chain);
     my @out;
     for my $e (@{ $ctx->{entries} }) {
-        my ($sha, $parents, $msg) = @$e;
-        my $diff = _git($ctx->{root}, 'diff-tree', '-r', '-z', '--no-commit-id', '--no-renames',
-                        '--name-status', $sha);
-        my @f = grep { length } split /\0/, $diff;
-        my @p;
-        push @p, [splice @f, 0, 2] while @f >= 2;
-        my $s = parse({ sha => $sha, parents => $parents, message => $msg, paths => \@p }, $ctx->{rel});
+        my ($sha, $parents, $msg, $paths) = @$e;
+        my $s = parse({ sha => $sha, parents => $parents, message => $msg, paths => $paths }, $ctx->{rel});
         next unless defined $s->{phase} && ($letters{ $s->{phase} } || ($s->{kind} // '') eq 'start');
-        $s->{problem} //= _round_problem($ctx, $s, \@p) if $s->{kind} eq 'review';
+        $s->{problem} //= _round_problem($ctx, $s, $paths) if $s->{kind} eq 'review';
         # A j seal signs off bookkeeping only (c- D4); a failure fails this seal alone.
         if ($s->{kind} eq 'review' && $s->{phase} eq 'j' && !defined $s->{problem}) {
             my @off;
@@ -398,13 +451,20 @@ sub records {
                 $s->{problem} = 'a j seal covers what it cannot sign off (code, a config change beyond'
                     . ' the version, or a file that is not plain text): ' . _show(\@off) if @off;
             }
-            else { my $err = $@; $s->{problem} = 'the j range cannot be read: ' . ($err =~ s/\s+\z//r) }
+            else {
+                my $err = $@;
+                @$s{qw(problem unread)} = ('the j range cannot be read: ' . ($err =~ s/\s+\z//r), 1);
+            }
         }
-        $s->{problem} //= 'signature does not verify' if $level eq 'required' && !verify($ctx->{root}, $sha);
+        if ($level eq 'required' && !defined $s->{problem} && (my $code = _verify_code($ctx->{root}, $sha))) {
+            $s->{problem} = 'signature does not verify';
+            $s->{unread} = 1 if $code != 1;
+        }
         $s->{pass} = !defined $s->{problem};
         push @out, $s;
     }
-    return $ctx->{judged}{$chain}{$level} = \@out;
+    $ctx->{judged}{$chain}{$level} = \@out unless List::Util::any { $_->{unread} } @out;
+    return \@out;
 }
 
 # ---- the start (Task 326 D2, D3) --------------------------------------------
@@ -645,8 +705,8 @@ sub _verify_tip {
 # missing, and each findings lens's report is in the seal.
 sub _round_problem {
     my ($ctx, $s, $paths) = @_;
-    my $octets = eval { _git($ctx->{root}, 'cat-file', 'blob', "$s->{sha}:$s->{dir}/round") }
-        // return 'the round file cannot be read';
+    my $octets = eval { _git($ctx->{root}, 'cat-file', 'blob', "$s->{sha}:$s->{dir}/round") };
+    if (!defined $octets) { $s->{unread} = 1; return 'the round file cannot be read' }
     my ($rec, $why) = CWF::TaskState::round_record_parse($octets,
         family => CWF::TaskState::letter_family($s->{phase}), num => $ctx->{num},
         letter => $s->{phase}, key => $s->{key}, version => $ctx->{version});

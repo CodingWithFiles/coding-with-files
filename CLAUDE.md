@@ -12,7 +12,7 @@ The Coding with Files (CWF) system is **implemented and operational** (released 
 
 ### CWF System Commands
 - **Build**: Not applicable (documentation system)
-- **Test**: `prove -rQ t/`
+- **Test**: `prove -rQ -j16 t/`
 - **Lint**: File integrity via `/cwf-security-check`
 
 ### Available CWF Skills

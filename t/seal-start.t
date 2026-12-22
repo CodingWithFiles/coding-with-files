@@ -267,6 +267,22 @@ subtest 'a bogus .git file cannot make a 2.2 task read as 2.1' => sub {
     ok(CWF::Seal::_git_entry_above("$plain/missing/x"), 'an unresolvable path fails closed');
 };
 
+subtest 'the format judgement follows the history (Task 334)' => sub {
+    my ($repo, $task) = fresh(uncommitted => 1);
+    my $header = sub {
+        my ($v) = @_;
+        write_file("$repo/$T/a-task-plan.md", plan_text() =~ s/2\.2/$v/r);
+        g($repo, 'add', '-A');
+        g($repo, 'commit', '-qm', "headers read $v");
+    };
+    $header->('2.1');
+    is(CWF::Seal::seals_judge($task), 0, 'a task that never read 2.2 is not judged');
+    $header->('2.2');
+    $header->('2.1');
+    my $e = eval { CWF::Seal::seals_judge($task); 1 } ? undef : $@;
+    ok(CWF::Seal::is_refusal($e) && $e->kind eq 'format', 'commits made since are seen in the same process');
+};
+
 subtest 'a subtask\'s own start seal holds when its parent\'s start refuses' => sub {
     my ($repo, $task, $start) = fresh(no_prior => 1);
     my $sub = "$T/7.1-chore-y";

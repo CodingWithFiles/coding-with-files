@@ -15,7 +15,7 @@ use Errno ();
 use File::Basename;
 use Cwd ();
 use CWF::Common qw(find_git_root);
-use CWF::IO qw(read_json read_text);
+use CWF::IO qw(read_json read_text decode_json_text);
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
                            headings section_bounds);
 # A load cycle (TaskPath loads this module too), accepted: neither touches the
@@ -802,7 +802,7 @@ sub _config_search_paths {
 
 True when a C<cwf-project.json> exists on any path C<load_config> searches.
 
-C<load_config> reads through C<CWF::IO::read_json> and returns C<undef> on
+C<load_config> reads by C<CWF::IO::read_json>'s rules and returns C<undef> on
 a parse failure, so C<undef> alone cannot tell an B<unparseable> config from an
 B<unconfigured> project. A caller that must diagnose the former asks this.
 
@@ -840,12 +840,17 @@ sub first_config_unparseable {
 #
 # Returns: hashref of config or undef
 #
+# The file is read every time; its decoded form is kept for the same path and text.
 sub load_config {
-    return $_config_cache if $_config_cache;
-
     for my $path (_config_search_paths()) {
-        ($_config_cache) = read_json($path);
-        return $_config_cache if $_config_cache;
+        my ($text) = read_text($path);
+        next unless defined $text;
+        my $kept = $_config_cache;
+        return $kept->{config} if $kept && $kept->{path} eq $path && $kept->{text} eq $text;
+        my ($config) = decode_json_text($text);
+        next unless $config;
+        $_config_cache = { path => $path, text => $text, config => $config };
+        return $config;
     }
 
     return undef;

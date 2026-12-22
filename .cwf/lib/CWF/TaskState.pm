@@ -212,9 +212,6 @@ my %DEFAULT_STATUS_MAP = (
     'Cancelled'   => 0,
 );
 
-# Cache for status map loaded from config
-my $_status_map_cache;
-
 =encoding utf8
 
 =head1 NAME
@@ -451,18 +448,18 @@ sub status_percent {
     my ($status) = @_;
     return undef unless defined $status && length $status;
 
-    _ensure_status_map();
+    my $map = _status_map();
 
     # Look up status (try exact match first, then case-insensitive)
-    if (exists $_status_map_cache->{$status}) {
-        return $_status_map_cache->{$status};
+    if (exists $map->{$status}) {
+        return $map->{$status};
     }
 
     # Try lowercase
     my $lower = lc($status);
-    for my $key (keys %$_status_map_cache) {
+    for my $key (keys %$map) {
         if (lc($key) eq $lower) {
-            return $_status_map_cache->{$key};
+            return $map->{$key};
         }
     }
 
@@ -586,9 +583,9 @@ routing them into a report inherits it.
 sub status_set {
     my ($file_path, $new_status) = @_;
 
-    _ensure_status_map();
-    unless (exists $_status_map_cache->{$new_status}) {
-        my $list = join ', ', sort keys %$_status_map_cache;
+    my $map = _status_map();
+    unless (exists $map->{$new_status}) {
+        my $list = join ', ', sort keys %$map;
         die "Invalid status \"$new_status\" — valid: $list\n";
     }
 
@@ -639,8 +636,7 @@ Returns true if C<$status> is a recognised status value in C<cwf-project.json>.
 
 sub status_is_valid {
     my ($status) = @_;
-    _ensure_status_map();
-    return exists $_status_map_cache->{$status};
+    return exists _status_map()->{$status};
 }
 
 =head2 status_is_terminal($status)
@@ -1111,7 +1107,12 @@ sub resolves_findings {
     # The headers only: the status path reads no git (t/phase-set-status-no-git.t).
     # A 2.2 task read as 2.1 is refused by history where it decides something
     # (Task 326 D9): control's first check, closure and the producer.
-    my $version = CWF::TaskPath::detect_format($path);
+    return version_resolves_findings(CWF::TaskPath::detect_format($path), $letter);
+}
+
+# The rule itself, for a caller that already holds the version.
+sub version_resolves_findings {
+    my ($version, $letter) = @_;
     return 0 unless keeps_rounds($version, $letter);
     return $version eq '2.1' ? ($letter eq 'd' || $letter eq 'g' ? 1 : 0) : 1;
 }
@@ -3250,9 +3251,10 @@ sub round_limit_text {
 
 # The phase's round count, the one count the run boundary and the limit rule
 # share (Task 305): ({runs, counted_runs, counted}, undef) or (undef, $cause).
-# $seals: count these (CWF::Seal::records' answer at a commit), not HEAD's.
+# seals => count these (CWF::Seal::records' answer at a commit), not HEAD's;
+# reads => as limit_decision's.
 sub _round_count {
-    my ($task_dir, $family, $letter, $file_path, $version, $seals) = @_;
+    my ($task_dir, $family, $letter, $file_path, $version, %o) = @_;
     # Task 324 (c- D4): every review seal of the phase, passing or not, since the
     # chain's newest passing waiver seal (at the signing level in force: a
     # failing waiver lifts no limit); oldest first, each with its round record
@@ -3264,9 +3266,10 @@ sub _round_count {
     # "rounds uncountable", and a task not yet committed has no rounds.
     require CWF::Seal;
     my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'round'));
-    my $recs = $seals // eval {
-        my $ctx = CWF::Seal::task_context({ full_path => $task_dir, num => $num }, start => 0);
-        CWF::Seal::records($ctx, CWF::Seal::chain_of($letter), CWF::Seal::level($ctx->{root}));
+    my $recs = $o{seals} // eval {
+        my @reads = (reads => $o{reads});
+        my $ctx = CWF::Seal::task_context({ full_path => $task_dir, num => $num }, start => 0, @reads);
+        CWF::Seal::records($ctx, CWF::Seal::chain_of($letter), CWF::Seal::level($ctx->{root}, @reads));
     };
     if (!$recs) {
         my $e = $@;
@@ -3307,12 +3310,12 @@ sub at_limit {
 # the rounds once. Croaks when $family is not the
 # letter's own: two adjacent string arguments are easily swapped.
 sub _at_limit {
-    my ($task_dir, $family, $letter, $file_path, $seals) = @_;
+    my ($task_dir, $family, $letter, $file_path, %o) = @_;
     my $version = CWF::TaskPath::detect_format($task_dir);
     return (0) unless shared_rounds($version) && keeps_rounds($version, $letter);
     croak "at_limit: family '$family' is not phase $letter\'s"
         unless ($family // '') eq (round_family($letter, $task_dir) // '');
-    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version, $seals);
+    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version, %o);
     die "the rounds cannot be counted ($cause)\n" unless $c;
     return (0, $c) unless @{ $c->{counted_runs} };
     my $rec = $c->{counted_runs}[-1]{record};
@@ -3410,7 +3413,8 @@ C<closed_under_old_rule =E<gt> 1> limits that to security findings. C<validate>
 passes it for every g- phase, so g- phases closed before Task 327 stay valid; the
 closure gate applies the new rule when a phase closes. C<seals> and C<commit>
 judge the phase as of a commit (Task 333): the chain's seals read there, and the
-C<BACKLOG.md> it holds. Any other C<%opt> key dies.
+C<BACKLOG.md> it holds. C<reads> is a hash of answers shared by one check that
+writes nothing (C<validate>). Any other C<%opt> key dies.
 
 A clean round at the limit, or a binding owner waiver, is C<not-at-limit>: the
 existing rules govern both.
@@ -3419,8 +3423,9 @@ existing rules govern both.
 
 sub limit_decision {
     my ($task_dir, $family, $letter, $file_path, %opt) = @_;
-    check_named_args('limit_decision', \%opt, [], [qw(records_only closed_under_old_rule seals commit)]);
-    my ($at, $c) = eval { _at_limit($task_dir, $family, $letter, $file_path, $opt{seals}) };
+    check_named_args('limit_decision', \%opt, [], [qw(records_only closed_under_old_rule seals commit reads)]);
+    my ($at, $c) = eval { _at_limit($task_dir, $family, $letter, $file_path,
+                                  seals => $opt{seals}, reads => $opt{reads}) };
     if ($@) {
         my ($e, $condition) = _at_limit_failure($@);
         return ('owner', {condition => $condition, detail => _one_cause($e)});
@@ -5528,15 +5533,10 @@ sub _collect_review_states {
     return ($shape, \%states, $undecidable, \%about);
 }
 
-# Ensure $_status_map_cache is populated from config or defaults
-sub _ensure_status_map {
-    return if $_status_map_cache;
+# The status map: the config's, or the default.
+sub _status_map {
     my $config = load_config();
-    if ($config && $config->{workflow} && $config->{workflow}{'status-values'}) {
-        $_status_map_cache = $config->{workflow}{'status-values'};
-    } else {
-        $_status_map_cache = \%DEFAULT_STATUS_MAP;
-    }
+    return ($config && $config->{workflow} && $config->{workflow}{'status-values'}) || \%DEFAULT_STATUS_MAP;
 }
 
 # Find the **Status**: line — delegates to MarkdownParser::find_field_line.

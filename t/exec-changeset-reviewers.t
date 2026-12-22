@@ -299,25 +299,38 @@ subtest 'TC-9: error isolation across five classified outputs' => sub {
         'one malformed output classifies as error; the other four are unaffected');
 };
 
+# The one validate run TC-10 and TC-VALIDATE read. Neither asserts its exit code:
+# it covers the live repo, so it flips on unrelated in-flight state (placeholder
+# phase Statuses, transient perm/hash drift), noise and not a property of this
+# change. Their unlike checks are the assertions; the check for a verdict guards
+# against a validate that dies early passing them vacuously, and the die here
+# against one that never ran. (Task 211)
+my ($VALIDATE_RC, $VALIDATE) = CWFTest::Fixtures::run_cmd({}, "$ROOT/.cwf/scripts/cwf-manage", 'validate');
+die "cannot run cwf-manage\n" if $VALIDATE_RC < 0;
+
 # ---------------------------------------------------------------------------
 # TC-10: cwf-manage validate is clean for the three new hashed agents.
 # ---------------------------------------------------------------------------
 subtest 'TC-10: cwf-manage validate clean for the new agents' => sub {
-    my $mgr = "$ROOT/.cwf/scripts/cwf-manage";
-    my ($rc, $output) = CWFTest::Fixtures::run_cmd({}, $mgr, 'validate');
-    # No `is($rc, 0)` whole-repo assertion: cwf-manage validate aggregates every
-    # sub-validator over the live repo, so its exit code flips on unrelated
-    # in-flight state (placeholder phase Statuses, transient perm/hash drift) —
-    # environmental noise, not a property of this change. The per-lens unlike
-    # checks below are the actual assertion. The liveness check guards against
-    # a validate that runs-but-dies-early passing the unlike checks vacuously;
-    # the `or die` above guards a failed fork. (Task 211)
-    like($output, qr/validate: OK|\d+ violation\(s\) found/,
+    like($VALIDATE, qr/validate: OK|\d+ violation\(s\) found/,
          'cwf-manage validate ran to a verdict');
     for my $lens (@LENSES) {
-        unlike($output, qr/cwf-$lens-reviewer-changeset/,
+        unlike($VALIDATE, qr/cwf-$lens-reviewer-changeset/,
                "no integrity violation names cwf-$lens-reviewer-changeset");
     }
+};
+
+# ---------------------------------------------------------------------------
+# TC-VALIDATE (AC8): cwf-manage validate reports no integrity violation for the
+# changed script (or its agent) — the same-commit hash refresh is consistent.
+# ---------------------------------------------------------------------------
+subtest 'TC-VALIDATE: no integrity violation for the changed script + agent' => sub {
+    like($VALIDATE, qr/validate: OK|\d+ violation\(s\) found/,
+         'cwf-manage validate ran to a verdict');
+    unlike($VALIDATE, qr{security-review-changeset},
+           'no integrity violation names the changed helper');
+    unlike($VALIDATE, qr{cwf-security-reviewer-changeset},
+           'no integrity violation names the migrated agent');
 };
 
 # ---------------------------------------------------------------------------

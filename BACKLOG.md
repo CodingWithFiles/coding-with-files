@@ -6860,6 +6860,10 @@ is why its ownership rule is safe where tool-check's was not. It does not close 
 reader serve both worlds is "Move CwF settings to a layered ~/.cwf, .cwf and .cwf local layout
 (v3.0)". When that lands, the privacy reader is the third consumer to fold in.
 
+**Note (Task 334)**: `load_config` no longer keeps one config for the whole process. It reads the
+file each time and reuses the decoded form only for the same path and text, so a tiered reader
+has no stale cache to clear.
+
 ## Task: plan-review.md contradicts its own bare-token State rule in its worked example
 
 ### UID: ws9n7ok3CMZ0zAnbr5NjtA
@@ -11294,35 +11298,6 @@ with `TMPDIR` unset), so the two writers could derive different sets, which Task
 one thing `private_locations` must not do. For: every install, scanner or not, would normalise
 it.
 
-## Task: Profile the slow test files and speed them up
-
-### UID: JiGpliPNAIcYZdMIPoxLFg
-### Task-Type: chore
-### Priority: Medium
-
-The full suite takes about 700 s serially (Task 317: 189 files, 3903 tests, 699 s
-wall, 681 s CPU of which 206 s is kernel time). Time is concentrated: the five
-slowest files are 40% of it, the ten slowest 53%, the twenty slowest 68%; 126
-files take under 2 s each.
-
-Slowest five (`prove -r --timer t/`, Task 317):
-
-- `t/security-review-changeset.t` 109 s
-- `t/cwf-manage-update-end-to-end.t` 48 s
-- `t/exec-changeset-reviewers.t` 47 s
-- `t/cwf-manage-phase-baseline.t` 39 s
-- `t/limit-decision-agreement.t` 38 s
-
-The CPU-bound profile with high kernel time suggests process start-up (git and
-perl children, fixture repositories built per test) rather than waiting. Profile
-the slowest files (per-subtest timing, count of child processes, fixture set-up
-cost) and cut their run time without dropping coverage: shared fixtures, fewer
-spawned processes, or in-process calls where a test does not need a subprocess.
-
-Also confirm the suite is safe under `prove -j` (no shared state between test
-files: fixed temp paths, the real task stack, the real scratch directory), and
-make parallel the documented default if it is.
-
 ## Task: Silence stray warnings in the test suite and in SecurityReview's warn output
 
 ### UID: ID8AkMnIr55y6ZLkXgZPAg
@@ -11372,23 +11347,6 @@ The `--refresh` path in `review-report-preserve` reads file-scope state set up f
 Pass the round context (task directory, family, phase, run) to the refresh subs as arguments, and keep no file-scope state they read.
 
 Raised by the best-practice review of Task 318's f- round (BP1).
-
-## Task: Split the slowest test files so the parallel suite stops waiting on one
-
-### UID: loA-FhZRNG_lArZPnIdPeA
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 319 g- (suite timing)
-
-`prove -rQ -j16 t/` takes about 124 s, but averages only ~5.6 of 16 cores (691 CPU-s). With `-j16` the run lasts as long as its slowest file, and one file dominates.
-
-Measured with `prove -r -j16 --timer t/` (Task 319, 193 files):
-
-- `t/security-review-changeset.t`: 107 s alone, the last to finish (171 subtests, 4,858 lines, run serially)
-- `t/v22-rounds.t` 48 s, `t/cwf-manage-update-end-to-end.t` 46 s, `t/exec-changeset-reviewers.t` 44 s, `t/cwf-manage-phase-baseline.t` 43 s, `t/history-scrub.t` 36 s, `t/limit-decision-agreement.t` 31 s
-- every other file is under 22 s; most take a few seconds
-
-Splitting `t/security-review-changeset.t` into 3-4 files by subtest group should bring the run to about 48 s (the next-longest file). Splitting the ~45 s files as well would get it nearer 30 s. Profile first if a split is not enough: the time is likely fixture git repositories and helper spawns, but that is not measured.
 
 ## Task: Privacy acceptance takes one id per confirmation and never suggests accepting everywhere
 
@@ -11660,23 +11618,22 @@ Do not fix the first by letting `_squash_mark` look deeper for every caller:
 `find_squash` would then take a subtask's squash as the start of a top-level task branched
 from it, and skip the parent's unreviewed work.
 
-## Task: Closing a phase takes about 90 seconds, mostly repeated git calls
+## Task: The history-scrub tool starts a scanner per string
 
-### UID: qFSo0nx_3TegjsDvHEz8gw
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 333 g-
+### UID: Mx6KHqjzqshyWKibIckymQ
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 334 f-
 
-Closing a phase with `cwf-checkpoint-commit` takes 84 to 96 s in this repository, measured
-in Task 333 on d- of that task, on the code before and after it alike. A `git` trace of one
-close shows about 9,500 git calls spread over the whole run. No single call takes more than
-2 s, so the count is the cost.
+`cwf-history-scrub rewrite` starts the privacy scanner once for every string it redacts
+(`redact_part`, and `CWF::Privacy::scan` in its `redact` mode). On the tests' seeded origin,
+five commits, that is 40 scanner processes of about 50 ms each: 2.0 s of a 3.0 s run. The
+number grows with the history being scrubbed.
 
-About 3,000 of the calls are the same one, `git rev-parse --path-format=absolute
---git-common-dir`, whose answer does not change during a run. The next groups are
-`diff-tree` (about 1,600), `show` (1,550) and `ls-tree` (1,140), which look like one call per
-commit or per task. Five calls that describe the repository are each made about 175 times.
+It is also the largest single cost left in the test suite: the three `t/history-scrub*.t` files
+use about 93 of its 698 CPU-seconds, nearly all of it in runs of the tool. Building the
+fixtures takes about 2 s per file, so sharing them does not help. Task 334 missed its CPU
+target for the suite (83% of the old figure, not 75%), and the owner accepted that.
 
-Start by finding who asks for the common directory, and ask once per process and root. Then
-trace again before changing anything else: which step of the close makes the per-commit calls
-has not been checked.
+A fix sends many strings through one scanner process, or keeps answers by the string's exact
+bytes within one run. Either must keep the rule that a broken scanner refuses.

@@ -75,6 +75,15 @@ subtest 'TC-L4: status_records keeps a rename as one record' => sub {
               'the rename carries both paths, and the record after it still parses');
     my ($none, $fail) = status_records({ chdir => tempdir(CLEANUP => 1) }, [], '.');
     ok(!$none && $fail =~ /git status exited/, 'git failing is a reason, not an empty list');
+
+    # A file whose times changed but not its content is what makes status rewrite the index.
+    utime 1, 1, "$task/a-task-plan.md" or die "utime: $!";
+    my $index = sub { CWFTest::Fixtures::must_read_bytes("$repo/.git/index") };
+    my $before = $index->();
+    status_records({ chdir => $repo }, [], 'implementation-guide/1-feature-a');
+    ok($index->() eq $before, 'reading the status leaves the index alone');
+    git($repo, 'status');
+    ok($index->() ne $before, '...which a plain status rewrites');
 };
 
 subtest 'TC-L5: the device class is taken from lstat, through the seam' => sub {

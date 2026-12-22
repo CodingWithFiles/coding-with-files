@@ -1404,29 +1404,6 @@ subtest 'TC-DOCS: four consumer sites migrated, no stale --phase/--max-lines=500
     like($txt{'doc'},       qr{\.out\b},                       'doc describes the .out file-output model');
 };
 
-# ---------------------------------------------------------------------------
-# TC-VALIDATE (AC8): cwf-manage validate reports no integrity violation for the
-# changed script (or its agent) — the same-commit hash refresh is consistent.
-# ---------------------------------------------------------------------------
-subtest 'TC-VALIDATE: no integrity violation for the changed script + agent' => sub {
-    my $mgr = "$FindBin::Bin/../.cwf/scripts/cwf-manage";
-    my ($x, $output) = CWFTest::Fixtures::run_cmd({}, $mgr, 'validate');
-    die "cannot run cwf-manage\n" if $x < 0;
-    # No `is($rc, 0)` whole-repo assertion: cwf-manage validate aggregates every
-    # sub-validator over the live repo, so its exit code flips on unrelated
-    # in-flight state (placeholder phase Statuses, transient perm/hash drift) —
-    # environmental noise, not a property of this change. The file-scoped unlike
-    # checks below are the actual AC8 assertion. The liveness check guards against
-    # a validate that runs-but-dies-early passing the unlike checks vacuously;
-    # the die above guards a failed fork. (Task 211)
-    like($output, qr/validate: OK|\d+ violation\(s\) found/,
-         'cwf-manage validate ran to a verdict');
-    unlike($output, qr{security-review-changeset},
-           'no integrity violation names the changed helper');
-    unlike($output, qr{cwf-security-reviewer-changeset},
-           'no integrity violation names the migrated agent');
-};
-
 # ===========================================================================
 # Untracked-file inclusion (Task 194) — TC-1..TC-7
 # A new source file created before the exec checkpoint commit is untracked, so

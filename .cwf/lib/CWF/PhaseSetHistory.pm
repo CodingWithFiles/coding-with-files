@@ -107,8 +107,8 @@ sub check {
 sub _check {
     my ($result, $git_root, %opt) = @_;
 
-    my $probe = _probe_repo($git_root);
-    return _repo_wide($result, $probe) if defined $probe;
+    my ($probe, $probe_why) = _probe_repo($git_root);
+    return _repo_wide($result, $probe, $probe_why) if defined $probe;
 
     my $base = $opt{base} // CWF::TaskPath::find_base_dir();
     # Resolved, not -d (Task 289.4): -d is false under an unreadable ancestor
@@ -171,8 +171,8 @@ sub _repo_wide {
     return;
 }
 
-# The repo-wide probes, in order. Returns a token, or undef when the repository
-# can be checked.
+# The repo-wide probes, in order. Returns a token (with git-failed, also which
+# call failed), or undef when the repository can be checked.
 sub _probe_repo {
     my ($git_root) = @_;
     return 'git-unavailable' unless defined $git_root;
@@ -190,23 +190,28 @@ sub _probe_repo {
     my ($wt, $wc) = _git($git_root, 'rev-parse', '--is-inside-work-tree');
     return 'not-a-work-tree' if $wc != 0 || $wt !~ /\Atrue\s*\z/;
 
-    my (undef, $hc) = _git($git_root, 'rev-parse', '--verify', '-q', 'HEAD');
-    return 'no-commits' if $hc != 0;
+    my $failed = sub { my $what = shift; return ('git-failed', CWF::Common::git_failed($what, @_)) };
+    my (undef, $hc, $hd) = _git($git_root, 'rev-parse', '--verify', '-q', 'HEAD');
+    return 'no-commits' if $hc == 1;
+    return $failed->('rev-parse HEAD', $hc, $hd) if $hc != 0;
 
     # Shallow: git's own answer, and the marker file. NOT .git/info/grafts, unlike
     # plan-round-resolve's repo_is_shallow: _git neutralises grafts, so here a
     # grafts file could only ever serve as an off-switch for this check.
-    my ($sh, $sc) = _git($git_root, 'rev-parse', '--is-shallow-repository');
-    return 'shallow' if $sc == 0 && $sh =~ /\Atrue/a;
-    my ($gd, $gc) = _git($git_root, 'rev-parse', '--absolute-git-dir');
+    my ($sh, $sc, $sd) = _git($git_root, 'rev-parse', '--is-shallow-repository');
+    return $failed->('rev-parse --is-shallow-repository', $sc, $sd) if $sc != 0;
+    return 'shallow' if $sh =~ /\Atrue/a;
+    my ($gd, $gc, $gdd) = _git($git_root, 'rev-parse', '--absolute-git-dir');
+    return $failed->('rev-parse --absolute-git-dir', $gc, $gdd) if $gc != 0;
     chomp $gd;
-    return 'shallow' if $gc == 0 && -e "$gd/shallow";
+    return 'shallow' if -e "$gd/shallow";
 
     # A partial (promisor) clone holds history but not every object: rename
     # detection and the historical ls-tree would fetch over the network, and fail
     # offline. Reported like a shallow clone, not failed.
-    my ($pc, $pcc) = _git($git_root, 'config', '--get-regexp',
-                          '^(extensions\.partialclone|remote\..*\.promisor)$');
+    my ($pc, $pcc, $pcd) = _git($git_root, 'config', '--get-regexp',
+                                '^(extensions\.partialclone|remote\..*\.promisor)$');
+    return $failed->('config --get-regexp', $pcc, $pcd) if $pcc != 0 && $pcc != 1;
     return 'partial-clone' if $pcc == 0 && length $pc;
     return undef;
 }
@@ -457,7 +462,7 @@ sub _version_check {
 sub _provenance_check {
     my ($git_root, $base_rel, $replay) = @_;
     my $prov = $replay->{provenance} // {};
-    my (@bad, %first);
+    my (@bad, %kept);
     my $changed = _records_changed($git_root, $base_rel, [ sort keys %$prov ]);
     # A history that cannot be read is reported, with what git said, never read
     # as clean. It names no record.
@@ -467,7 +472,7 @@ sub _provenance_check {
         next if $p =~ m{\A\Q$base_rel\E/\.migrations/};
         my ($tree) = substr($p, length($base_rel) + 1) =~ m{\A([^/]+)/};
         my $why = $changed->{paths}{$p} // 'no-migration';
-        $why = _migration_commit_why($git_root, $base_rel, $tree, $prov->{$p}, \%first)
+        $why = _migration_commit_why($git_root, $base_rel, $tree, $prov->{$p}, \%kept)
             if defined $tree && $why eq 'no-migration';
         push @bad, { path => $p, why => $why } if length $why;
     }
@@ -523,20 +528,13 @@ sub _records_changed {
     return { paths => \%paths, uncommitted => \%uncommitted };
 }
 
-# The first commit whose plan file's header, read by the one header reader,
-# says 2.2: { sha } or { why }. Every commit that leaves the file in place is a
-# candidate and the reader decides, so neither a variant spelling nor a moved
-# heading or fence can make a later raise the first. A blob that cannot be read
-# is a git failure, never skipped.
-sub _first_raise {
-    my ($git_root, $base_rel, $tree) = @_;
-    return first_v22($git_root, { paths => ["$base_rel/$tree/a-task-plan.md"] });
-}
-
 # first_v22($git_root, $origin, $tip) -> { sha } or { why }: the first commit up
 # to $tip (default HEAD) giving any path the carrier has had (origin's
 # rename-followed paths) a 2.2 header, so a rename plus a header edit cannot
-# hide a 2.2 history (Task 326 D4).
+# hide a 2.2 history (Task 326 D4). Every commit that leaves the file in place is
+# a candidate and the one header reader decides, so neither a variant spelling
+# nor a moved heading or fence can make a later raise the first. A blob that
+# cannot be read is a git failure, never skipped.
 sub first_v22 {
     my ($git_root, $o, $tip) = @_;
     my @paths = @{ $o->{paths} };
@@ -561,16 +559,23 @@ sub first_v22 {
 # the commit that first created the task's plan file (renames and re-adds
 # followed), or undef when no commit holds it yet. Dies a Refusal of kind
 # 'history' when history cannot be read, or the clone is shallow or partial (a
-# boundary commit would read as the root). Task 326 D4.
+# boundary commit would read as the root). Task 326 D4. reads => \%reads: answers
+# shared by one check that writes nothing (CWF::Validate::Workflow::validate); a
+# kept listing means the probes passed.
 sub origin {
-    my ($git_root, $base_rel, $task_rel) = @_;
+    my ($git_root, $base_rel, $task_rel, %o) = @_;
     require CWF::TaskState;
-    my $refuse = sub { die CWF::TaskState::Refusal->new(kind => 'history', message => $_[0]) };
-    my $probe = _probe_repo($git_root);
-    return undef if defined $probe && $probe eq 'no-commits';
-    $refuse->("the task's history cannot be read ($probe)") if defined $probe;
-    my $replay = _replay($git_root, $base_rel);
-    $refuse->("the task's history cannot be read ($replay->{error})") if $replay->{error};
+    my $kept = ($o{reads} // {})->{history} //= {};
+    my $replay = $kept->{"$git_root\0$base_rel"};
+    if (!$replay) {
+        my $refuse = sub { die CWF::TaskState::Refusal->new(kind => 'history', message => $_[0]) };
+        my ($probe, $probe_why) = _probe_repo($git_root);
+        return undef if defined $probe && $probe eq 'no-commits';
+        $refuse->("the task's history cannot be read (" . ($probe_why // $probe) . ')') if defined $probe;
+        $replay = _replay($git_root, $base_rel);
+        $refuse->("the task's history cannot be read ($replay->{error})") if $replay->{error};
+        $kept->{"$git_root\0$base_rel"} = $replay;
+    }
     for my $carrier (sort keys %CARRIER_NORMAL) {
         my $o = $replay->{origin}{"$task_rel/$carrier"} or next;
         return { map { $_ => $o->{$_} } qw(commit parent path paths) };
@@ -578,23 +583,36 @@ sub origin {
     return undef;
 }
 
-# '' when $sha is $tree's migration commit, else why not: the tree's first raise
-# to 2.2 (from _first_raise, kept per tree in %$first), from a 2.1 header or
-# none, with its migration record present.
+# _migration_answer, kept in %$kept for the records one commit added to one tree.
 sub _migration_commit_why {
-    my ($git_root, $base_rel, $tree, $sha, $first_of) = @_;
+    my ($git_root, $base_rel, $tree, $sha, $kept) = @_;
+    my $why = $kept->{"$tree\0$sha"} // _migration_answer($git_root, $base_rel, $tree, $sha);
+    $kept->{"$tree\0$sha"} = $why unless $why eq 'git-failed';
+    return $why;
+}
+
+# '' when $sha is $tree's migration commit, else why not: the tree's first raise
+# to 2.2, from a 2.1 header or none, with its migration record present.
+sub _migration_answer {
+    my ($git_root, $base_rel, $tree, $sha) = @_;
     my ($ls, $lc) = _git($git_root, 'ls-tree', '-z', '--name-only', $sha, '--',
                          "$base_rel/.migrations/v2.2/$tree.md");
     return 'git-failed' if $lc != 0;
     return 'no-migration' unless length $ls;
-    my $first = $first_of->{$tree} //= _first_raise($git_root, $base_rel, $tree);
+    my $plan  = "$base_rel/$tree/a-task-plan.md";
+    my $first = first_v22($git_root, { paths => [$plan] });
     return $first->{why} if defined $first->{why};
     return 'not-the-migration-commit' unless $first->{sha} eq $sha;
-    my ($before, $bc) = _git($git_root, 'show', "$sha^:$base_rel/$tree/a-task-plan.md");
-    return 'not-the-migration-commit'
-        unless $bc == 0
-            && (CWF::WorkflowFiles::template_version_of_text($before) // '2.1') eq '2.1';
-    return '';
+    my ($before, $bc) = _git($git_root, 'show', "$sha^:$plan");
+    if ($bc != 0) {
+        # No such file in the parent, or no parent; else git failed.
+        my ($had, $hc) = _git($git_root, 'ls-tree', '-z', '--name-only', "$sha^", '--', $plan);
+        return 'not-the-migration-commit' if $hc == 0 && !length $had;
+        my (undef, $pc) = _git($git_root, 'rev-parse', '--verify', '-q', "$sha^");
+        return $pc == 1 ? 'not-the-migration-commit' : 'git-failed';
+    }
+    return (CWF::WorkflowFiles::template_version_of_text($before) // '2.1') eq '2.1'
+         ? '' : 'not-the-migration-commit';
 }
 
 # D3a: the type a carrier path was created under. parse_dirname's type, accepted
@@ -611,7 +629,8 @@ sub _historical_type {
 }
 
 # D4: the type's phase set at $rev, from .cwf/templates, else .cig/templates.
-# Returns [ sorted names ] (empty: no templates), or undef on a git failure.
+# Returns [ sorted names ] (empty: no templates), or undef on a git failure,
+# which the memo never holds.
 sub _historical_set {
     my ($git_root, $rev, $type, $memo) = @_;
     my $key = "$rev\0$type";
@@ -620,7 +639,7 @@ sub _historical_set {
     my @names;
     for my $root ('.cwf/templates', '.cig/templates') {
         my ($out, $code) = _git($git_root, 'ls-tree', '-z', '--name-only', $rev, '--', "$root/$type/");
-        return $memo->{$key} = undef if $code != 0;
+        return undef if $code != 0;
         @names = grep { defined }
                  map  { CWF::WorkflowFiles::phase_entry_name(_base($_)) }
                  grep { length } split /\0/, $out;
@@ -745,9 +764,11 @@ sub violations {
             next;
         }
         # An internal error carries its first line, as cwf-manage's own
-        # internal-error rows do, so the report says why (Task 295).
-        my $actual = $r->{token} eq 'internal-error'
-                   ? "internal-error: $r->{detail}"
+        # internal-error rows do, so the report says why (Task 295); a git
+        # failure says which call failed.
+        my $actual = $r->{token} eq 'internal-error' ? "internal-error: $r->{detail}"
+                   : $r->{token} eq 'git-failed'
+                     ? 'git-failed: ' . CWF::Common::printable($r->{detail} // 'unknown')
                    : $r->{token};
         push @v, _violation('implementation-guide/', $actual, 'the history check to run',
             "The phase-set history check could not run ($r->{token}), so no task was checked "
@@ -825,7 +846,10 @@ sub violations {
         push @v, { category => 'WORKFLOW', file => $label,
                    field => 'migrated-rounds record',
                    actual => $r->{why}, expected => "added by its tree's migration commit",
-                   fix => 'A migrated or blank review record was not added by its tree\'s '
+                   fix => $r->{why} eq 'git-failed'
+                        ? 'git could not say whether this record was added by its tree\'s '
+                        . 'migration commit; re-run validate.'
+                        : 'A migrated or blank review record was not added by its tree\'s '
                         . 'migration commit, or was changed after it, so it may stop a real '
                         . 'round counting. Restore or remove it; never edit it.' };
     }

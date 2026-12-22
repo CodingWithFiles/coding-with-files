@@ -46,9 +46,10 @@ that already cover the rest rather than restating them.
   `.cwf/docs/workflow/stop-hooks-framework.md` for why it is paid on every later
   turn rather than once. Record the quiet form **as the invocation**, so the next
   reader does not spend a turn discovering it:
-  - `prove -rQ t/` — prints only failure diagnostics and the summary. Bare
-    `prove -r t/` adds a line per test file. Do **not** add `-v` unless diagnosing a
-    named failure, then scope it to that file (`prove -v t/taskpath.t`).
+  - The test suite — run the command your project documents, in its quiet form (for
+    `prove`, `-Q` prints only failure diagnostics and the summary). Do **not** add
+    `-v` unless diagnosing a named failure, then scope it to that file
+    (`prove -v t/taskpath.t`).
   - `cwf-manage validate` — has **no** quiet option, and its output is entirely
     diagnostic, so it is run as-is. Named here because "add a quiet flag" is the
     wrong instinct for it, not because one exists.

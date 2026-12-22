@@ -53,7 +53,37 @@ our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_
                     scratch_leaf changeset_artefact $FREE_TEXT_PROBE baseline_line no_prior_closure waive_seed
                     tap_utf8 must_read_bytes must_read_text must_read_json
                     write_file_bytes run_cmd_bytes collect_sink text_sink record_sink
-                    held_by_child);
+                    held_by_child git_fails_once git_calls);
+
+# git_calls(sub { … }) - run the code; the arguments of each git call it made
+# through capture_git, one joined string a call.
+sub git_calls {
+    my ($code) = @_;
+    my @calls;
+    my $real = \&CWF::Common::capture_git;
+    no warnings 'redefine';
+    local *CWF::Common::capture_git = sub { push @calls, join ' ', @_[1 .. $#_]; return $real->(@_) };
+    $code->();
+    return @calls;
+}
+
+# git_fails_once(qr/…/, [$out, $code, $detail, $err], sub { … }) - run the code
+# with the first git call whose arguments match giving that answer instead, then
+# the sub's results. Dies when no call matched, so a test cannot pass unexercised.
+sub git_fails_once {
+    my ($re, $answer, $code) = @_;
+    my $hit;
+    my $real = \&CWF::Common::capture_git;
+    no warnings 'redefine';
+    local *CWF::Common::capture_git = sub {
+        return $real->(@_) if $hit || join(' ', @_[1 .. $#_]) !~ $re;
+        $hit = 1;
+        return @$answer;
+    };
+    my @r = $code->();
+    die "git_fails_once: no git call matched $re\n" unless $hit;
+    return wantarray ? @r : $r[0];
+}
 
 # held_by_child(sub { my ($held) = @_; … }) -> $pid, returning once the child
 # has called $held. The child runs the code (typically: take a lock, call

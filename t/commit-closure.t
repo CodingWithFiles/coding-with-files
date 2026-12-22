@@ -186,6 +186,19 @@ subtest 'TC-10: the other causes' => sub {
     reads_closed('b', 'TC-17');
 };
 
+subtest 'findings at the round limit are flagged first' => sub {
+    repo();
+    round(robustness => 'counted');
+    for my $i (1, 2) {
+        write_file("$repo/$T/$F{b}", phase('Finished', '2.2', "v$i\n"));
+        git('add', "$T/$F{b}");
+        accepted("work $i", '-m', "Task 7: b work $i");
+        round(robustness => 'counted');
+    }
+    refused(qr/close 'b' \x{2014} the last round has unflagged findings at the round limit/, 'an unflagged one',
+            '-m', $BCP);
+};
+
 subtest 'closed by the flags of its own round' => sub {
     repo();
     my $dir;

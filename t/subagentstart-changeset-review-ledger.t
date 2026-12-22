@@ -26,8 +26,14 @@ use CWF::Common ();
 
 CWFTest::Fixtures::tap_utf8();
 
-my $HOOK = File::Spec->rel2abs(
-    "$FindBin::Bin/../.cwf/scripts/hooks/subagentstart-changeset-review-ledger");
+# Linked into a .cwf/ of the test's own: the hook logs beside the path it was
+# started by, and that must not be this checkout's log.
+my $CWF  = tempdir(CLEANUP => 1) . '/.cwf';
+my $HOOK = "$CWF/scripts/hooks/subagentstart-changeset-review-ledger";
+my $LOG  = "$CWF/changeset-review-capture.log";
+make_path("$CWF/scripts/hooks");
+symlink(File::Spec->rel2abs("$FindBin::Bin/../$_->[0]"), $_->[1]) or die "symlink $_->[1]: $!"
+    for ['.cwf/lib', "$CWF/lib"], ['.cwf/scripts/hooks/subagentstart-changeset-review-ledger', $HOOK];
 my $CAPTURE = File::Spec->rel2abs(
     "$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-capture");
 
@@ -162,11 +168,7 @@ subtest 'fail-open on an unusable marker, with a named reason' => sub {
     is($rc3, 0, 'malformed marker: exit 0');
     ok(!defined read_file(ledger_path_for($root)), 'and still no entry');
 
-    # The per-refusal diagnostics are deliberately NOT asserted here. They land
-    # in .cwf/changeset-review-capture.log, which is the live repo's file, and a
-    # test that read it would be reading whatever the running session had just
-    # written. append_diagnostic's own contract (never dies, never warns) is
-    # covered in t/common.t.
+    is(scalar(my @l = split /\n/, read_file($LOG) // ''), 3, 'each refusal logs one line');
     done_testing();
 };
 
@@ -201,7 +203,6 @@ subtest 'no untrusted value can forge a line in the diagnostics log' => sub {
     plan tests => 2;
     my ($guard, $root) = fake_repo();
     plant_marker(parent_for($root), 'changeset', '273', 'implementation-exec', $now_run);
-    my $LOG = File::Spec->rel2abs("$FindBin::Bin/../.cwf/changeset-review-capture.log");
     my $count = sub {
         my $t = CWFTest::Fixtures::read_file($LOG) // '';
         my $n = () = $t =~ /^/mg;
@@ -245,7 +246,7 @@ subtest 'the start and stop hooks match the same agent types' => sub {
         die "$path: unreadable" unless defined $text;
         return $text =~ /^#\s*cwf-hook-matcher:\s*(\S+)/m ? $1 : undef;
     };
-    my $start = $read_matcher->($HOOK);
+    my $start = $read_matcher->(readlink $HOOK);
     my $stop  = $read_matcher->($CAPTURE);
     ok(defined $start && defined $stop, 'both hooks declare a matcher');
     # A drift between these two surfaces only as an `unledgered` diagnostic —
@@ -271,7 +272,6 @@ subtest '318: the append runs under the lock; an unlocked one is logged' => sub 
     is(scalar CWF::Common::read_ledger_entry(ledger_path_for($root), 'ag-a'), $now_run,
        'and the entry appended');
 
-    my $LOG = File::Spec->rel2abs("$FindBin::Bin/../.cwf/changeset-review-capture.log");
     my $before = length(CWFTest::Fixtures::read_file($LOG) // '');
     my $pid = CWFTest::Fixtures::held_by_child(sub {
         my ($held) = @_;

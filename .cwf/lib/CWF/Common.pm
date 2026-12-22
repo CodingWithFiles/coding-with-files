@@ -11,7 +11,9 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Carp ();
+use Cwd ();
 use File::Basename ();
+use File::Spec ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
 our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL REVIEW_RETENTION run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path run_ledger_lock_path capture_lock_path review_state_parent is_run_id review_lock ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $SESSION_ID_RE $TOOL_USE_ID_RE shell_quote $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
@@ -103,21 +105,33 @@ sub parse_semver {
 # well-defined parent derivation (no need for File::Spec canonicalisation).
 #
 # Returns: absolute path string, or undef if not inside a git repo.
+# The answer is kept for the process, by the directory asked about and every
+# variable that moves git's search: where a directory's repository is does not
+# change under a running command. A fallback taken because the first call failed
+# is not kept, nor is "no repository".
+my %GIT_ROOT;
 sub find_git_root {
     my ($dir) = @_;                           # optional: resolve from $dir, not the cwd
+    my $abs = defined $dir ? File::Spec->rel2abs($dir) : Cwd::getcwd();
+    my $key = defined $abs ? join("\0", $abs, map { defined $ENV{$_} ? "=$ENV{$_}" : '' }
+        @CWF::Common::GIT_LOCATION_VARS, qw(GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM)) : undef;
+    return $GIT_ROOT{$key} if defined $key && defined $GIT_ROOT{$key};
     my %opt = (stderr => 'discard', (defined $dir ? (chdir => $dir) : ()));
-    my ($common) = capture_git({ %opt },
+    my ($common, $code) = capture_git({ %opt },
         'rev-parse', '--path-format=absolute', '--git-common-dir');
-    $common //= '';
+    $common = '' if $code != 0;
     chomp $common;
     $common =~ s{/+$}{};                      # normalise trailing slash before matching
-    if (length $common && $common =~ s{/\.git$}{}) {
-        return $common if length $common;     # parent of the common .git dir == main root
+    if (length $common && $common =~ s{/\.git$}{} && length $common) {
+        $GIT_ROOT{$key} = $common if defined $key;
+        return $common;                       # parent of the common .git dir == main root
     }
     my ($root) = capture_git({ %opt }, 'rev-parse', '--show-toplevel');
     $root //= '';
     chomp $root;
-    return length $root ? $root : undef;
+    return undef unless length $root;
+    $GIT_ROOT{$key} = $root if defined $key && $code == 0;
+    return $root;
 }
 
 # Derive the canonical per-project scratch PARENT directory (Task 206, 215, 229).
@@ -328,7 +342,9 @@ sub git_failed {
 # Shared by `task-workflow delete` and `checkpoints-branch-manager` (Task 302.3).
 sub status_records {
     my ($capture_opts, $git_prefix, $dir_rel) = @_;
-    my ($out, $code, $detail) = capture_git({ %$capture_opts, stderr => 'merge' }, @$git_prefix,
+    # No index lock: a read must not make a git command running beside it fail.
+    my ($out, $code, $detail) = capture_git(
+        { env => { GIT_OPTIONAL_LOCKS => 0 }, %$capture_opts, stderr => 'merge' }, @$git_prefix,
         '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--ignored',
         '--untracked-files=all', '--', $dir_rel);
     return (undef, git_failed('status', $code, $detail), ($out =~ /\A([^\n]*)/)[0]) if $code;

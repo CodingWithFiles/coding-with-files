@@ -109,6 +109,7 @@ sub unsupported_tasks { return @UNSUPPORTED }
 sub validate {
     my ($git_root) = @_;
     my @violations;
+    my %reads;    # git's answers, shared by this one run, which writes nothing
     @OFF_SET = ();
     %SCAN = (listed => 0, dirs => {}, unchecked => {});
     @UNRECORDED = ();
@@ -139,7 +140,7 @@ sub validate {
     $POOL_READ = defined $pool ? 1 : 0;
     for my $node (grep { $_->{rel} !~ m{/} } @nodes) {
         $SCAN{dirs}{ $node->{rel} } = 1;
-        push @violations, _check_files($node);
+        push @violations, _check_files($node, \%reads);
         _collect_off_set("$ig_dir/$node->{rel}", $node->{rel}, $ig_dir);
         my ($v) = _classify_format($ig_dir, $node);
         push @UNDETECTED, $node->{rel} if defined $pool && !defined $v;
@@ -148,7 +149,7 @@ sub validate {
     }
     push @violations, @unreadable;
     for my $node (grep { $_->{rel} =~ m{/} } @nodes) {
-        push @violations, _check_files($node);
+        push @violations, _check_files($node, \%reads);
         # A subtask whose phase files disagree is reported beside the top-level
         # ones. One with nothing to read (format-version-unknown: empty, notes
         # only, a digit-named folder that is no task) is not: the walk yields
@@ -209,8 +210,8 @@ sub _walk {
 # The Status checks of one walker node's workflow files: regular files only,
 # so a symlinked phase file is never read.
 sub _check_files {
-    my ($node) = @_;
-    return map { _check_file("$node->{full_path}/$_", $node->{rel}, $_) }
+    my ($node, $reads) = @_;
+    return map { _check_file("$node->{full_path}/$_", $node->{rel}, $_, $reads) }
            grep { _is_workflow_file($_) } @{ $node->{files} };
 }
 
@@ -303,7 +304,7 @@ sub _is_workflow_file {
 # Takes the directory relative to implementation-guide/, never a finished label,
 # and builds the label itself, so no caller can skip the clamp.
 sub _check_file {
-    my ($file_abs, $rel_dir, $file) = @_;
+    my ($file_abs, $rel_dir, $file, $reads) = @_;
     my @violations;
 
     my $status_value = status_get($file_abs);
@@ -327,7 +328,7 @@ sub _check_file {
             "Change **Status**: $shown to a valid value in $label",
         );
     }
-    push @violations, _agent_close_violation($file_abs, $label, $file)
+    push @violations, _agent_close_violation($file_abs, $label, $file, $reads)
         if $status_value eq 'Finished';
 
     return @violations;
@@ -338,7 +339,7 @@ sub _check_file {
 # a latest round that records its `limit` is examined: rounds written before
 # that line existed are not (AC19). Every failure is reported, never skipped.
 sub _agent_close_violation {
-    my ($file_abs, $label, $file) = @_;
+    my ($file_abs, $label, $file, $reads) = @_;
     my $letter = CWF::WorkflowFiles::phase_letter_of($file) // return ();
     my $bad = sub {
         my ($actual, $repair) = @_;
@@ -351,10 +352,11 @@ sub _agent_close_violation {
     my @r = eval {
         require File::Basename;
         my $task_dir = File::Basename::dirname($file_abs);
-        my $version = CWF::TaskPath::detect_format($task_dir);
-        return () unless CWF::TaskState::shared_rounds($version);
-        my $family = CWF::TaskState::round_family($letter, $task_dir) // return ();
-        return () unless CWF::TaskState::resolves_findings($letter, $task_dir);
+        # Once per task: it reads the header of every phase file.
+        my $version = $reads->{format}{$task_dir} //= CWF::TaskPath::detect_format($task_dir);
+        return () unless CWF::TaskState::shared_rounds($version)
+                      && CWF::TaskState::version_resolves_findings($version, $letter);
+        my $family = CWF::TaskState::letter_family($letter);
         my ($runs) = CWF::TaskState::phase_round_records($task_dir, family => $family,
                                                          letter => $letter);
         die "the review rounds cannot be listed\n" unless $runs;
@@ -363,7 +365,8 @@ sub _agent_close_violation {
         my $rec = $runs->[-1]{record};
         return () unless $rec && defined $rec->{limit};
         my ($ans, $d) = CWF::TaskState::limit_decision($task_dir, $family, $letter, $file_abs,
-                                                       records_only => 1, closed_under_old_rule => 1);
+                                                       records_only => 1, closed_under_old_rule => 1,
+                                                       reads => $reads);
         return () if $ans eq 'agent-close' || $ans eq 'not-at-limit';
         return ($bad->($ans eq 'owner'
             ? CWF::TaskState::limit_owner_text($d->{condition}) . ": $d->{detail}"

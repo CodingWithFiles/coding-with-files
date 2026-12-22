@@ -180,7 +180,7 @@ sub refuse_task_record_gaps {
             if -l $at;
     }
 
-    my ($records, $why, $first) = status_records({ env => { GIT_OPTIONAL_LOCKS => 0 } }, [], $rel);
+    my ($records, $why, $first) = status_records({}, [], $rel);
     $fail->("cannot read the task directory's state ($why: " . printable($first // '') . ')')
         unless $records;
     my @refuse;

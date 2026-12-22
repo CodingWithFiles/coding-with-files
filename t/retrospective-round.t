@@ -12,7 +12,7 @@ use File::Path qw(remove_tree make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(write_file write_file_bytes must_read_text run_cmd commit_all);
+use CWFTest::Fixtures qw(write_file write_file_bytes must_read_text run_cmd commit_all git_fails_once);
 use CWF::TaskState ();
 use CWF::Common ();
 use CWF::Seal ();
@@ -271,6 +271,17 @@ subtest 'TC-5: after a clean j seal' => sub {
     like($close->('j', squash => 1)->[0] // '', qr/untracked/, 'an untracked file refuses');
     unlink "$dir/extra/new.txt";
     git('checkout', '--', "$T/j-retrospective.md");
+};
+
+subtest 'a seal git could not read does not pass, and is asked again (Task 334)' => sub {
+    for my $c ([qr/cat-file blob \S+\/round\z/, qr/round file cannot be read/],
+               [qr/diff --name-only/, qr/j range cannot be read/]) {
+        my ($re, $why) = @$c;
+        my $ctx = CWF::Seal::task_context($task, start => 0);
+        my $recs = git_fails_once($re, ['', 128], sub { CWF::Seal::records($ctx, 'exec', 'default') });
+        like($recs->[0]{problem} // '', $why, 'the seal does not pass, saying why');
+        ok(CWF::Seal::records($ctx, 'exec', 'default')->[0]{pass}, 'the next read passes it');
+    }
 };
 
 subtest 'TC-3: a j seal over code fails, and only itself' => sub {

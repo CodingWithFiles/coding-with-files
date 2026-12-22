@@ -18,7 +18,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git create_git_repo create_templates_tree commit_all
                          write_file read_file file_mode mode_guard permissions_enforced run_cmd
-                         tap_utf8);
+                         tap_utf8 git_fails_once git_calls);
 use CWF::Common qw(capture_git);
 tap_utf8();
 use CWF::WorkflowFiles::V21 ();
@@ -470,8 +470,8 @@ subtest 'TC-17: repo-wide tokens stop per-task work' => sub {
         my $p = chk($pb);
         is(repo_token($p), 'git-failed', 'a parse-invariant breach -> git-failed');
         is_deeply($p->{tasks}, [], 'no per-task work');
-        ok((grep { $_->{actual} eq 'git-failed' } CWF::PhaseSetHistory::violations($p)),
-           'repo-wide git-failed is a violation');
+        ok((grep { $_->{actual} eq 'git-failed: unexpected log output' } CWF::PhaseSetHistory::violations($p)),
+           'repo-wide git-failed is a violation, saying what failed');
     }
     {
         no warnings 'redefine';
@@ -493,6 +493,79 @@ subtest 'TC-17: repo-wide tokens stop per-task work' => sub {
         ok((grep { $_->{actual} eq 'internal-error: unknown' } CWF::PhaseSetHistory::violations($d)),
            'its Actual reads unknown, not blank');
     }
+};
+
+subtest 'Task 334: a probe that fails is not an answer' => sub {
+    my $repo = base_repo();
+    task($repo, '1-bugfix-x');
+    commit_all($repo, 'task');
+    for my $c ([qr/--verify -q HEAD\z/, 'rev-parse HEAD'],
+               [qr/--is-shallow-repository/, 'rev-parse --is-shallow-repository'],
+               [qr/--absolute-git-dir/, 'rev-parse --absolute-git-dir'],
+               [qr/--get-regexp/, 'config --get-regexp']) {
+        my ($re, $name) = @$c;
+        my $r = git_fails_once($re, ['', 128], sub { chk($repo) });
+        is(repo_token($r), 'git-failed', "$name failing -> git-failed");
+        is((CWF::PhaseSetHistory::violations($r))[0]{actual}, "git-failed: git $name exited 128",
+           '...a violation naming the call');
+        my $ok = git_fails_once($re, ['', 128], sub {
+            eval { CWF::PhaseSetHistory::origin($repo, 'implementation-guide', 'implementation-guide/1-bugfix-x'); 1 } });
+        ok(!$ok && $@->message =~ /cannot be read \(git \Q$name\E exited 128\)/, '...and origin refuses, naming it');
+        is(repo_token(chk($repo)), '', '...and the next check runs');
+    }
+};
+
+subtest 'Task 334: a failed template read is not kept for the next task' => sub {
+    my $repo = base_repo();
+    task($repo, "$_-bugfix-x$_") for 1, 2;
+    commit_all($repo, 'tasks');
+    my $r = git_fails_once(qr{ls-tree .*templates/bugfix/}, ['', 128], sub { chk($repo) });
+    is_deeply([sort map { class_of($r, "$_-bugfix-x$_") } 1, 2], ['agrees -', 'failed git-failed'],
+              'one task is git-failed, the other is answered');
+};
+
+subtest 'Task 334: a failed read of a migration commit does not advise removal' => sub {
+    my $repo = base_repo();
+    my $t = task($repo, '1-bugfix-m');
+    commit_all($repo, 'task');
+    set_header($t, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/1-bugfix-m.md", "# migration\n");
+    write_file("$t/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'migrate', 1_700_000_100);
+    is_deeply(chk($repo)->{provenance}, [], 'fixture: clean');
+    my $r = git_fails_once(qr/show [0-9a-f]+\^:/, ['', 128], sub { chk($repo) });
+    is($r->{provenance}[0]{why}, 'git-failed', 'git-failed, not a verdict on the record');
+    my ($v) = grep { $_->{field} eq 'migrated-rounds record' } CWF::PhaseSetHistory::violations($r);
+    like($v->{fix}, qr/git could not say .*re-run validate/, 'the advice is to re-run');
+    unlike($v->{fix}, qr/remove/, 'and not to remove the record');
+
+    # Created at 2.2 with a record: no plan file in the parent; then no parent at all.
+    my $new = task($repo, '2-bugfix-n', version => '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/2-bugfix-n.md", "# m\n");
+    write_file("$new/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'created', 1_700_000_200);
+    is(chk($repo)->{provenance}[0]{why}, 'not-the-migration-commit', 'no plan file in the parent: a verdict');
+    my $root = fresh_repo();
+    my $o = task($root, '3-bugfix-o', version => '2.2');
+    write_file("$root/implementation-guide/.migrations/v2.2/3-bugfix-o.md", "# m\n");
+    write_file("$o/plan-reviews/design/migrated", "x\n");
+    commit_all($root, 'root');
+    is(chk($root)->{provenance}[0]{why}, 'not-the-migration-commit', 'a root commit: a verdict');
+};
+
+subtest 'Task 334: a migration commit is asked about once, and a failure is not kept' => sub {
+    my $repo = base_repo();
+    my $t = task($repo, '1-bugfix-m');
+    commit_all($repo, 'task');
+    set_header($t, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/1-bugfix-m.md", "# migration\n");
+    write_file("$t/plan-reviews/design/$_", "$_\n") for qw(blank migrated);
+    commit_all($repo, 'migrate', 1_700_000_100);
+    my @asked = grep { /show [0-9a-f]+\^:/ }
+        git_calls(sub { is_deeply(chk($repo)->{provenance}, [], 'both records are clean') });
+    is(scalar @asked, 1, 'on one answer');
+    my $r = git_fails_once(qr/show [0-9a-f]+\^:/, ['', 128], sub { chk($repo) });
+    is_deeply([map { $_->{why} } @{ $r->{provenance} }], ['git-failed'], 'one record is git-failed, the other answered');
 };
 
 # --- TC-18, TC-19, TC-19a -------------------------------------------------

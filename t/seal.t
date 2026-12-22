@@ -8,7 +8,7 @@ use lib "$FindBin::Bin/../.cwf/lib", "$FindBin::Bin/lib";
 use Test::More;
 use File::Temp qw(tempdir);
 use Cwd ();
-use CWFTest::Fixtures qw(write_file run_cmd isolate_git);
+use CWFTest::Fixtures qw(write_file run_cmd isolate_git git_fails_once mode_guard permissions_enforced);
 use CWF::Seal qw(parse tip_of);
 CWFTest::Fixtures::tap_utf8();
 
@@ -208,15 +208,76 @@ subtest 'level (TC-8, TC-9, TC-10)' => sub {
     ok(!eval { CWF::Seal::level($repo); 1 }, 'missing global key refuses');
     like($@, qr/user\.signingKey/, 'names the key');
     git('config', '--global', 'user.signingKey', 'k');
-    for my $k (qw(gpg.format user.signingkey commit.gpgsign include.path)) {
+    for my $k (qw(gpg.format gpg.ssh.program user.signingKey commit.gpgSign include.path
+                  includeIf.gitdir:/x/.path cwf.reviewSigning)) {
         git('config', $k, 'x');
         ok(!eval { CWF::Seal::level($repo); 1 }, "repo-local $k refuses");
         like($@, qr/\Q$k\E/i, "names $k");
         git('config', '--unset', $k);
     }
     is(CWF::Seal::level($repo), 'required', 'clean repo: required');
+    git('config', 'extensions.worktreeConfig', 'true');
+    git('config', '--worktree', 'gpg.format', 'x');
+    ok(!eval { CWF::Seal::level($repo); 1 }, 'a key in the worktree\'s own config refuses');
+    like($@, qr/gpg\.format/, 'and is named');
+    git('config', '--worktree', '--unset', 'gpg.format');
     git('config', '--global', '--unset', 'cwf.reviewSigning');
     git('config', '--global', '--unset', 'user.signingKey');
+};
+
+subtest 'a config read that fails is not "unsigned" (Task 334)' => sub {
+    my $gc = "$home/.gitconfig";
+    rename $gc, "$gc.aside" or die "aside: $!";
+    is(CWF::Seal::level($repo), 'default', 'no config file and no key: default');
+    rename "$gc.aside", $gc or die "restore: $!";
+
+    git('config', '--global', 'cwf.reviewSigning', 'required');
+    git('config', '--global', 'user.signingKey', 'k');
+    git('config', '--global', 'gpg.format', 'ssh');
+    git('config', '--global', 'gpg.ssh.allowedSignersFile', 'a');
+    is(CWF::Seal::level($repo), 'required', 'fixture: required');
+    # level with the first call matching $re failing, and what git says when asked why.
+    my $failing = sub {
+        my ($re, $code, $said) = @_;
+        return git_fails_once($re, [$said, $code], sub {
+            git_fails_once($re, ['', $code], sub { eval { CWF::Seal::level($repo); 1 } }) });
+    };
+    for my $re (qr/config --system/, qr/--global .*cwf\.reviewSigning/, qr/--name-only --list/,
+                qr/--get user\.signingKey/, qr/--get gpg\.format/, qr/--get gpg\.ssh\.allowedSignersFile/) {
+        ok(!$failing->($re, 128, "boom\e[0m\n"), "$re failing refuses");
+        like($@, qr/\Agit config .* exited 128: boom\\x\{1b\}\[0m\n\z/, '...naming the call, git\'s text escaped');
+        is(CWF::Seal::level($repo), 'required', '...and the next read answers');
+    }
+    ok(!git_fails_once(qr/--name-only --list/, ["odd\n", 0], sub { eval { CWF::Seal::level($repo); 1 } }),
+       'a listing line that is not scope and key refuses');
+    ok(!$failing->(qr/--global .*cwf\.reviewSigning/, 1, 'warning: x'), 'exit 1 with a message is not "not set"');
+    for my $again (-1, -2, 127, 128) {
+        my $re = qr/--global .*cwf\.reviewSigning/;
+        ok(!git_fails_once($re, ['', $again], sub {
+               git_fails_once($re, ['', 1], sub { eval { CWF::Seal::level($repo); 1 } }) }),
+           "nor is exit 1 when asking why gives $again in silence");
+    }
+
+  SKIP: {
+        skip 'file modes are not enforced here', 4 unless permissions_enforced($home);
+        my $unreadable = sub {
+            my ($file, $name) = @_;
+            my $guard = mode_guard($file);
+            chmod 0000, $file or die "chmod: $!";
+            ok(!eval { CWF::Seal::level($repo); 1 }, "an unreadable $name refuses");
+        };
+        $unreadable->($gc, 'global config');
+        $unreadable->("$repo/.git/config", 'repository config');
+        $unreadable->("$repo/.git/config.worktree", 'worktree config');
+        git('config', '--global', '--unset', 'cwf.reviewSigning');
+        my $xdg = tempdir(CLEANUP => 1);
+        write_file("$xdg/git/config", "[cwf]\n\treviewSigning = required\n");
+        local $ENV{XDG_CONFIG_HOME} = $xdg;
+        $unreadable->("$xdg/git/config", 'config under a moved XDG_CONFIG_HOME');
+        git('config', '--global', 'cwf.reviewSigning', 'required');
+    }
+    git('config', '--global', '--unset', $_)
+        for qw(cwf.reviewSigning user.signingKey gpg.format gpg.ssh.allowedSignersFile);
 };
 
 subtest 'signing (TC-11)' => sub {
@@ -241,6 +302,13 @@ subtest 'signing (TC-11)' => sub {
     is($tip, git('rev-parse', 'HEAD'), 'the signed start seal is the tip');
     CWF::Seal::seal_waiver($task, 'f', $tip);
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'one signed waiver closes');
+    for my $code (-1, 128) {
+        my $ctx = CWF::Seal::task_context($task, start => 0);
+        my $recs = git_fails_once(qr/verify-commit/, ['', $code, 'x', ''],
+                                  sub { CWF::Seal::records($ctx, 'exec', 'required') });
+        ok(!$recs->[0]{pass}, "verify-commit giving $code: the seal does not pass");
+        ok(CWF::Seal::records($ctx, 'exec', 'required')->[0]{pass}, '...and is asked again');
+    }
     git('config', '--global', '--unset', 'cwf.reviewSigning');
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'still closes with signing off');
 };
@@ -264,6 +332,44 @@ subtest 'no signature program runs from repo config (security-1)' => sub {
     git('update-ref', 'HEAD', $head);
     git('config', '--unset', 'log.showSignature');
     git('config', '--unset', 'gpg.program');
+};
+
+subtest 'the changed paths of every seal, asked for together (Task 334)' => sub {
+    my $h = git('rev-parse', 'HEAD');
+    my $hex = 'ab' x 20;
+    write_file("$repo/$hex", "x\n");
+    git('add', '--', $hex);
+    my $tree = git('write-tree');
+    git('rm', '-qf', '--', $hex);
+    my $waiver = sub {
+        my ($end, @parents) = @_;
+        return git('commit-tree', (map { ('-p', $_) } @parents), '-m',
+                   msg(Seal => 'waiver', Phase => 'f', Start => $h, End => $end), $tree);
+    };
+    my $at = sub { my ($sha, @b) = @_; CWF::Seal::task_context_at($repo, $T, $sha, $h, @b) };
+    my $c1 = $waiver->($h, $h);      # adds the file
+    my $c2 = $waiver->($c1, $c1);    # changes nothing
+    my $ctx = $at->($c2);
+    my $recs = CWF::Seal::records($ctx, 'exec', 'default');
+    is_deeply([map { $_->{sha} } @$recs], [$c2, $c1], 'fixture: two seals, newest first');
+    is($recs->[1]{problem}, 'a waiver that changes files', 'the oldest seal\'s change is seen');
+    ok($recs->[0]{pass}, 'an empty seal passes');
+    is_deeply($ctx->{entries}[1][3], [['A', $hex]], 'a file named like a commit id is a path');
+    ok($CWF::Seal::IDS_PER_CALL * 41 < 16 * 1024, 'the ids of one call fit the smallest pipe');
+    {
+        local $CWF::Seal::IDS_PER_CALL = 1;
+        is_deeply($at->($c2)->{entries}, $ctx->{entries}, 'more ids than one call takes: the same answer');
+    }
+    is(CWF::Seal::records($at->($waiver->($c2, $c2, $h)), 'exec', 'default')->[0]{problem},
+       'not a single-parent commit', 'a merge seal does not pass');
+    ok(!eval { $at->($waiver->($h), lower => undef, rootless => 1); 1 }, 'a root seal refuses');
+    for my $c (['an id missing', "$c2\0"], ['an id not asked for', "$c2\0$c1\0$h\0"], ['no answer', ''],
+               ['an id twice', "$c2\0$c1\0$c1\0"], ['a status with no path', "$c2\0$c1\0A"]) {
+        ok(!git_fails_once(qr/diff-tree/, [$c->[1], 0], sub { eval { $at->($c2); 1 } }), "$c->[0] dies");
+        like($@, qr/\Agit diff-tree /, '...naming the call');
+    }
+    ok(!eval { git_fails_once(qr/diff-tree/, ['', 0], sub { $at->($h) }); 1 } && $@ =~ /no git call matched/,
+       'a range with no seals makes no call');
 };
 
 subtest 'cwf-seal arguments and work (security-2, best-practice-5)' => sub {

@@ -20,7 +20,7 @@ use Encode ();
 
 our @EXPORT_OK = qw(
     init_script
-    read_bytes read_text read_json read_context_block each_line
+    read_bytes read_text read_json decode_json_text read_context_block each_line
     is_content_fault is_not_object is_json_bool is_str is_answered read_stdin_bytes read_stdin_line read_tty_line
     confirm_typed
     write_bytes write_text write_json append_text
@@ -259,17 +259,26 @@ sub read_json {
     Carp::croak('read_json: list context required') unless wantarray;
     my ($chars, $why, $st, $detail) = read_text($path, %o);
     return (undef, $why, undef, $detail) unless defined $chars;
+    (my $data, $why, $detail) = decode_json_text($chars);
+    return defined $data ? ($data, undef, $st) : (undef, $why, undef, $detail);
+}
+
+# decode_json_text($chars): read_json's decoding half, for a caller that already
+# holds the text. ($data), or (undef, $why, $detail) with read_json's reasons.
+sub decode_json_text {
+    my ($chars) = @_;
+    Carp::croak('decode_json_text: list context required') unless wantarray;
     require JSON::PP;
     my $data;
     unless (eval { $data = JSON::PP->new->decode($chars); 1 }) {
         # JSON::PP's own message, without its " at <file> line <n>." tail.
         (my $err = $@ || 'not JSON') =~ s/,? at \S+ line \d+\.?\s*\z//;
         $err =~ s/\s+\z//;
-        return (undef, 'invalid-json', undef, $err);
+        return (undef, 'invalid-json', $err);
     }
-    return (undef, 'not-container', undef, 'top level is not an object or array')
+    return (undef, 'not-container', 'top level is not an object or array')
         unless ref $data eq 'HASH' || ref $data eq 'ARRAY';
-    return ($data, undef, $st);
+    return ($data);
 }
 
 # is_json_bool($v) — a JSON boolean, or 0/1 from a round-trip: the one test the

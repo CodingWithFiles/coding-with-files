@@ -22,10 +22,10 @@ use Cwd qw(cwd);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
 use CWF::Common qw(find_git_root);
-use CWFTest::Fixtures qw(create_git_repo run_cmd tap_utf8);
+use CWFTest::Fixtures qw(create_git_repo run_cmd tap_utf8 git_fails_once git_calls);
 tap_utf8();
 
-plan tests => 4;
+plan tests => 8;
 
 # Build a main repo plus a linked worktree; return ($main_root, $worktree).
 # Both paths are canonicalised with Cwd::abs_path so comparisons are robust to
@@ -82,6 +82,57 @@ subtest 'TC-3: outside any git repo -> undef' => sub {
     my $got = find_git_root();
     chdir $orig;
     is($got, undef, 'undef when no enclosing git repo (contract preserved)');
+};
+
+# Task 334: the answer is kept, by directory and git location variables.
+subtest 'a kept answer is for its own directory' => sub {
+    my @r = map { Cwd::abs_path(create_git_repo(tempdir(CLEANUP => 1))) } 1, 2;
+    my $orig = cwd();
+    for my $r (@r, @r) {
+        chdir $r or die "chdir: $!";
+        is(find_git_root(), $r, 'the working directory');
+        is(find_git_root('.'), $r, 'a relative argument');
+    }
+    is(find_git_root($r[0]), $r[0], 'an absolute argument');
+    is_deeply([git_calls(sub { find_git_root($r[0]) for 1 .. 3 })], [], 'a question already answered runs no git');
+    chdir $orig or die "chdir: $!";
+};
+
+subtest 'a kept answer is for its own environment' => sub {
+    my ($a, $b) = map { Cwd::abs_path(create_git_repo(tempdir(CLEANUP => 1))) } 1, 2;
+    for my $var (@CWF::Common::GIT_LOCATION_VARS, qw(GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM)) {
+        for my $value (undef, '', "$b/.git") {
+            local %ENV = %ENV;
+            delete $ENV{$var};
+            find_git_root($a);    # the plain answer, kept
+            $ENV{$var} = $value if defined $value;
+            my @asked = git_calls(sub { find_git_root($a) });
+            is(@asked ? 1 : 0, defined $value ? 1 : 0,
+               "$var " . (defined $value ? "set to '" . ($value && 'a path') . "' asks again" : 'unset does not'));
+        }
+    }
+    local $ENV{GIT_DIR} = "$b/.git";
+    is(find_git_root($a), $b, 'GIT_DIR set after the plain answer is obeyed');
+};
+
+subtest 'a failed call and "no repository" are not kept' => sub {
+    my $base = tempdir(CLEANUP => 1);
+    my ($main, $wt) = make_repo_with_worktree($base);
+    plan skip_all => 'git worktree unavailable' unless defined $main;
+    is(git_fails_once(qr/--git-common-dir/, ['', 128], sub { find_git_root($wt) }), $wt,
+       'the call failing gives the fallback');
+    is(find_git_root($wt), $main, 'and the next call the main root');
+    my $dir = Cwd::abs_path(tempdir(CLEANUP => 1));
+    is(find_git_root($dir), undef, 'no repository');
+    run_cmd({ chdir => $dir }, 'git', 'init', '-q');
+    is(find_git_root($dir), $dir, 'one made since is seen');
+};
+
+subtest 'a git directory elsewhere, as a submodule has: the fallback is kept' => sub {
+    my $base = Cwd::abs_path(tempdir(CLEANUP => 1));
+    run_cmd({}, 'git', 'init', '-q', "--separate-git-dir=$base/store", "$base/tree");
+    is(find_git_root("$base/tree"), "$base/tree", 'the top level');
+    is_deeply([git_calls(sub { find_git_root("$base/tree") })], [], 'asked for once');
 };
 
 subtest 'TC-4: derivation guard -> absolute, no trailing /.git' => sub {

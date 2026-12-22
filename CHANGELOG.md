@@ -2,6 +2,82 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 334: speed up phase close and test runs
+
+### Status: Complete (2026-12-22)
+### Impact: Closing a phase takes 21 s where it took 96 s in this repository, `cwf-manage validate` 18 s where it took 93 s, and the test suite 61 s where it took 151 s, with the same checks and the same output.
+
+### Changes
+- `validate` asks git about the repository, its history and each task once per run, not once per task and per seal. A close makes 2,001 git calls where it made 9,581.
+- A failed git call is no longer read as an answer. A signing config that git cannot read refuses, where it could read as "not set", and a history violation says when git failed and names the call.
+- `validate` no longer rewrites `.git/index` or takes its lock.
+- An edited project config is seen by a process that has already read it.
+- `CLAUDE.md` gives the parallel suite command, `prove -rQ -j16 t/`. The slowest test files are split, and no test writes in the checkout any more.
+- The suite's CPU time fell to 0.80 of the old figure, not the 0.75 aimed for; accepted by the owner.
+- 2.1 active hours against 2.6 estimated.
+
+### Retired Backlog Items
+#### Closing a phase takes about 90 seconds, mostly repeated git calls
+
+<!-- UID: qFSo0nx_3TegjsDvHEz8gw -->
+
+Closing a phase with `cwf-checkpoint-commit` takes 84 to 96 s in this repository, measured
+in Task 333 on d- of that task, on the code before and after it alike. A `git` trace of one
+close shows about 9,500 git calls spread over the whole run. No single call takes more than
+2 s, so the count is the cost.
+
+About 3,000 of the calls are the same one, `git rev-parse --path-format=absolute
+--git-common-dir`, whose answer does not change during a run. The next groups are
+`diff-tree` (about 1,600), `show` (1,550) and `ls-tree` (1,140), which look like one call per
+commit or per task. Five calls that describe the repository are each made about 175 times.
+
+Start by finding who asks for the common directory, and ask once per process and root. Then
+trace again before changing anything else: which step of the close makes the per-commit calls
+has not been checked.
+
+#### Split the slowest test files so the parallel suite stops waiting on one
+
+<!-- UID: loA-FhZRNG_lArZPnIdPeA -->
+
+`prove -rQ -j16 t/` takes about 124 s, but averages only ~5.6 of 16 cores (691 CPU-s). With `-j16` the run lasts as long as its slowest file, and one file dominates.
+
+Measured with `prove -r -j16 --timer t/` (Task 319, 193 files):
+
+- `t/security-review-changeset.t`: 107 s alone, the last to finish (171 subtests, 4,858 lines, run serially)
+- `t/v22-rounds.t` 48 s, `t/cwf-manage-update-end-to-end.t` 46 s, `t/exec-changeset-reviewers.t` 44 s, `t/cwf-manage-phase-baseline.t` 43 s, `t/history-scrub.t` 36 s, `t/limit-decision-agreement.t` 31 s
+- every other file is under 22 s; most take a few seconds
+
+Splitting `t/security-review-changeset.t` into 3-4 files by subtest group should bring the run to about 48 s (the next-longest file). Splitting the ~45 s files as well would get it nearer 30 s. Profile first if a split is not enough: the time is likely fixture git repositories and helper spawns, but that is not measured.
+
+#### Profile the slow test files and speed them up
+
+<!-- UID: JiGpliPNAIcYZdMIPoxLFg -->
+
+The full suite takes about 700 s serially (Task 317: 189 files, 3903 tests, 699 s
+wall, 681 s CPU of which 206 s is kernel time). Time is concentrated: the five
+slowest files are 40% of it, the ten slowest 53%, the twenty slowest 68%; 126
+files take under 2 s each.
+
+Slowest five (`prove -r --timer t/`, Task 317):
+
+- `t/security-review-changeset.t` 109 s
+- `t/cwf-manage-update-end-to-end.t` 48 s
+- `t/exec-changeset-reviewers.t` 47 s
+- `t/cwf-manage-phase-baseline.t` 39 s
+- `t/limit-decision-agreement.t` 38 s
+
+The CPU-bound profile with high kernel time suggests process start-up (git and
+perl children, fixture repositories built per test) rather than waiting. Profile
+the slowest files (per-subtest timing, count of child processes, fixture set-up
+cost) and cut their run time without dropping coverage: shared fixtures, fewer
+spawned processes, or in-process calls where a test does not need a subprocess.
+
+Also confirm the suite is safe under `prove -j` (no shared state between test
+files: fixed temp paths, the real task stack, the real scratch directory), and
+make parallel the documented default if it is.
+
+<!-- Note: The three slowest files were split or cut down and the suite runs in 61 s at `-j16`, from 151 s. Its CPU time fell to 0.80 of the old figure; the owner accepted that against a target of 0.75. What is left is mostly the history-scrub tool, which has its own entry. -->
+
 ## Task 333: closure gate bypassed without checkpoint commit
 
 ### Status: Complete (2026-12-22)

@@ -8,6 +8,7 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use Cwd ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
@@ -82,6 +83,33 @@ subtest 'get_template_version() - missing file defaults to 1.0' => sub {
     plan tests => 1;
 
     is(get_template_version('/nonexistent.md'), '1.0', 'missing file defaults to 1.0');
+};
+
+subtest 'load_config() follows an edit and another repository (Task 334)' => sub {
+    my $cwd = Cwd::getcwd();
+    my @repo = map { CWFTest::Fixtures::create_git_repo(tempdir(CLEANUP => 1)) } 1, 2;
+    plan skip_all => 'git unavailable' if grep { !defined } @repo;
+    my $config = sub {
+        my ($repo, $word) = @_;
+        my $f = "$repo/implementation-guide/cwf-project.json";
+        CWFTest::Fixtures::write_file($f, qq({"workflow":{"status-values":{"$word":7}}}));
+        utime 1_700_000_000, 1_700_000_000, $f or die "utime: $!";
+    };
+    $config->($repo[0], 'Aaaa');
+    $config->($repo[1], 'Cccc');
+    chdir $repo[0] or die "chdir: $!";
+    my $word = sub { join ',', keys %{ load_config()->{workflow}{'status-values'} } };
+    is($word->(), 'Aaaa', 'the config is read');
+    my $first = load_config();
+    is(load_config(), $first, 'the same text is not decoded again');
+    $config->($repo[0], 'Bbbb');
+    is($word->(), 'Bbbb', 'an edit of the same length and file time is seen');
+    CWFTest::Fixtures::write_file("$repo[0]/implementation-guide/cwf-project.json", '{');
+    is(load_config(), undef, 'and so is one that no longer parses');
+    chdir $repo[1] or die "chdir: $!";
+    is($word->(), 'Cccc', 'another repository has its own');
+
+    chdir $cwd or die "chdir: $!";
 };
 
 # Task 286: the recorded-type header, read in the same pass as the phase set.

@@ -323,6 +323,9 @@ sub v22_repo {
     system('git', 'init', '-q', '--initial-branch=main', $root) == 0 or die 'git init';
     system('git', '-C', $root, 'config', 'user.email', 't@example.com') == 0 or die;
     system('git', '-C', $root, 'config', 'user.name', 'T') == 0 or die;
+    # Its own .cwf/, so its diagnostics stay out of the log every project without one shares.
+    File::Path::make_path("$root/.cwf");
+    write_file("$root/.git/info/exclude", ".cwf/\n");
     my $bl = CWFTest::Fixtures::baseline_line($root);
     my $plan = slurp("$dir/a-task-plan.md");
     $plan =~ s{^(- \*\*Template Version\*\*: 2\.2\n)}{$1$bl}m;
