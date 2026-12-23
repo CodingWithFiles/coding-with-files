@@ -31,7 +31,7 @@ to elicit still has a b-phase; it is short.
 - User stories capturing user perspective
 - Acceptance criteria as testable checkpoints
 - Constraints (technical, integration, resource)
-- **Simplicity — challenge every requirement**: this is where "the best part is no part" and "reduce, reuse, recycle" apply. Test whether each requirement is *actually* needed rather than inheriting the conventional/default set — LLMs default to "the way it's always been done"; counter that. A cut that touches the task's **goal** or a user-named deliverable is not yours to make: surface it to the owner as a decision (see the goals phase), never apply it silently.
+- **Simplicity — every requirement earns its place**: under each requirement, functional or not, write `*Dropped — purpose*: … *Task*: …`: what the "why" in a- would lose without it, and separately what this piece of work would lose. The purpose loses only what nothing existing, and nothing simpler, would give; count what another requirement would lose with it. If the purpose loses nothing, delete the requirement, however usual it is. Note the cost to build or keep it where that is high for what it brings. The goal, a deliverable the owner named and a security requirement are the owner's to strike, never yours ([Applying the model](../../conventions/standing-requirements.md#applying-the-model)).
 
 **Avoid**:
 - Implementation approaches or "how" details
@@ -39,16 +39,6 @@ to elicit still has a b-phase; it is short.
 - Deployment strategies
 - Specific technology choices
 - Design patterns
-
-**Key Questions**:
-- What must the system do? (Functional requirements)
-- How well must it perform? (Performance NFRs)
-- How usable must it be? (Usability NFRs)
-- How maintainable must it be? (Maintainability NFRs)
-- What security requirements exist? (Security NFRs)
-- How reliable must it be? (Reliability NFRs)
-- How do we verify each requirement? (Acceptance criteria)
-- What are the hard constraints?
 
 **Structure**: Defined in workflow file template (`.cwf/templates/pool/`).
 

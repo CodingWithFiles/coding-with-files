@@ -11627,3 +11627,16 @@ non-interactive shell starts a `&` job with SIGINT ignored, and the child inheri
 test fails (got 0, expected 2) though nothing is broken. It happened twice in Task 335.
 
 Reset it in the child before the `exec`: `$SIG{INT} = 'DEFAULT'`.
+
+## Task: Check whether requirements plans get simpler after Task 336
+
+### UID: ZjKqcz98z_7ZzuHeXN4N2g
+### Task-Type: discovery
+### Priority: Low
+### Identified in: Task 336 retrospective (j-retrospective.md)
+
+Task 336 made each requirement state what the purpose and the task would lose without it, and has the owner strike before the first review round. Its trials show that the wording works, not that plans get simpler.
+
+After about eight tasks with a requirements phase, compare from git with Tasks 328-335: functional requirements went from 46 in the first drafts to 53 at close, and requirement text from 569 lines to 886. Also count how many `Owner's strikes:` lines say "none". The method is in Task 336's i-maintenance.md.
+
+If plans still grow and little is struck, the step has become a ritual: change it or take it out.

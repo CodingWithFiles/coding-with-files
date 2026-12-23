@@ -869,6 +869,7 @@ weight says so, as there. For example:
 ```
 - robustness-3: declined — minor; rare wrong message, against a new branch and test; remains: a misleading line on a corrupt file (Simple)
 - misalignment-2: declined — minor; not real: the owner chose this layout in session (author's account) (Useful)
+- robustness-1: applied — minor; an empty list is refused. Corner case: building the list from the file itself was weighed, but the file may be absent (Correct)
 ```
 
 A finding declined as not real restates the reviewer's grade as its weight, as the
@@ -920,6 +921,8 @@ solves is probably wrong. For each finding of a `findings` lens, in this order:
    that is the answer.
 5. **Is there a simpler way to meet the concern?** Prefer one that removes the failure
    mode rather than guarding it, and one that fits the other components or lasts.
+   When the fix adds a requirement, a case or a guard, its Author Response line says what
+   change would make that corner case impossible or smaller, or why there is none.
 6. **From the phase's second round on: do this round's findings arise from the previous
    round's fixes?** If so, step back: what could be removed or restructured so the class
    of finding cannot recur? And **does any finding reverse a fix applied in an earlier

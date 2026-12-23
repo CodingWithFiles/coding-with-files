@@ -181,7 +181,7 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 **v2.2 tasks (Task 302.6)** — `context-manager hierarchy <num>` prints `Format: v2.2`. Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`; its exit 3 is `round-limit-reached` and exit 4 includes `round-limit-invalid`, which is the agent's fix (correct `max_review_rounds`, then re-run), not an owner choice. `review-report-preserve` writes the round file and seals the round (a review seal commit); it writes no `## Review:` block, so record no lens sections by hand. Step 8c applies unchanged.
 
-**Step 8c — Resolve every finding, then follow `control` (Task 302.4).** For each finding of a `findings` lens, judge one question — does it derive directly from a task requirement? — and record the answer as one flag. The flag is all the closure gate reads; the why goes in the report's `# Author Response` block, which the gate never reads:
+**Step 8c — Resolve every finding, then follow `control` (Task 302.4).** Weigh each finding of a `findings` lens ([Weighing a finding](../../../.cwf/docs/skills/plan-review.md#weighing-a-finding)), judge whether it derives directly from a task requirement, and record one flag. The flag is all the closure gate reads; the why goes in the report's `# Author Response` block, which the gate never reads:
 
 ```
 .cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=g --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised|declined> [--backlog-uid=<UID>] [--security]
@@ -193,7 +193,7 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 - **backlog** — it does not, and is clearly out of scope: create the `BACKLOG.md` entry first (`backlog-manager`), then pass its UID.
 - **raised** — an important, truly ambivalent finding, or the security exception; the [flag](../../../.cwf/docs/glossary.md#flag) entry is the one statement of when to raise: the helper prints `ask-user` / `owner-choice: …`. Stop and put the finding to the owner.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
-- **declined** — weighed and not worth fixing ([Weighing a finding](../../../.cwf/docs/skills/plan-review.md#weighing-a-finding), which sets its limits): write its Author Response line first, and from the second round the round's `step-back` line.
+- **declined** — weighed and not worth fixing, within the limits "Weighing a finding" sets: write its Author Response line first, and from the second round the round's `step-back` line.
 
 **At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, an `applied` fix is not yours to close: `control` puts it to the owner (a waiver), or, for a non-security finding, withdraw the fix and flag it `declined` or `backlog`. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
 

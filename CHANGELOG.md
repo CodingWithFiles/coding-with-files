@@ -2,6 +2,18 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 336: weigh each requirement before review
+
+### Status: Complete (2026-12-23)
+### Impact: Needless requirements were found after review rounds, or code, had been spent on them. Each requirement now has to say what it is for, and the owner strikes the ones they don't want before the first review round.
+
+### Changes
+- Each requirement in a plan has a "Dropped" line: what the purpose would lose without it, and separately what the task would lose. The author deletes one whose purpose loses nothing
+- The requirements skill commits the draft, then asks the owner which requirements to strike, before any review
+- When the answer to a review finding adds a requirement, a case or a guard, it says what change would make that corner case impossible or smaller
+- The finding steps of five skills link the rule for weighing a finding first; a stale note about three review agents is gone
+- 0.9 active hours, estimated 2.5
+
 ## Task 335: review changeset can miss a hidden submodule
 
 ### Status: Complete (2026-12-23)

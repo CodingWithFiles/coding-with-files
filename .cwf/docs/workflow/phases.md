@@ -1,6 +1,6 @@
 # Phases
 
-Detailed guidance for each phase in the CwF system. Each phase's guide includes purpose, focus/avoid guidelines, key questions, typical structure, and transition triggers.
+Detailed guidance for each phase in the CwF system. Each phase's guide includes purpose, focus/avoid guidelines, typical structure, and transition triggers.
 
 Per-phase guidance lives in its own file under [`phases/`](phases/) — see the [Phases](#phases) index below. Read the single file for the phase you are in; there is no need to read this whole document.
 

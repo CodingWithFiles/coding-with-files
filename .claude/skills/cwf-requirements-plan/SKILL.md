@@ -12,8 +12,7 @@ allowed-tools:
 
 ## Gotchas
 
-1. **Execute every numbered step — do not skip**: Every step in the Workflow section is mandatory, including plan review via subagents. Agents tend to skip steps they judge as low-value (especially ones buried mid-list). Skipping creates rework, which is a form of task failure. If a step genuinely doesn't apply, explain why before skipping.
-2. **Do not skip the plan review subagents (Step 8)**: The map/reduce review via 3 parallel Explore subagents catches phase-sequence errors, unchecked assumptions, and other plan defects before implementation. Skipping it has allowed these errors to ship. It is not optional.
+1. **Execute every numbered step — do not skip**: Every step in the Workflow section is mandatory, including plan review via subagents. Agents tend to skip steps they judge as low-value (especially ones buried mid-list). Skipping creates rework, which is a form of task failure; skipped plan reviews have let errors ship. If a step genuinely doesn't apply, explain why before skipping.
 
 ## Scope & Boundaries
 
@@ -39,13 +38,19 @@ allowed-tools:
 - The `## Standing Requirements` block at the top is fixed project text, not yours to edit. Number this task's own requirements from `FR1` beneath it. See `.cwf/docs/conventions/standing-requirements.md`.
 - **Focus on**: Functional requirements (FR), non-functional requirements (NFR), acceptance criteria
 - **Avoid**: Implementation approaches, code structure, deployment details
-- Key questions: What must it do? How well? How do we verify? What are hard constraints?
 
 **Step 7**: Check decomposition signals. See `.cwf/docs/workflow/decomposition-guide.md`.
 
+**Step 7a — The owner strikes first (v2.2 tasks).** Skip this step if `## Trade-offs` already has an `Owner's strikes:` line. If the owner named every requirement, write `Owner's strikes: not asked, all named` there and go to Step 8. Otherwise:
+1. Commit the draft with Step 8's `cwf-seal work` command, always with `--add=<path of b-requirements-plan.md>`: without it a new file is skipped, and what is struck is lost. Go on only if it exits 0.
+2. Ask the owner which to strike, through the question tool if there is one. The question's text holds the whole list: each requirement, its two losses, its cost if noted, and whether they named it or it is a security one. The choices are "strike nothing" and as many as fit of those they did not name, weakest purpose first; say that they can strike any other in their own words.
+3. Delete what they strike, and whatever was kept only for it. Under `## Trade-offs` write `Owner's strikes: none`, or `Owner's strikes: made; only the owner brings one back (see the last draft committed before this line)`.
+
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+
 **Step 8**: Plan review. Read `.cwf/docs/skills/plan-review.md` and follow the plan review procedure for plan type `requirements`. Finish the plan before the round, then commit it first: `.cwf/scripts/command-helpers/cwf-seal work <task-num> b --co-developed-by='<Model> <model-id>'` (name a new file with `--add=<path>`); the producer refuses `uncommitted` work under review. In a v2.2 task an edit after the round refuses closure (`work changed since the last review or waiver`) until a fix round re-reviews it.
 
-**Step 8a — Resolve every finding, then follow `control` (v2.2 tasks; a v2.1 `b-` keeps no rounds and resolves none).** For each finding of a `findings` lens, judge whether it derives directly from a task requirement, and record one flag (the why goes in the report's `# Author Response` block):
+**Step 8a — Resolve every finding, then follow `control` (v2.2 tasks; a v2.1 `b-` keeps no rounds and resolves none).** For each finding of a `findings` lens, weigh it ([Weighing a finding](../../../.cwf/docs/skills/plan-review.md#weighing-a-finding)) and record one flag (the why goes in the report's `# Author Response` block):
 
 ```
 .cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=b --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised|declined> [--backlog-uid=<UID>] [--security]
@@ -53,7 +58,7 @@ allowed-tools:
 
 `--finding` is `<lens>-<n>`, the finding's number in its report — never the reviewer's own text.
 
-`applied` — write its Author Response line, then fix it; the next round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — an important, truly ambivalent finding, or the security exception; the [flag](../../../.cwf/docs/glossary.md#flag) entry is the one statement of when to raise: the helper prints `ask-user`, so stop and ask the owner. `declined` — weighed and not worth fixing ([Weighing a finding](../../../.cwf/docs/skills/plan-review.md#weighing-a-finding), which sets its limits): write its Author Response line first, and from the second round the round's `step-back` line. Then run `workflow-manager control --current-phase=b-requirements-plan --task-num=<num>` and do what its two lines say.
+`applied` — write its Author Response line, then fix it; the next round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — an important, truly ambivalent finding, or the security exception; the [flag](../../../.cwf/docs/glossary.md#flag) entry is the one statement of when to raise: the helper prints `ask-user`, so stop and ask the owner. `declined` — weighed and not worth fixing, within the limits "Weighing a finding" sets: write its Author Response line first, and from the second round the round's `step-back` line. Then run `workflow-manager control --current-phase=b-requirements-plan --task-num=<num>` and do what its two lines say.
 
 **At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means the fix is made after the checkpoint commit, and the next reviewed phase's review covers it. A finding you judge a security one that the reviewer did not mark gets `--security`. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition. Put the choice to the owner by [Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice); never take the owner route yourself.
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
@@ -68,6 +73,6 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 ## Success Criteria
 - [ ] Requirements file opened and updated
 - [ ] Functional requirements (FR1-FRn) defined with acceptance criteria
-- [ ] Non-functional requirements (NFR1-NFR5) specified measurably
+- [ ] Any non-functional requirements stated measurably
 - [ ] Constraints documented
 - [ ] Next steps suggested

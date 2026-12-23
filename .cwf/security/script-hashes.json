@@ -81,7 +81,7 @@
     "workflow-doc-phases" : {
       "path" : ".cwf/docs/workflow/phases.md",
       "permissions" : "0400",
-      "sha256" : "0cc2f5f1399ab6e66be469e54d17b16a6f15157db265c995746af8a69c821c72"
+      "sha256" : "ea32e85aa60ad94b19e5b22e5010ea13810333b50c60905aec9309b710f85118"
     },
     "workflow-doc-phases-design" : {
       "path" : ".cwf/docs/workflow/phases/design.md",
@@ -111,7 +111,7 @@
     "workflow-doc-phases-requirements" : {
       "path" : ".cwf/docs/workflow/phases/requirements.md",
       "permissions" : "0400",
-      "sha256" : "3231dc22d24075db54023f4c59fe5a960e76c6d60d66523ffe1bacc17d10ac98"
+      "sha256" : "f8f28daa5b0f6136a7e180a6104157c196e92a50359c11a701d6c7df5ca074ae"
     },
     "workflow-doc-phases-retrospective" : {
       "path" : ".cwf/docs/workflow/phases/retrospective.md",
@@ -191,7 +191,7 @@
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0400",
-      "sha256" : "39bd8d93f6c33f8c47d8d904c678fed6f3e9b2791d1104586421f617a6518086"
+      "sha256" : "e168d664b87250a209fcb11f5aff362c34adfbb673c298a1d11cf5a60f3b06f2"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",

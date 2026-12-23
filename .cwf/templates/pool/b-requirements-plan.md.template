@@ -24,8 +24,10 @@ Define functional and non-functional specifications for {{description}}.
 <which standing requirements this task's requirements trade against which, roughly by how much; any task-specific weighting factors, with their reason>
 
 ## Functional Requirements
+<!-- Every requirement, non-functional ones too, carries the "Dropped" line: `requirements.md`, "Simplicity". -->
 ### Core Features
 - **FR1**: Requirement description with clear acceptance criteria
+  - *Dropped — purpose*: <what the "why" loses, given what already exists>. *Task*: <what this work loses>
 - **FR2**: Requirement description with clear acceptance criteria
 - **FR3**: Requirement description with clear acceptance criteria
 
