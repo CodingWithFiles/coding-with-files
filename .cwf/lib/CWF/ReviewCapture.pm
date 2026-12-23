@@ -17,21 +17,21 @@ package CWF::ReviewCapture;
 # CAPTURE IS MONOTONIC (Task 243). A write may only IMPROVE what is on disk:
 #
 #   - target absent                                  -> write
-#   - target classifies `error` AND the new message
-#     classifies non-`error`                         -> write (a real correction)
+#   - target holds no verdict fence AND the new
+#     message holds one                              -> write (the one correction)
 #   - anything else                                  -> refuse, and log why
 #
-# This replaced "last stop wins", which was destructive in exactly the case that
-# matters: a short or malformed second message overwrote a complete report. The
-# rule needs no message-shape predicate, no sentinel and no `stop_hook_active`
-# — a refusal is decided by comparing two classifications, both from the one
-# shared parser.
+# So the first message with a verdict fence is the one kept, WHATEVER IT READS AS
+# (Task 337). Comparing two classifications instead let a clean message replace a
+# report that read `error` because it held the reviewer's `findings` block and a
+# quoted one. A kept `error` takes a new round. The rule needs no message-shape
+# predicate, no sentinel and no `stop_hook_active`.
 #
 # THE MONOTONIC RULE IS ALSO THE TWO-HOOK BOUND, AND THIS MODULE OWNS THE
 # DERIVATION. Every other statement of it points here; do not restate it.
 #
 #   - At most TWO writes per reviewer per round across BOTH hooks: the initial
-#     write, and at most one `error` -> verdict upgrade. Nothing else is ever
+#     write, and at most one upgrade from no fence to a fence. Nothing else is ever
 #     written, whichever hook asks.
 #   - The two hooks are exclusive with respect to the INITIAL write only —
 #     whichever reaches the gate first takes the slot. They are not exclusive
@@ -61,7 +61,7 @@ use utf8;
 use Exporter 'import';
 use File::Basename qw(basename);
 use Digest::SHA qw(sha256_hex);
-use CWF::SecurityReview qw(classify_message classify_text overwrite_licensed);
+use CWF::SecurityReview qw(classify_text holds_verdict_fence overwrite_licensed);
 use CWF::IO qw(decode_text encode_text read_bytes write_bytes with_flock);
 use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic append_record
@@ -257,7 +257,7 @@ sub _round_recorded {
 # second `stat $target`: a path lookup follows symlinks and would re-create the
 # check-then-use pair the O_NOFOLLOW open exists to remove.
 #
-# A zero-byte report reads as '' (not undef), so it classifies `error` and stays
+# A zero-byte report reads as '' (not undef), so it holds no fence and stays
 # UPGRADEABLE rather than jamming this reviewer's slot for the run.
 sub read_existing {
     my ($target) = @_;
@@ -368,9 +368,10 @@ sub _capture {
     # verdict LICENSES A DESTRUCTIVE OVERWRITE, so erring towards stale destroys
     # a real report — and the message that would replace it is routinely the
     # reviewer's post-hand-back acknowledgement, which is the loss Task 279
-    # exists to prevent. A wrong "current" costs nothing: the monotonic rule
-    # still admits a genuine verdict-bearing upgrade. An undeterminable mtime
-    # therefore falls through to the monotonic rule, not to stale.
+    # exists to prevent. A wrong "current" is caught by the provenance check
+    # below, which moves the old report aside; where the capture record cannot be
+    # read, an old report with a verdict fence keeps the slot, and the lens needs a
+    # new round. An undeterminable mtime therefore is not taken as stale.
     if ($state == 1 && overwrite_licensed($mtime, $run->{epoch})) {
         warn_nonwrite(
             "capture: $target predates this review run — OVERWRITING a previous "
@@ -390,7 +391,7 @@ sub _capture {
     # A report dated in the run's FIRST SECOND is still moved aside, but not
     # announced as tampering: the strict stale gate above cannot date it out, and
     # it may be the previous round's. Leaving it in the slot instead let it
-    # refuse the genuine report (a verdict is not an upgrade over a verdict),
+    # refuse the genuine report (a kept verdict fence is never replaced),
     # while the classify's `<=` gate discarded it — so the lens ended
     # capture-absent (Task 281 round 4). A move destroys nothing either way.
     if ($state == 1) {
@@ -408,21 +409,13 @@ sub _capture {
     }
     if ($state == 1) {
         # Decoded into its own variable: $existing stays octets throughout.
-        # Strictly, as in classify_dir: a report that does not decode has no
-        # verdict, so it reads `error` and stays upgradeable.
-        my $text     = eval { decode_text($existing, $target) };
-        my $on_disk  = defined $text ? classify_message($text) : 'error';
-        my $incoming = classify_message($msg);
-        # Write ONLY to upgrade a verdict-less report to one with a verdict.
-        # A classifier that returns undef is not an `error` verdict, it is no
-        # verdict at all, so it cannot license the upgrade either.
-        my $upgrade = defined $on_disk  && $on_disk  eq 'error'
-                   && defined $incoming && $incoming ne 'error';
-        unless ($upgrade) {
-            my $od = defined $on_disk  ? $on_disk  : 'unclassifiable';
-            my $in = defined $incoming ? $incoming : 'unclassifiable';
-            diag(
-                "capture refused: $target already holds '$od', incoming '$in' is not an upgrade for $reviewer");
+        # A report that does not decode holds no fence, so it stays upgradeable.
+        my $text = eval { decode_text($existing, $target) };
+        my $kept = defined $text && holds_verdict_fence($text);
+        if ($kept || !holds_verdict_fence($msg)) {
+            my $why = $kept ? 'it already holds a verdict fence'
+                            : 'the new message holds no verdict fence';
+            diag("capture refused: $target stays, $why, for $reviewer");
             return;
         }
     }
@@ -473,9 +466,8 @@ sub _capture {
     }
 
     # A `findings` report is placed in the task tree now, from these octets, so
-    # it no longer lives only in /tmp until the REDUCE. `classify_text`, not
-    # classify_message: the same parser in-process, so no new subprocess. Not
-    # for a held report: it never enters a recorded round.
+    # it no longer lives only in /tmp until the REDUCE. Not for a held report: it
+    # never enters a recorded round.
     _preserve_at_capture($run, $family, $reviewer, $octets)
         if classify_text($msg) eq 'findings';
     # $state is read AFTER the stale-overwrite branch above, deliberately:

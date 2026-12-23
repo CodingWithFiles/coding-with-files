@@ -1,11 +1,7 @@
 #!/usr/bin/env perl
 #
-# security-review-module.t - Unit tests for CWF::SecurityReview::classify_message
-# (.cwf/lib/CWF/SecurityReview.pm), the shared verdict-classification wrapper
-# consumed by the SubagentStop guard and the PostToolUse interceptor.
-#
-# Mirrors the token cases in security-review-classify.t / the guard test, plus
-# the module-specific fail-open sentinel (undef) and caller-location independence.
+# security-review-module.t - Unit tests for CWF::SecurityReview: the reading of
+# one report's verdict, and the classification of a round's reports.
 #
 use strict;
 use warnings;
@@ -32,59 +28,88 @@ BEGIN {
     };
 }
 
-use CWF::SecurityReview qw(classify_message);
+use CWF::SecurityReview qw(classify_text verdict_detail verdict_fault holds_verdict_fence);
 # After the BEGIN above: the fixtures load CWF::IO, which must see the override.
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(write_file write_file_bytes tap_utf8);
+use CWFTest::Fixtures qw(write_file write_file_bytes run_cmd tap_utf8);
 tap_utf8();
 
-sub block {
-    my ($state) = @_;
-    return "Reasoning prose.\n\n```cwf-review\nstate: $state\n```\n";
-}
-
-# ----- TC-M1: valid tokens round-trip -------------------------------------
-for my $tok ('no findings', 'findings', 'error') {
-    is(classify_message(block($tok)), $tok, "TC-M1: valid '$tok' block -> '$tok'");
-}
-
-# ----- TC-M2: zero / duplicate / non-token / malformed -> error -----------
-is(classify_message("Prose, no verdict block at all."), 'error',
-   'TC-M2: no block -> error');
-is(classify_message(block('no findings') . block('findings')), 'error',
-   'TC-M2: two valid blocks -> error');
-is(classify_message("```cwf-review\nstate: maybe\n```\n"), 'error',
-   'TC-M2: non-token state -> error');
-is(classify_message("```cwf-review\nstate: <no findings|findings|error>\n```\n"), 'error',
-   'TC-M2: echoed placeholder never validates -> error');
-
-# ----- TC-M4: caller-location independence --------------------------------
-# This test file is under t/, not .cwf/scripts/hooks/. Getting any real token
-# above already proves the module located the classifier via __FILE__, not the
-# caller's directory. Assert once explicitly for the record.
-ok(defined classify_message(block('findings')),
-   'TC-M4: classifier located from a caller outside .cwf/scripts/hooks/');
-
-# ----- TC-M5: UTF-8 report classifies correctly ---------------------------
-is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate: findings\n```\n"),
-   'findings', 'TC-M5: multi-byte report -> correct token (UTF-8 pipe)');
-
-# ----- TC-M3: classifier unreachable -> undef (fail-open sentinel) --------
+# ---------------------------------------------------------------------------
+# Which reports have a verdict (Task 337)
+#
+# One row per kind of report: name, text, state, and the fault or undef. Every
+# reader is asked about every row, so two readers cannot disagree about one
+# report. Where a row's blocks differ, the reviewer's own says `findings` and
+# the quoted one `no findings`: the wrong answer is the clean one.
+# ---------------------------------------------------------------------------
 {
-    local $CWF::SecurityReview::CLASSIFIER = "$FindBin::Bin/no-such-classifier-xyz";
-    is(classify_message(block('no findings')), undef,
-       'TC-M3: missing classifier -> undef (not a token)');
-}
+    use File::Temp ();
+    my $own    = "My review.\n\n```cwf-review\nstate: findings\nfindings: 1\n```\n";
+    my $quoted = "```cwf-review\nstate: no findings\n```\n";
+    my $shown  = $quoted =~ s/^/> /gmr;
+    my $two    = qr/^it holds 2 verdict blocks, and only one may appear$/;
+    my $state  = qr/^its verdict block does not hold one valid state$/;
+    my $after  = qr/^text follows its verdict block$/;
+    my @rows = (
+        ['one block that ends it',            $own,                           'findings',    undef],
+        ['blank lines after the block',       "$own\n  \n",                   'findings',    undef],
+        ["the reviewer's own error",          "```cwf-review\nstate: error\n```\n", 'error', undef],
+        ['an example shown with "> " before', "$shown\n$own",                 'findings',    undef],
+        ['... after the prose',               "My review.\n\n$shown\n" . $own =~ s/\AMy review\.\n\n//r, 'findings', undef],
+        ['no block',                          "All clear.\n",                 'error', qr/^it holds no verdict block$/],
+        ['an empty report',                   '',                             'error', qr/^it holds no verdict block$/],
+        ['a quote after',                     "$own\n$quoted",                'error', $two],
+        ['a quote before',                    "$quoted\n$own",                'error', $two],
+        ['two blocks that agree',             "$own\n$own",                  'error', $two],
+        ['two quotes',                        "$quoted\n$own\n$quoted",       'error', qr/^it holds 3 verdict blocks/],
+        ['an indented quote',                 $quoted =~ s/^/    /gmr . "\n$own", 'error', $two],
+        ['own block with no state',           "```cwf-review\nsummary: x\n```\n$quoted",    'error', $two],
+        ['own block with a wrong state',      "```cwf-review\nstate: clean\n```\n$quoted",  'error', $two],
+        ['own block with two states',         "```cwf-review\nstate: findings\nstate: findings\n```\n$quoted", 'error', $two],
+        ['own block not closed',              "```cwf-review\nstate: findings\n$quoted",    'error', $two],
+        ['own block cut off at its opener',   "```cwf-review\n$quoted",       'error', $two],
+        ['a lone block not closed',           "```cwf-review\nstate: no findings\n",        'error', qr/^its verdict block is not closed$/],
+        ['a lone block with no state',        "```cwf-review\nsummary: x\n```\n",           'error', $state],
+        ['a lone block with two states',      "```cwf-review\nstate: no findings\nstate: no findings\n```\n", 'error', $state],
+        ['text after the block',              "${quoted}One more thing.\n",   'error', $after],
+        ['a block in a longer fence',         "````\n${quoted}````\n",        'error', $after],
+    );
+    ok(!eval { my $v = CWF::SecurityReview::_read_verdict($own); 1 }, '337: the reading refuses scalar context');
+    like($@, qr/list context required/, '337: and says why');
 
-# ----- TC-H (Task 303.1.2): a failed classifier is no classification -------
-# A classifier that prints a token but exits non-zero without reading its input
-# has not classified anything; its token must not be taken.
-{
-    my $stub = File::Temp::tempdir(CLEANUP => 1) . '/stub-classifier';
-    write_file($stub, "#!/bin/sh\necho 'no findings'\nexit 3\n", 0700);
-    local $CWF::SecurityReview::CLASSIFIER = $stub;
-    is(classify_message(block('findings')), undef,
-       'TC-H: a classifier exiting non-zero unread -> undef, not its token');
+    my $dir = File::Temp::tempdir(CLEANUP => 1);
+    my $helper = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-classify";
+    for my $r (@rows) {
+        my ($what, $text, $want, $fault) = @$r;
+        is(classify_text($text), $want, "337 $what: classify_text");
+        my $d = verdict_detail($text);
+        my $f = verdict_fault($text);
+        if ($fault) {
+            is($d, undef, "337 $what: verdict_detail has nothing");
+            like($f, $fault, "337 $what: the fault");
+        }
+        else {
+            is($d && $d->{state}, $want, "337 $what: verdict_detail");
+            is($f, undef, "337 $what: no fault");
+        }
+        is(!!holds_verdict_fence($text), scalar $text =~ /^\s*`+cwf-review$/m,
+           "337 $what: holds_verdict_fence");
+        my (undef, $out) = run_cmd({ stdin => $text }, $helper);
+        is($out, "$want\n", "337 $what: on standard input");
+
+        for my $phase ('design-plan', 'implementation-exec') {
+            write_file("$dir/security-review-output-$phase.out", $text);
+            my @warn;
+            my $res = do { local $SIG{__WARN__} = sub { push @warn, @_ };
+                           CWF::SecurityReview::classify_dir($dir, $phase, ['security'],
+                                                             run => { epoch => 1 }, prog => 'test') };
+            is_deeply($res->{states}, [['security', $want]], "337 $what: in a round, $phase");
+            is(scalar @warn, $fault ? 1 : 0, "337 $what: warnings, $phase") or diag @warn;
+            next unless $fault;
+            my ($said) = $warn[0] =~ /security-review-output-\Q$phase\E\.out has no verdict and reads error: (.*?)\. It takes a new round or, at the round limit, the owner's waiver to clear this$/;
+            is($said, $f, "337 $what: the warning gives the fault and what clears it, $phase");
+        }
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -130,7 +155,11 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     # STRICT DECODE (Task 303.1, D5): a report that is not valid UTF-8 has no
     # verdict to read, whatever block it carries.
     $put->("misalignment-review-output-$P.out", "caf\xe9\n```cwf-review\nstate: no findings\n```\n");
-    my $bad = classify_dir($d, $P, ['misalignment'], run => { epoch => 1 }, prog => 'test');
+    my @warn;
+    my $bad = do { local $SIG{__WARN__} = sub { push @warn, @_ };
+                   classify_dir($d, $P, ['misalignment'], run => { epoch => 1 }, prog => 'test') };
+    like("@warn", qr/misalignment\S* has no verdict and reads error: it is not valid UTF-8\./,
+         'classify_dir: ... and the warning says so');
     my %bad = map { $_->[0] => $_->[1] } @{ $bad->{states} };
     is($bad{misalignment}, 'error', 'classify_dir: an undecodable report is error, not its block');
     unlink "$d/misalignment-review-output-$P.out";

@@ -421,8 +421,8 @@ subtest 'the header states the lens state; an error capture disowns itself' => s
     my $dir = "$repo/implementation-guide/$num-feature-demo/changeset-reviews/"
             . "implementation-exec/$REV12-$epoch";
     my $err = slurp_raw("$dir/robustness.md") // '';
-    like($err, qr/^\s*State: error \xE2\x80\x94 this capture holds no verdict; it is NOT the reviewer's report$/m,
-         'an error lens carries the not-a-report State line');
+    like($err, qr/^\s*State: error \xE2\x80\x94 not a completed review; take no verdict from it$/m,
+         'an error lens carries a State line that is true of every error');
     my $fnd = slurp_raw("$dir/security.md") // '';
     like($fnd, qr/^\s*State: findings$/m, 'a findings lens carries State: findings');
     ok(substr($fnd, -length $findings) eq $findings, 'and its body is byte-identical');

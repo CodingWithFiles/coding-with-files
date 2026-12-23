@@ -29,24 +29,14 @@
 #      CHANGESET-family report, and only on the first stop, return
 #      {"decision":"block"} to force one re-emit. See $BLOCK_FAMILY for why the
 #      plan family is captured but not blocked.
-#      Two reasons, chosen by classifying what was just captured: a verdict-less
-#      report is asked for a correction (the Task 162 behaviour); a report
-#      carrying a verdict is asked for a short acknowledgement, so the parent's
-#      tool result is one line instead of the whole report (Task 243, the point
-#      of the feature).
+#      What it asks depends on what was just captured. A report with no verdict
+#      fence is asked for a correction (Task 162). A report with a verdict,
+#      `state: error` included, is asked for a short acknowledgement, so the
+#      parent's tool result is one line instead of the whole report (Task 243).
+#      A report with any other fault is asked for nothing: capture would refuse
+#      the correction (Task 337).
 #
-# CAPTURE IS MONOTONIC (Task 243). A write may only IMPROVE what is on disk:
-#
-#   - target absent                                  -> write
-#   - target classifies `error` AND the new message
-#     classifies non-`error`                         -> write (a real correction)
-#   - anything else                                  -> refuse, and log why
-#
-# This replaced "last stop wins", which was destructive in exactly the case that
-# matters: a short or malformed second message overwrote a complete report. The
-# rule needs no message-shape predicate, no sentinel and no `stop_hook_active`
-# — a refusal is decided by comparing two classifications, both from the one
-# shared parser. Task 162's forced correction survives as the upgrade case.
+# CAPTURE IS MONOTONIC: CWF::ReviewCapture's header states the rule.
 #
 # Registration directives (read by cwf-claude-settings-merge):
 # cwf-hook-event: SubagentStop
@@ -65,7 +55,7 @@
 #
 # FAIL-OPEN INVARIANT (security-critical): this hook must never trap the
 # subagent. The whole body runs in eval; on malformed stdin, a missing message,
-# an unreachable/failed classifier, a re-emit loop (stop_hook_active), an
+# a re-emit loop (stop_hook_active), an
 # unusable run marker, a refused or failed capture, or any exception, it ALLOWS
 # the stop (empty stdout) and leaves the SKILL-side classifier as the authority.
 #
@@ -84,15 +74,15 @@
 #
 # The two are COUPLED. Making capture unconditional again (the old
 # "last stop wins") while keeping "block on capture success" yields an UNBOUNDED
-# chain: the acknowledgement is captured, classifies `error`, earns a correction
-# block, the re-sent report is captured, classifies a verdict, earns an
+# chain: the acknowledgement is captured, holds no fence, earns a correction
+# block, the re-sent report is captured, has a verdict, earns an
 # acknowledgement block, and round it goes. If you ever relax the monotonic
 # rule, you must re-derive this bound — do not assume `stop_hook_active` alone
 # still carries it.
 #
 # THE BOUND WITH TWO LIVE HOOKS (Task 279): see CWF::ReviewCapture's header,
 # which owns the derivation. In short — at most two writes per reviewer per
-# round across both hooks (the initial write plus one `error`->verdict upgrade),
+# round across both hooks (the initial write plus one upgrade),
 # the hooks are exclusive with respect to the INITIAL write only, the block
 # still fires only behind a write, and the chain still terminates in <= 2 with
 # `stop_hook_active` never set. No worse than before. Asserted by
@@ -115,7 +105,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
-use CWF::SecurityReview qw(classify_message);
+use CWF::SecurityReview qw(holds_verdict_fence verdict_fault);
 use CWF::ReviewCapture qw(capture_report warn_nonwrite);
 use CWF::IO qw(decode_text display init_script read_stdin_bytes);
 init_script();
@@ -198,9 +188,8 @@ eval {
 
     # --- 1. CAPTURE — attempted on EVERY matched stop --------------------
     # Deliberately above the block gates. A re-emit carries either the
-    # CORRECTED report (which the upgrade rule accepts) or the acknowledgement
-    # line (which the refusal rule rejects), and only capture_report can tell
-    # them apart — it is the one place both classifications are available.
+    # CORRECTED report or the acknowledgement line, and only capture_report,
+    # which sees the stored report too, can tell which may be written.
     my ($target, $family, $kind) = capture_report($data->{agent_type}, $data->{agent_id}, $msg);
 
     # --- 1b. MATCHER-MISS DETECTION (Task 279) ---------------------------
@@ -210,8 +199,8 @@ eval {
     # inferred later from five capture-absent lenses.
     #
     # GATED ON 'create', NOT ON "we wrote". An 'upgrade' is a legitimate second
-    # write — the hand-back hook stored a verdict-less report and this message
-    # carries a verdict — and warning there would send the reader after a
+    # write — the hand-back hook stored a report with no verdict fence and this
+    # message has one — and warning there would send the reader after a
     # registration problem that does not exist. An earlier revision made exactly
     # that mistake, on the back of an over-strong "at most one write across both
     # hooks" claim; the bound is two, and CWF::ReviewCapture's header owns the
@@ -231,12 +220,12 @@ eval {
     return unless $family eq $BLOCK_FAMILY;     # plan family: capture only
     return if $data->{stop_hook_active};        # already looping → allow
 
-    # Classify what was just captured. On this line the message and the file
-    # are the same bytes, so classifying the message is classifying the report.
-    my $token = classify_message($msg);
-    my $reason = (defined $token && $token ne 'error')
-               ? ack_reason($target)            # verdict present → short reply
-               : $REEMIT_REASON;                # verdict absent  → Task 162 correction
+    # The message and the file are the same bytes here, so what is true of the
+    # message is true of the report.
+    my $reason;
+    if    (!holds_verdict_fence($msg))   { $reason = $REEMIT_REASON }
+    elsif (!defined verdict_fault($msg)) { $reason = ack_reason($target) }
+    else                                 { return }   # capture would refuse a correction
 
     $decision = JSON::PP->new->canonical->encode({
         decision => 'block',

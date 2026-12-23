@@ -666,8 +666,8 @@ sub spit_utf8 {
     is(raw_slurp($copy), $bytes, 'TC-13: the acknowledgement leaves it byte-identical');
 }
 
-# An `error` capture is NOT preserved at hand-back: it stays upgradeable, and a
-# preserved copy would block the upgrade's own preserve.
+# An `error` capture is NOT preserved at hand-back: one with no verdict fence can
+# still be corrected, and a preserved copy would block the upgrade's own preserve.
 {
     my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
     plant_ledger($parent, 'agent-1');

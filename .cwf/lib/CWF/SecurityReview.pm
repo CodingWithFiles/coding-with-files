@@ -1,68 +1,30 @@
 package CWF::SecurityReview;
 #
-# CWF::SecurityReview - Shared verdict-classification for the exec-phase review
-# subagents (CWF Task 234).
+# CWF::SecurityReview - Reads the verdict of a review report, and classifies the
+# reports of one review round.
 #
-# Wraps the deterministic classifier `security-review-classify` behind a single
-# in-process entry point, `classify_message($text) -> $token`, so both hook
-# consumers — the SubagentStop security re-emit guard and the PostToolUse
-# changeset-review interceptor — invoke one copy of the security-critical
-# fork/pipe/exec plumbing instead of two hand-maintained duplicates. The message
-# is fed on the classifier's stdin via a self-managed pipe (no shell, no
-# message-derived path), exactly as the guard hook did inline before extraction.
-#
-# The classifier is resolved relative to THIS module's own location
-# (`__FILE__`), NOT the caller's `$FindBin::Bin`, so the entry point returns the
-# same verdict wherever it is called from.
-#
-# Return contract:
-#   - a canonical token ('no findings' | 'findings' | 'error') on a clean run;
-#   - `undef` as the FAIL-OPEN SENTINEL when the classifier is unreachable or the
-#     pipe/fork machinery fails. `undef` is distinct from the 'error' token: a
-#     caller decides whether an unreachable classifier means "allow the stop"
-#     (the guard) or "record error" (the interceptor, which is itself the
-#     classification authority on its happy path).
+# THE RULE (Task 337): a report has a verdict only when exactly one of its lines
+# has the form of a cwf-review opener, that block is closed and holds one valid
+# state, and only blank lines follow it. Any other report is `error`, which
+# closes nothing. A reviewer reads untrusted text and may quote a block from it,
+# so no order of blocks can say which one is the reviewer's own.
 #
 use strict;
 use warnings;
 use utf8;
+use Carp ();
 use Exporter 'import';
 use File::Basename ();
-use CWF::IO qw(capture_cmd read_bytes decode_text display encode_text);
+use List::Util qw(first);
+use CWF::IO qw(read_bytes decode_text display);
 use CWF::Common qw(run_marker_family_for_phase read_run_marker run_ledger_path
                    read_ledger capture_record_admits
                    preserved_report_path review_report_path);
 use CWF::ReportPreserve qw(preserved_run_dir preserved_state);
 
-our @EXPORT_OK = qw(classify_message classify_text classify_dir
-                    run_attribution ledger_state overwrite_licensed verdict_summary
-                    verdict_detail);
-
-# The classifier, resolved from this module's directory: .cwf/lib/CWF/ -> ../../
-# is .cwf/, then scripts/command-helpers/security-review-classify. Caller-
-# location independent (does not read $FindBin::Bin). Package-scoped and
-# overridable so a test can `local`-point it at a missing path to exercise the
-# fail-open sentinel (mirrors CWF::Common::$SCRATCH_BASE).
-our $CLASSIFIER = File::Basename::dirname(__FILE__)
-    . '/../../scripts/command-helpers/security-review-classify';
-
-# Run the deterministic classifier as a subprocess, feeding $msg on its stdin
-# (no shell, no message-derived path). Returns the canonical token, or undef if
-# the classifier is unreachable, exits non-zero or is killed (the fail-open
-# sentinel): an answer from a classifier that failed is not a classification.
-sub classify_message {
-    my ($msg) = @_;
-    $msg = '' unless defined $msg;
-    return undef unless -f $CLASSIFIER && -x $CLASSIFIER;
-    my $bytes = eval { encode_text($msg, 'review report') };
-    return undef unless defined $bytes;
-    my ($out, $code) = capture_cmd({ stdin => $bytes }, $CLASSIFIER);
-    return undef unless $code == 0;
-    my $token = eval { decode_text($out, 'classifier output') };
-    return undef unless defined $token;
-    $token =~ s/\s+\z//;
-    return $token;
-}
+our @EXPORT_OK = qw(classify_text classify_dir
+                    run_attribution ledger_state overwrite_licensed
+                    verdict_detail verdict_fault holds_verdict_fence);
 
 # =============================================================================
 # Discovery-mode classification (CWF Task 274)
@@ -86,30 +48,32 @@ sub classify_message {
 
 my %VALID = map { $_ => 1 } @CWF::Common::REVIEW_STATES;
 
-# classify_text($input, $last_wins) -> one canonical token. The single parse
-# authority (Task 162): both modes call it, so there is one parser and no drift.
-# $last_wins is set by file mode only (Task 243) and changes nothing about which
-# blocks are VALID — only which of several valid ones is returned.
+# classify_text($input) -> one canonical token: the report's state, or `error`.
 sub classify_text {
-    my ($input, $last_wins) = @_;
-    my @valid = _valid_verdicts($input);
-    return 'error' unless @valid;
-    return $valid[-1]{state} if $last_wins;
-    return (@valid == 1) ? $valid[0]{state} : 'error';
+    my ($input) = @_;
+    my ($v) = _read_verdict($input);
+    return $v ? $v->{state} : 'error';
 }
 
-# verdict_summary($input) -> the `summary:` line of the block whose state file
-# mode classifies (the last valid one), whitespace-collapsed, or undef when that
-# block has no single summary (Task 302.6). The same walk classify_text makes,
-# so a summary is never taken from a block other than the verdict's.
-sub verdict_summary {
+# verdict_fault($input) -> why the report has no verdict, in fixed words that
+# hold nothing from the report but a count, or undef when it has one. A
+# reviewer's own `state: error` is a verdict, not a fault.
+sub verdict_fault {
     my ($input) = @_;
-    my @valid = _valid_verdicts($input);
-    return @valid ? $valid[-1]{summary} : undef;
+    my (undef, $fault) = _read_verdict($input);
+    return $fault;
+}
+
+# holds_verdict_fence($input) -> true when any line has the form of a cwf-review
+# opener, whatever the block is worth. Capture keeps the first such message.
+sub holds_verdict_fence {
+    my ($input) = @_;
+    my @open = _verdict_fences(split /\n/, $input // '', -1);
+    return @open > 0;
 }
 
 # verdict_detail($input) -> { state, count, security => [..], cause } for the
-# block file mode classifies (Task 305, c- D4), or undef when there is none.
+# report's one verdict (Task 305, c- D4), or undef when it has none.
 #
 # `count` is undef when it is absent (`no findings`) or UNREADABLE; `cause`
 # names the second. An unreadable count leaves `state` as it is: it matters only
@@ -120,9 +84,8 @@ sub verdict_summary {
 # A numbered line elsewhere does not count, so a correct report stays readable.
 sub verdict_detail {
     my ($input) = @_;
-    my @valid = _valid_verdicts($input);
-    return undef unless @valid;
-    my $v = $valid[-1];
+    my ($v) = _read_verdict($input);
+    return undef unless $v;
     my %d = (state => $v->{state}, count => undef, security => [], cause => undef);
     my @c = @{ $v->{counts} };
     my @s = @{ $v->{secs} };
@@ -157,7 +120,7 @@ sub verdict_detail {
 # The numbers of the top-level `<n>. **` lines of the `## Findings` section, or
 # (undef, cause). The section runs from that heading to the next heading of
 # level 2 or above. Every fenced block is skipped, backtick or tilde: the same
-# independent length rule as _valid_verdicts, for the same reason.
+# independent length rule as _read_verdict, for the same reason.
 sub _findings_numbers {
     my ($input) = @_;
     my ($in, $found, $fch, $flen, @n) = (0, 0, '', 0);
@@ -185,76 +148,52 @@ sub _findings_numbers {
     return \@n;
 }
 
-# The closed cwf-review blocks with exactly one valid state, in order, as
-# { state, summary, counts, secs } (summary undef unless the block has exactly
-# one; counts/secs the raw `findings:`/`security:` values, verdict_detail's).
-sub _valid_verdicts {
-    my ($input) = @_;
-    $input = '' unless defined $input;
+# A line of three or more backticks and the `cwf-review` info string.
+my $FENCE_RE = qr/^\s*(`{3,})\s*cwf-review\s*$/i;
 
-    # Walk lines, extracting closed cwf-review fenced blocks. A block opens with
-    # a line of >=3 backticks followed by the `cwf-review` info string, and
-    # closes with a line of at least as many backticks (and nothing else). This
-    # length rule means a shorter nested fence inside the block does not close it
-    # early.
-    #
-    # DELIBERATELY INDEPENDENT of CWF::MarkdownParser::fence_map, and of the
-    # `split /^/` line model with it. This is a verifier at a trust boundary, and
-    # a verifier that shares an implementation with the thing it verifies stops
-    # being independent evidence. See
-    # `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
-    my @valid_states;
-    my @lines = split /\n/, $input, -1;
-    my $in_block   = 0;
-    my $fence_len  = 0;
-    my @block_body;
+# The indexes of the lines that have the form of a cwf-review opener.
+sub _verdict_fences {
+    my @lines = @_;
+    return grep { $lines[$_] =~ $FENCE_RE } 0 .. $#lines;
+}
 
-    for my $line (@lines) {
-        if (!$in_block) {
-            if ($line =~ /^\s*(`{3,})\s*cwf-review\s*$/i) {
-                $in_block  = 1;
-                $fence_len = length $1;
-                @block_body = ();
-            }
-            next;
-        }
+# _read_verdict($text) -> ({ state, counts, secs }), or (undef, $fault).
+# counts and secs are the raw `findings:` and `security:` values, for
+# verdict_detail: they never decide whether there is a verdict.
+#
+# In scalar context a fault would be the value, and would pass for a verdict.
+#
+# Every opener is counted BEFORE any block is read, so a quoted block cannot hide
+# in the reviewer's own unclosed or malformed one.
+#
+# DELIBERATELY INDEPENDENT of CWF::MarkdownParser::fence_map, and of the
+# `split /^/` line model with it. This is a verifier at a trust boundary, and
+# a verifier that shares an implementation with the thing it verifies stops
+# being independent evidence. See
+# `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
+sub _read_verdict {
+    Carp::croak('_read_verdict: list context required') unless wantarray;
+    my ($text) = @_;
+    my @lines = split /\n/, $text // '', -1;
+    my @open  = _verdict_fences(@lines);
+    return (undef, 'it holds no verdict block') unless @open;
+    return (undef, 'it holds ' . @open . ' verdict blocks, and only one may appear') if @open > 1;
 
-        # In a block: a run of >= $fence_len backticks (only) closes it.
-        if ($line =~ /^\s*(`{3,})\s*$/ && length($1) >= $fence_len) {
-            # Block closed: extract its single valid state, if any.
-            my (@states, @summaries, @counts, @secs);
-            for my $bl (@block_body) {
-                if ($bl =~ /^\s*state\s*:\s*(.*?)\s*$/i) {
-                    my $val = $1;
-                    $val =~ s/\s+/ /g;
-                    $val =~ s/^\s+|\s+$//g;
-                    push @states, lc $val;
-                }
-                elsif ($bl =~ /^\s*summary\s*:\s*(.*?)\s*$/i) {
-                    push @summaries, $1 =~ s/\s+/ /gr;
-                }
-                elsif ($bl =~ /^\s*findings\s*:\s*(.*?)\s*$/i) {
-                    push @counts, $1;
-                }
-                elsif ($bl =~ /^\s*security\s*:\s*(.*?)\s*$/i) {
-                    push @secs, $1;
-                }
-            }
-            # The count keys (Task 305) never decide validity: a block from a
-            # reviewer whose cached definition predates them still classifies.
-            if (@states == 1 && $VALID{ $states[0] }) {
-                push @valid_states, { state => $states[0],
-                    summary => (@summaries == 1 && length $summaries[0]) ? $summaries[0] : undef,
-                    counts => \@counts, secs => \@secs };
-            }
-            $in_block = 0;
-            next;
-        }
+    # A shorter run of backticks inside the block does not close it.
+    my ($ticks) = $lines[ $open[0] ] =~ $FENCE_RE;
+    my $end = first { $lines[$_] =~ /^\s*(`{3,})\s*$/ && length $1 >= length $ticks }
+              $open[0] + 1 .. $#lines;
+    return (undef, 'its verdict block is not closed') unless defined $end;
 
-        push @block_body, $line;
+    my %key = (state => [], findings => [], security => []);
+    for my $line (@lines[$open[0] + 1 .. $end - 1]) {
+        push @{ $key{lc $1} }, $2 if $line =~ /^\s*(state|findings|security)\s*:\s*(.*?)\s*$/i;
     }
-    # An unterminated block (opened, never closed) contributes nothing.
-    return @valid_states;
+    my @states = map { lc s/\s+/ /gr } @{ $key{state} };
+    return (undef, 'its verdict block does not hold one valid state')
+        unless @states == 1 && $VALID{ $states[0] };
+    return (undef, 'text follows its verdict block') if grep { /\S/ } @lines[$end + 1 .. $#lines];
+    return { state => $states[0], counts => $key{findings}, secs => $key{security} };
 }
 
 # ---- Run attribution (Task 273) ---------------------------------------------
@@ -598,7 +537,11 @@ sub classify_dir {
             # STRICT (Task 303.1, D5): a report that does not decode has no
             # verdict to read, so it is `error`, never a substituted guess.
             my $text = eval { decode_text($raw, "$dir/$file") };
-            push @{ $out{states} }, [$who, defined $text ? classify_text($text, 1) : 'error'];
+            my ($v, $fault) = defined $text ? _read_verdict($text) : (undef, 'it is not valid UTF-8');
+            warn "[CWF] WARNING: $prog: $file has no verdict and reads error: $fault. It takes "
+               . "a new round or, at the round limit, the owner's waiver to clear this\n"
+                if defined $fault;
+            push @{ $out{states} }, [$who, $v ? $v->{state} : 'error'];
             # The octets judged, so a caller's summary comes from what was
             # classified THIS round and never from a re-read (Task 318, FR6).
             $out{copy}{$who} = ["$dir/$file", $raw];
@@ -657,7 +600,7 @@ sub _derive_run {
 
 # The verdict a preserved copy supplies (authority step 1): 'findings', 'error',
 # or undef for a copy that declares `State: error` — that one is the REDUCE's
-# record of a verdict-less capture, not an authority, and scratch decides.
+# record of a review that was not completed, not an authority, and scratch decides.
 #
 # $octets/$detail are read_bytes's (O_NOFOLLOW, O_NONBLOCK, regular file), so a
 # symlink or FIFO planted in the task tree is `error`, never followed and never
@@ -681,9 +624,14 @@ sub _copy_verdict {
         warn "[CWF] WARNING: $prog: the preserved copy @{[display($path)]} is not valid UTF-8 — recorded as error\n";
         return 'error';
     }
-    return 'findings' if classify_text($text, 1) eq 'findings';
+    my ($v, $fault) = _read_verdict($text);
+    return 'findings' if $v && $v->{state} eq 'findings';
+    $fault //= 'its verdict block says another state';
+    # A live block in the author's response makes a second one: the one innocent
+    # cause, so it is named for that fault alone.
+    my $hint = $fault =~ /^it holds [0-9]/ ? "; a verdict block in the author's response also causes this" : '';
     warn "[CWF] WARNING: $prog: the preserved copy $path declares State: findings but "
-       . "does not classify findings — possible tampering, recorded as error\n";
+       . "does not classify findings ($fault) — possible tampering, recorded as error$hint\n";
     return 'error';
 }
 
@@ -693,37 +641,40 @@ sub _copy_verdict {
 
 =head1 NAME
 
-CWF::SecurityReview - Shared verdict classification for exec-phase review hooks
+CWF::SecurityReview - The verdict of a review report, and of a round's reports
 
 =head1 SYNOPSIS
 
-    use CWF::SecurityReview qw(classify_message);
+    use CWF::SecurityReview qw(classify_text verdict_fault);
 
-    my $token = classify_message($subagent_output);
-    if (!defined $token) {
-        # classifier unreachable — fail-open sentinel
-    } elsif ($token eq 'error') {
-        # no valid verdict block, or more than one
-    } else {
-        # 'no findings' or 'findings'
-    }
+    my $state = classify_text($report);     # 'no findings', 'findings' or 'error'
+    my $fault = verdict_fault($report);     # why it has no verdict, or undef
 
 =head1 DESCRIPTION
 
-Single in-process wrapper over the C<security-review-classify> helper, shared by
-the SubagentStop security re-emit guard and the PostToolUse changeset-review
-interceptor so the security-critical fork/pipe/exec plumbing lives in one place.
+A report has a verdict only when it holds one C<cwf-review> opening line, that
+block is closed and holds one valid state, and only blank lines follow it.
 
-=head2 classify_message($text)
+=over 4
 
-Feeds C<$text> to the classifier on its stdin (self-managed pipe, no shell) and
-returns the single canonical verdict token, or C<undef> when the classifier is
-unreachable or the fork/pipe machinery fails.
+=item classify_text($text)
 
-The C<undef> return is the B<fail-open sentinel> and is deliberately distinct
-from the C<'error'> token: C<'error'> is an affirmative "no valid verdict block"
-result from a cleanly-run classifier, whereas C<undef> means the classifier
-could not be run at all. Callers treat the two differently.
+The report's state, or C<'error'> when it has no verdict.
+
+=item verdict_fault($text)
+
+Why the report has no verdict, or C<undef> when it has one. The words are fixed.
+
+=item holds_verdict_fence($text)
+
+Whether any line has the form of a C<cwf-review> opener.
+
+=item verdict_detail($text)
+
+The state with its finding count and security numbers, or C<undef> when the
+report has no verdict.
+
+=back
 
 =head1 AUTHOR
 

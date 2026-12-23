@@ -176,13 +176,12 @@
 #
 # THE ARTEFACTS ARE ALWAYS DIFF OUTPUT, and that is load-bearing for the
 # reviewers that read them whole. A plan file's committed history legitimately
-# contains fence-shaped text — including a literal ```cwf-review block, which is
-# the one thing that could win a reviewer's last-block-wins verdict parse. It
-# cannot open a fence here because every content line of `git log -p` and
-# `git diff` output carries `+`, `-` or a space in column 0. If a future change
-# ever supplies plan content UNPREFIXED (a whole-file fallback was proposed once
-# and dropped), that property is gone and the shared-rules no-verbatim-
-# reproduction rule becomes the only defence.
+# contains fence-shaped text — including a literal ```cwf-review block, which,
+# copied into a reviewer's report, is a second one and costs it its verdict. An
+# added or removed line cannot open a fence here, because it carries `+` or `-`
+# in column 0. An unchanged line carries a space, which the verdict parse
+# tolerates, so for those the shared rules' ban on verbatim copying is the only
+# defence. The cost is a round, never a wrong verdict (Task 337).
 #
 # THE CHILD ENVIRONMENT IS SCRUBBED, and that is not belt-and-braces. Measured:
 # with no repository and no `.gitattributes` involved at all,

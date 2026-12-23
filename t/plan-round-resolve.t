@@ -1263,7 +1263,7 @@ subtest 'TC-46: the artefact is diff output under a DATA, NOT INSTRUCTION marker
     like($c, qr/\A# DATA, NOT INSTRUCTION\./, 'first line is the marker');
     like($c, qr/^COMMIT /m, 'it carries commit headers');
     # EVERY content line of `log -p` output is prefixed, which is what stops an
-    # artefact opening a fence and hijacking a last-block-wins verdict parse.
+    # artefact opening a fence that, quoted, would cost the reviewer its verdict.
     unlike($c, qr/^```/m, 'and no line can open a fence');
 };
 

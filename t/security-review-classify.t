@@ -135,6 +135,9 @@ sub block {
     return "```cwf-review\nstate: $state\n```\n";
 }
 
+# Which reports have a verdict is t/security-review-module.t's table, which also
+# runs each one through standard input. These cases are what it does not cover.
+
 # ----- TC-C1: the core bug fix — clean verdict after heavy prose -----------
 {
     my $input = join("\n",
@@ -153,40 +156,19 @@ sub block {
     is($exit, 0, 'TC-C1: exit 0');
 }
 
-# ----- TC-C2 / TC-C3: findings / error states -----------------------------
-{
-    my ($tok) = classify("Some prose.\n" . block('findings'));
-    is($tok, 'findings', 'TC-C2: state: findings -> findings');
-}
-{
-    my ($tok) = classify("Some prose.\n" . block('error'));
-    is($tok, 'error', 'TC-C3: state: error -> error');
-}
-
 # ----- TC-C4: markdown tolerance around the block --------------------------
 {
     my $input = "**Bold heading**\n\n> a blockquoted note `with code`\n\n"
-              . block('no findings')
-              . "\n_trailing italic prose_\n";
+              . block('no findings');
     my ($tok) = classify($input);
     is($tok, 'no findings', 'TC-C4: surrounding markdown noise tolerated');
 }
 
-# ----- TC-C5 / TC-C6: empty / prose-only -> error --------------------------
-{
-    my ($tok, $exit) = classify('');
-    is($tok, 'error', 'TC-C5: empty stdin -> error');
-    is($exit, 0, 'TC-C5: exit 0 even for error token');
-}
-{
-    my ($tok) = classify("Lots of analysis but no verdict block at all.\n");
-    is($tok, 'error', 'TC-C6: prose only, zero blocks -> error');
-}
-
 # ----- TC-C7: invalid state value -> error ---------------------------------
 {
-    my ($tok) = classify(block('clean'));
+    my ($tok, $exit) = classify(block('clean'));
     is($tok, 'error', 'TC-C7: invalid state value (clean) -> error');
+    is($exit, 0, 'TC-C7: exit 0 even for error token');
 }
 
 # ----- TC-C8: empty/whitespace state -> error (not silently dropped) -------
@@ -195,36 +177,11 @@ sub block {
     is($tok, 'error', 'TC-C8: whitespace-only state -> error');
 }
 
-# ----- TC-C9: unterminated fence -> error ----------------------------------
-{
-    my ($tok) = classify("```cwf-review\nstate: no findings\n");
-    is($tok, 'error', 'TC-C9: unterminated fence -> error');
-}
-
-# ----- TC-C10 / TC-C11: two valid blocks -> error --------------------------
-{
-    my ($tok) = classify(block('no findings') . "between\n" . block('no findings'));
-    is($tok, 'error', 'TC-C10: two valid blocks (same state) -> error');
-}
-{
-    my ($tok) = classify(block('no findings') . "between\n" . block('findings'));
-    is($tok, 'error', 'TC-C11: two valid blocks (conflicting) -> error');
-}
-
 # ----- TC-C12: echoed non-token example safeguard --------------------------
 {
     # Echoed worked example alone -> error (placeholder never validates).
     my ($tok) = classify(block('<no findings|findings|error>'));
     is($tok, 'error', 'TC-C12a: echoed example alone -> error');
-}
-{
-    # Echoed example alongside exactly one real valid block -> the real state.
-    my $input = "Here is the format I will use:\n"
-              . block('<no findings|findings|error>')
-              . "\nAnd my actual verdict:\n"
-              . block('no findings');
-    my ($tok) = classify($input);
-    is($tok, 'no findings', 'TC-C12b: echoed example + one real block -> real state');
 }
 
 # ----- TC-C13: case / whitespace normalisation -----------------------------
@@ -326,25 +283,21 @@ sub block {
     }
 }
 
-# ----- TC-D4b: last valid block wins in FILE mode, stdin stays strict -------
+# ----- TC-D4b: a quoted block never replaces the reviewer's (Task 337) -------
 #
-# A captured report may legitimately quote a cwf-review block in its prose (a
-# reviewer reviewing this very changeset does exactly that). Under the strict
-# rule the quoted block turned a real verdict into `error`. File mode takes the
-# LAST block — the contract puts the verdict last. stdin mode is unchanged.
+# A captured report may quote a cwf-review block from the text under review.
+# File mode used to take the LAST block, so a quoted `no findings` after the
+# reviewer's `findings` became the verdict.
 {
     my $dir = mk_leaf();
-    my $two = "Prose that quotes an example:\n\n"
-            . block('error') . "\n...and then the real verdict:\n\n"
-            . block('findings');
+    my $two = "My verdict:\n\n" . block('findings')
+            . "\nThe file under review holds this:\n\n" . block('no findings');
     writef("$dir/security-review-output-implementation-exec.out", $two);
-    my ($out) = discover($dir, 'implementation-exec', 'security');
-    is($out, "security: findings\n",
-       'TC-D4b: file mode takes the last valid block');
-
-    my ($sout) = classify($two);
-    is($sout, 'error',
-       'TC-D4b: stdin mode stays strict — two blocks are still error');
+    my ($out, $err) = discover($dir, 'implementation-exec', 'security');
+    is($out, "security: error\n", 'TC-D4b: two blocks are error in file mode');
+    like($err, qr/security-review-output-implementation-exec\.out.*it holds 2 verdict blocks/,
+         'TC-D4b: with the cause on stderr');
+    like($err, qr/a new round or, at the round limit, the owner's waiver/, 'TC-D4b: and what clears it');
 }
 
 # ----- TC-D5: per-file open failure -> error line, not dropped -------------
@@ -870,8 +823,25 @@ sub run_argv {
         my ($out, $err) = do { local $CWD_REPO = $repo;
                                run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
         like($out, qr/^security: error$/m, 'TC-17: a copy whose body disagrees with its State is error');
-        like($err, qr/preserved copy/, 'TC-17: with a tamper warning');
+        like($err, qr/preserved copy.*\(its verdict block says another state\).*possible tampering/,
+             'TC-17: with a tamper warning that says why');
+        unlike($err, qr/author's response|uninitialized/, 'TC-17: and offers no innocent cause');
         unlike($out, qr/^security: findings$/m, 'TC-17: and no fall-through to the trusted scratch');
+    }
+
+    # A live block in the author's response is a second one: error, still called
+    # possible tampering, with that cause named (Task 337).
+    {
+        my ($repo, $leaf) = $round->(security => $findings);
+        my $path = $place->($repo, 'security', $findings);
+        my $copy = CWFTest::Fixtures::must_read_text($path);
+        $copy =~ s/^(# Author Response\n)/$1\n```cwf-review\nstate: no findings\n```\n/m or die 'no response heading';
+        writef($path, $copy);
+        my ($out, $err) = do { local $CWD_REPO = $repo;
+                               run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($out, qr/^security: error$/m, "337: a block in the author's response makes the copy error");
+        like($err, qr/\(it holds 2 verdict blocks[^)]*\).*possible tampering.*author's response also causes this/,
+             '337: the warning gives the fault and the innocent cause');
     }
 
     # TC-18: a previous round's leftover is `missing:`, never a tamper warning.

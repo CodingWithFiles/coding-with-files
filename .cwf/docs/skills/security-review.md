@@ -782,9 +782,9 @@ list, and which of those are security findings. They never decide the state; a
 count that does not match the list is unreadable, which matters only at the
 [round limit](../glossary.md#round-limit).
 
-The block is position-independent — prose precedes it freely; only the
-block is parsed for the verdict, so the model is no longer required to
-lead with a sentinel.
+Prose comes before the block, and only blank lines come after it. Which reports
+have a verdict, and how a reviewer shows a block it quotes, are stated in
+[Layout](cwf-agent-shared-rules.md#layout). Any other report is `error`.
 
 `summary:` is **mandatory**, and its three-layer contract — prose, bytes,
 failure path — is stated once in `.cwf/docs/skills/cwf-agent-shared-rules.md`
@@ -827,13 +827,13 @@ Neither path is PostToolUse: Task 234's interceptor fired on the *stub*
 of an async launch, so it captured nothing; Task 243 established that
 this build backgrounds every Agent call and retired it.
 
-**Capture is monotonic (Task 243).** A write may only improve what is on
-disk: an absent target is written; a stored report carrying no valid
-verdict may be replaced by one that has a verdict; **nothing else is
-written at all**, and each refusal is logged. This is what makes a
-reviewer's completed report safe from anything it sends afterwards — the
-previous "last stop wins" rule let a short or malformed second message
-destroy a complete report.
+**Capture is monotonic (Task 243).** An absent target is written. A stored report
+is replaced only when it holds no `cwf-review` opener and the new message holds
+one; **nothing else is written at all**, and each refusal is logged. So the first
+message with an opener is the one kept, **whatever it reads as** (Task 337): a
+report that reads `error` because it quotes a block cannot be replaced by a
+later clean one. A kept `error` is cleared by a new round or, at the round limit,
+by the owner's waiver.
 
 #### Re-emit — one block, two instructions
 
@@ -845,16 +845,17 @@ the hand-back capture did not write. The Task 162 correction request
 therefore no longer fires on the primary path; whether to move that
 trigger to the hand-back hook is an open decision, not an oversight.
 
-After a successful capture, on the first stop only, the hook blocks once
-to send the reviewer one of two instructions:
+After a successful capture, on the first stop only, the hook can block once, and
+what it sends depends on the captured report:
 
-- the captured report has **no valid verdict** → the Task 162 correction
-  request. The corrected report is then accepted by the upgrade rule
-  above.
-- the captured report **has a verdict** → an acknowledgement request
+- it holds **no `cwf-review` opener** → the Task 162 correction request. The
+  corrected report is then accepted by the rule above.
+- it **has a verdict**, `state: error` included → an acknowledgement request
   naming the report's path. The reviewer replies with that one line, so
   the parent's tool result is a line instead of a 40–60k-character
   report.
+- it has **any other fault** (two blocks, say) → nothing. The rule above would
+  refuse the correction (Task 337).
 
 **The acknowledgement carries no verdict token**, deliberately. A
 disposition typed by the reviewer would make the party under review the
@@ -936,30 +937,23 @@ re-runs rather than treating the failure as "no reports found".
 reviewer absent from them may have been classified. Record nothing from that run;
 re-run the classify.
 
-The single-file stdin form is unchanged and still used by
-`CWF::SecurityReview` (the shared classifier module behind both hooks)
-and any single-file caller:
+The single-file stdin form is for reading one report by hand:
 
 ```
 .cwf/scripts/command-helpers/security-review-classify < <subagent-output-file>
 ```
 
-Each token is one canonical value (`no findings` | `findings` | `error`)
-per the parse rule the helper owns. The two modes differ in one respect,
-and only one (Task 243): in **stdin** mode exactly one valid `cwf-review`
-block yields that state and zero-or-many yields `error`; in **file** mode
-the **last** valid block wins, because a captured report is a whole
-document that may legitimately quote a block in its prose, and the
-contract puts the verdict last. Zero valid blocks is `error` in both. A
-report path that is a symlink is never followed and classifies `error`.
-All paths
-share one parser — the hand-back capture hook
-(`.cwf/scripts/hooks/pretooluse-changeset-review-capture`), the
-SubagentStop capture-and-guard hook
-(`.cwf/scripts/hooks/subagentstop-changeset-review-capture`), and the
-`--dir` fallback all route through `security-review-classify` — so there
-is no classifier drift. Both hooks share one write path,
-`CWF::ReviewCapture`, for the same reason.
+Each token is one canonical value (`no findings` | `findings` | `error`), and both
+forms read a report by the one rule in
+[Layout](cwf-agent-shared-rules.md#layout). `CWF::SecurityReview` owns the parser,
+and the capture hooks use it too, so two readers cannot disagree about one report
+(Task 337). A report path that is a symlink is never followed and classifies
+`error`.
+
+For each report with no verdict, the discovery form also prints a warning on
+stderr: the file, the cause (`it holds 2 verdict blocks, and only one may
+appear`), and what clears it. A reviewer's own `state: error` is a verdict and
+gets no warning: read its report.
 
 `error` is the conservative default — an absent, malformed, duplicated,
 or non-token verdict surfaces as `error`, never silently downgraded to
@@ -997,8 +991,8 @@ code can log it.
   round's even if it belonged to an earlier one.
 - **`late-unplaceable`**: its launch record names a run with no usable archived
   marker (swept, unreadable or future-dated).
-- **Monotonic refusal**: a report that would replace a better one in the same
-  slot (a verdict with no verdict, a later one with an earlier one) is refused.
+- **Monotonic refusal**: the slot already holds a report with a `cwf-review`
+  opener, or the new message has none. The stored report stays.
 - **Provenance move-aside**: a file at the target that this run's capture record
   does not vouch for is renamed `.untrusted-*`, and the report is written. The
   file moved aside is no longer read.
@@ -1151,12 +1145,14 @@ Since Task 281 the capture hook places a `findings` report in the task tree the
 moment the reviewer hands it back, from the bytes it received — so a finding no
 longer lives only in `/tmp` until this step. It is placed, not staged; this step
 re-stages it as an identical occupant and does not recompose it. An `error` capture
-is **not** placed at hand-back: it stays upgradeable, and this step preserves it.
+is **not** placed at hand-back, because one with no `cwf-review` opener can still
+be corrected; this step preserves it.
 
 Each preserved file's header carries a `State:` line. For an `error` lens it reads
-`State: error — this capture holds no verdict; it is NOT the reviewer's report`: an
-`error` capture is usually the reviewer's acknowledgement or a report with no verdict
-block, and a reader following a `Report:` pointer must not take it for the review.
+`State: error — not a completed review; take no verdict from it`: an `error`
+capture is the reviewer's acknowledgement, a report with no verdict, or one whose
+reviewer wrote `state: error`, and a reader following a `Report:` pointer must
+not take it for a finished review.
 
 Two limits, both accepted: an `error` lens whose scratch copy is reaped before this
 step records `capture-absent`, and an `error` → `findings` upgrade that arrives after

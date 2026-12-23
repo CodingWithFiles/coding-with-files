@@ -409,10 +409,16 @@ subtest 'normalise_paths: no rewrite changes the verdict' => sub {
     require CWF::SecurityReview;
     for my $r (@REWRITES) {
         my $p = $r->[0];
-        my $report = "a${p}\n```cwf-review\nstate: findings\nfindings: 1\n"
-                   . "summary: x ${p}`\n```\n${p}```\n${p}state: no findings\n";
-        is_deeply(CWF::SecurityReview::verdict_detail($N->($report)),
-                  CWF::SecurityReview::verdict_detail($report), "verdict kept: $r->[2]");
+        # A path with line breaks would end the block early, so it stands before it.
+        my $sum = $p =~ /\n/ ? 'x' : "x ${p}`";
+        my $report = "a${p}\n```cwf-review\nstate: findings\nfindings: 1\nsummary: $sum\n```\n";
+        my $before = CWF::SecurityReview::verdict_detail($report);
+        is($before && $before->{state}, 'findings', "it has a verdict to keep: $r->[2]");
+        is_deeply(CWF::SecurityReview::verdict_detail($N->($report)), $before, "verdict kept: $r->[2]");
+        # Text after the block that a rewrite must not turn into a fence.
+        my $faulty = "$report${p}```\n${p}state: no findings\n";
+        is(CWF::SecurityReview::verdict_fault($N->($faulty)), 'text follows its verdict block',
+           "fault kept: $r->[2]");
     }
     ok(CWF::Common::record_free_text_ok($_), "free-text ok: $_")
         for '<scratch>', '<repo>', './x', '~', '-~';

@@ -364,9 +364,9 @@ exactly what that run wrote and is never rewritten, so a State and the report it
 always describe the same run.
 
 **The header's `State:` line** says which state was preserved. For an `error` lens it reads
-`State: error — this capture holds no verdict; it is NOT the reviewer's report`: such a
-capture is usually an [acknowledgement](#acknowledgement) or a report with no verdict block,
-and a reader following a `Report:` pointer must not take it for the review. A preserved
+`State: error — not a completed review; take no verdict from it`: such a capture is an
+[acknowledgement](#acknowledgement), a report with no verdict, or one whose reviewer wrote
+`state: error`, and a reader following a `Report:` pointer must not take it for the review. A preserved
 `findings` copy is the lens's authority for the rest of the round: the classify reads its
 verdict from the copy, not from scratch, so a later change to the scratch report cannot alter
 it and a reaped scratch leaf cannot lose it. A copy whose body does not match its `State:`
@@ -812,8 +812,8 @@ every verdict from `security-review-classify` reading the file.
 
 An acknowledgement is a *reply to a specific instruction*, never a reviewer's opening move. Sent
 unprompted it is simply a report with no verdict block, and is captured and classified `error`.
-Sent after a report was captured, it never displaces it: it is not an upgrade under the
-monotonic rule. Preserved as an `error` lens, its header says it is not the reviewer's report
+Sent after a report was captured, it never displaces it: the monotonic rule
+refuses it. Preserved as an `error` lens, its header says to take no verdict from it
 (see [preserved report](#preserved-report)).
 
 Named here rather than left to each site because it is quoted from ten agent definitions and two

@@ -169,18 +169,17 @@ CWF ships this hook at
    as `handback-capture-missing`; that signal is why the hook is retained.
 2. **Re-emit (changeset family only, Task 162 + Task 243)** — after a
    successful capture, on the first stop, the hook returns
-   `{"decision":"block","reason":…}` once. A report with no valid `cwf-review`
-   block gets a correction request; a report with one gets an acknowledgement
-   request, so the parent's tool result is a line rather than the whole report.
-   It reuses the deterministic `security-review-classify` parser rather than
-   reimplementing block detection, so there is one parse authority.
+   `{"decision":"block","reason":…}` once. A report with no `cwf-review` block
+   gets a correction request; a report with a verdict gets an acknowledgement
+   request, so the parent's tool result is a line rather than the whole report;
+   a report with any other fault gets nothing, because capture would refuse the
+   correction. It asks `CWF::SecurityReview`, the one parse authority.
 
 **Capture is monotonic, and runs above every block gate.** Attempting the write
-first is what lets a re-emit be judged at all: a corrected report is accepted as
-an upgrade over a verdict-less one, and a short or malformed re-emit is refused
-rather than allowed to destroy a complete report. The previous "last stop wins"
-rule had no such refusal, and lost exactly the reports the guard exists to
-protect. Both hooks share that gate through `CWF::ReviewCapture`, **whose header
+first is what lets a re-emit be judged at all: a corrected report replaces one
+with no verdict block, and nothing replaces a report that has one, whatever it
+reads as.
+Both hooks share that gate through `CWF::ReviewCapture`, **whose header
 owns the two-hook bound** — at most two writes per reviewer per round across
 both hooks, exclusive on the initial write only. Adding the second hook did not
 add a second block chain. Do not restate the derivation here; it was previously

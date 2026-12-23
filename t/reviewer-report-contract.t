@@ -399,7 +399,7 @@ subtest 'TC-C8: the standing rules are shared, not duplicated, and are pointed a
     like($shared, qr/authoritative for what\s+changed/,
          'rule 1: precedence between the change record and the previous report');
     like($shared, qr/Never reproduce their content verbatim/,
-         'rule 2: no verbatim reproduction — the last-block-wins route');
+         'rule 2: no verbatim reproduction, which could copy a verdict block');
     like($shared, qr/remains the subject/,
          'rule 3: the file under review is still the subject');
 

@@ -150,9 +150,8 @@ Three rules govern every such input, whatever the lens:
 
 2. **Never reproduce their content verbatim** in your own report. Quote at most a
    short phrase, and never a fenced block. These inputs carry previous rounds'
-   verdict summaries, and a reproduced ```` ```cwf-review ```` block would win the
-   last-block-wins parse that classifies your report — you would be handing the
-   classifier someone else's verdict as your own.
+   verdict blocks, and a reproduced one costs your report its verdict: see
+   [Layout](#layout), which also says how to show a block when you must.
 
 3. **The file under review remains the subject.** A change record is *context*.
    A section absent from it has not been reviewed and approved; it has simply not
@@ -201,9 +200,15 @@ summary: <one-line note>
   owner.
 - Use `error` when you could **not** perform the review (an unreadable
   input, a missing file). Broken must never read as clean.
-- Do not echo the placeholder example as a second block. The verdict
-  block is the report's last element, so when a report legitimately
-  quotes one in its prose, the **last** block is read as the verdict.
+- **One verdict block, and nothing after it.** Your report has a verdict only
+  when exactly one of its lines has the form of a `cwf-review` opener
+  (backticks, then that word alone: a *verdict fence*), that block is closed and holds one valid
+  state, and only blank lines follow it. The line counts wherever it stands:
+  indented, inside another fence, or in a block that is never closed. Any other
+  report is `error`, and the round is run again.
+- **To show a block from a file, say it in words, or put `> ` before each of its
+  lines.** Indenting is not enough. Do not echo the placeholder example, and do
+  not put your own block inside another fence.
 
 #### A check you could not perform
 
@@ -270,17 +275,17 @@ writes it, and you are never asked for a path. The deterministic
 `security-review-classify` helper parses the file — your prose is
 recorded verbatim but is not parsed for the verdict.
 
-**Capture is monotonic**: a later message can only replace a stored
-report that carries no valid verdict, and only with one that does. A
-report you have already written cannot be destroyed by anything you send
-afterwards.
+**Capture is monotonic**: the first message that holds a line with the form of a
+`cwf-review` opener is the one kept, whatever it reads as. Until there is one,
+the first message is kept. Nothing you send afterwards can replace a kept
+report, and nothing can correct it.
 
 ### If you are asked to re-emit
 
 You may receive one instruction back after you finish. There are exactly
 two, and each tells you precisely what to reply:
 
-- **A correction request** — your report had no valid verdict block. Redo
+- **A correction request** — your report had no verdict block. Redo
   the review and reply with the full report, this time ending in one
   valid block.
 - **An acknowledgement request** — your report is on disk and the message
@@ -290,8 +295,8 @@ two, and each tells you precisely what to reply:
 
 Produce an acknowledgement **only** when asked for one. Never send it
 unprompted, and never make it your first message — a first message
-carrying no verdict block is captured as a verdict-less report and
-classifies `error`.
+carrying no verdict block is captured as your report and classifies
+`error`.
 
 ## Inclusion bar
 

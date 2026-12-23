@@ -1102,7 +1102,7 @@ sub _after_stub {
 
 my %STATE_LINE = (
     findings => 'findings',
-    error    => "error \x{2014} this capture holds no verdict; it is NOT the reviewer's report",
+    error    => "error \x{2014} not a completed review; take no verdict from it",
 );
 
 sub compose_header {

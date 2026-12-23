@@ -481,6 +481,37 @@ sub second_stop {
     }
 }
 
+# ----- TC-337: the first message with a verdict fence is kept ---------------
+# Each row is the reviewer's messages in order, which of them is on disk at the
+# end, and what the stop hook asks after each: `correct`, `ack` or nothing.
+{
+    my $two  = block_text('findings') . "\nThe file holds:\n\n" . block_text('no findings');
+    my $tail = block_text('findings') . "\nOne more thing.\n";
+    my $one  = block_text('no findings');
+    my $none = 'Prose with no verdict block.';
+    my $asked = sub {
+        my ($out) = @_;
+        return '' unless length $out;
+        my $r = JSON::PP->new->decode($out)->{reason};
+        return $r =~ /has been captured to/ ? 'ack' : 'correct';
+    };
+    for my $row (
+        ['two fences, then a clean block',      [$two,  $one],        0, ['', '']],
+        ['text after the block, then clean',    [$tail, $one],        0, ['', '']],
+        ['own `state: error`, then clean',      [block_text('error'), $one], 0, ['ack', '']],
+        ['no fence, then clean',                [$none, $one],        1, ['correct', 'ack']],
+        ['no fence, two fences, then clean',    [$none, $two, $one],  1, ['correct', '', '']],
+    ) {
+        my ($what, $msgs, $kept, $want) = @$row;
+        my ($repo, $leaf) = scratch_tree();
+        my @got = map { $asked->((run_hook(payload(last_assistant_message => $_,
+                                                   stop_hook_active => JSON::PP::false), $repo))[0]) } @$msgs;
+        is(read_file("$leaf/security-review-output-implementation-exec.out"), $msgs->[$kept],
+           "TC-337: $what: message " . ($kept + 1) . ' is kept');
+        is_deeply(\@got, $want, "TC-337: $what: what the hook asked");
+    }
+}
+
 # ----- TC-M5: the block chain terminates WITHOUT stop_hook_active ----------
 #
 # Loop safety has two independent guarantees, and only one of them was ever
@@ -1248,7 +1279,7 @@ my $ACK = 'report written to security-review-output-implementation-exec.out';
 # TC-2H-4's fixture writes a verdict-bearing report first, so every later writer
 # is a non-upgrade BY CONSTRUCTION — which is why it could not catch the
 # over-strong "at most one write across both hooks" claim the headers carried.
-# The bound is TWO: the initial write plus one `error`->verdict upgrade. This is
+# The bound is TWO: the initial write plus one upgrade. This is
 # that second write, performed by the OTHER hook, and it must not be reported as
 # a matcher miss.
 {

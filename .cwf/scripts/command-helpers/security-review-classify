@@ -5,10 +5,9 @@
 #
 # Single source of truth for the verdict-parse rule (CWF Task 162). Reads the
 # subagent's full response on stdin and prints exactly one canonical token on
-# stdout: `no findings`, `findings`, or `error`. Both exec SKILLs
-# (cwf-implementation-exec, cwf-testing-exec) pipe the subagent output through
-# this helper in their Step 8, and the SubagentStop guard hook reuses it — so
-# there is one parser, no drift.
+# stdout: `no findings`, `findings`, or `error`. The parser is
+# CWF::SecurityReview's, which the capture hooks use too, so there is one parser
+# and no drift.
 #
 # Contract (see .cwf/docs/skills/security-review.md):
 #   The subagent ends its response with a fenced block:
@@ -18,29 +17,11 @@
 #       summary: <optional one-line note>
 #       ```
 #
-#   Reasoning prose may precede the block freely; the block is matched
-#   anywhere in the input (position-independent), tolerating surrounding
-#   markdown noise.
+#   Reasoning prose may precede the block freely. Only blank lines may follow it.
 #
-# Parse rule (D3):
-#   - Collect every closed `cwf-review` fenced block whose single `state:`
-#     value (trimmed, whitespace-collapsed, lower-cased) is exactly one of
-#     the three canonical tokens.
-#   - stdin mode:  exactly one such valid block -> that token; zero or more
-#     than one -> `error`. STRICT, and deliberately unchanged.
-#   - file mode:   the LAST valid block wins; zero -> `error` (Task 243, D4).
-#   An echoed worked example using the non-token placeholder
-#   `state: <no findings|findings|error>` never validates, so it never counts.
-#
-# Why the two modes differ (Task 243). A captured report is a whole document
-# that may legitimately QUOTE a cwf-review block — a reviewer reviewing this
-# very changeset does exactly that — and under the strict rule a second block
-# turned a real verdict into `error`. The contract has always been "the verdict
-# block is the report's last element", so in file mode the last one is the
-# verdict and the earlier ones are prose. stdin mode keeps the strict rule: its
-# input is a message, not a document, and loosening both would let a reviewer
-# append a second block to overwrite its own earlier verdict in the one mode
-# where nothing else re-reads the file.
+# Parse rule: CWF::SecurityReview's header states it. It is the same in both
+# modes (Task 337): file mode used to take the last of several blocks, so a
+# quoted block could replace the reviewer's own.
 #
 # Usage:
 #   security-review-classify < subagent-output.txt          # stdin mode
@@ -77,7 +58,8 @@
 #                   `run-attribution: ok|ledger-absent|ledger-unavailable` line.
 #                   FOUR line shapes, not two. A `[CWF] WARNING:` goes to
 #                   stderr on zero matches, a per-file read failure (that file's
-#                   line is `error`), or a report that predates the run.
+#                   line is `error`), a report with no verdict (its cause, and what
+#                   clears it), or a report that predates the run.
 #                   `changeset-context:` is NOT a reviewer and maps to no review
 #                   section: `absent` means the reviewers saw a changeset with no
 #                   record of its own anchor or exclusions, so coverage is intact
@@ -133,7 +115,7 @@ sub usage {
          . "       $PROG --dir <DIR> --phase-stem <STEM> --expect <R,...>   (discovery mode)\n"
          . "  stdin mode: reads the subagent response on stdin and prints one\n"
          . "    canonical verdict token (no findings|findings|error) on stdout.\n"
-         . "    Exactly one valid cwf-review block -> its state; zero or many -> error.\n"
+         . "    One valid cwf-review block that ends the report -> its state; else error.\n"
          . "  discovery mode: classifies every *-review-output-<TOKEN>.out regular\n"
          . "    file in <DIR>, printing one '<reviewer>: <token>' line each (lexical\n"
          . "    order). --dir and --phase-stem must be given together. <DIR> is trusted.\n"

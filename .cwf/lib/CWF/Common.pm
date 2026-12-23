@@ -1739,7 +1739,7 @@ sub standing_requirements_path {
 # entry-point script's directory, so a caller under t/ would resolve it to a
 # non-existent t/cwf-markdown-reader. Package-scoped and overridable so a test
 # can `local`-point it at a missing path to exercise 'readfail' without a
-# fixture tree (mirrors $SCRATCH_BASE and CWF::SecurityReview::$CLASSIFIER).
+# fixture tree (mirrors $SCRATCH_BASE).
 # __FILE__ also keeps the exec target inside the hash-recorded tree, which
 # $FindBin::Bin would not.
 our $MARKDOWN_READER = File::Basename::dirname(__FILE__)
