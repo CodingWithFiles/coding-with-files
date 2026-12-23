@@ -11566,29 +11566,6 @@ The settings merge still writes five path-scoped `Write(...)` denies: `~/.cwf/pr
 
 Removing them is the same change as Task 329 plus one more: `CWF::Privacy::denies_trusted` is given the ledger and transcript denies, `Write` forms included, and reports `deny-missing` when one is absent, so the lists it is given must change with the generator. Keep recognising the retired text in the merge so that existing settings files are cleaned. The protection does not change either way; the gain is fewer dead rules, and no new warnings if Claude Code starts reporting these.
 
-## Task: Review changeset can miss a submodule hidden by ignore=all
-
-### UID: krAWpnZcJiDAbHx4Ndm2rA
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 332 requirements, review round 1
-
-Git leaves submodule entries out of `git diff` and `git log` output when `ignore = all` is set
-for the submodule, in `.gitmodules` (a tracked file), in `submodule.<name>.ignore` or in
-`diff.ignoreSubmodules`. Only `--ignore-submodules=none` on the command line overrides them
-all. Shown in Task 332 with a probe repository, for `git diff --cached --name-only` and
-`git log --raw`; Task 332 fixes the privacy scanner.
-
-`security-review-changeset` and `CWF::Seal` build the review window, its file list, its size
-count and the check for uncommitted work with `git diff`, and neither passes that option. So a
-submodule moved to another commit can be missing from the changeset the reviewers read, and the
-closure gate can miss that it changed. This is from reading the calls; it has not been
-reproduced through either helper.
-
-Reproduce it first, then pass the option in each such call, and look at the other `git diff`,
-`git log` and `git status` calls that a gate depends on. Related: "A configured clean filter can
-erase a changed file from the security changeset, its path list and its cap count".
-
 ## Task: A subtask's squash commit never verifies
 
 ### UID: qjn7Ddvdqa8DjmTdeJP08g
@@ -11637,3 +11614,16 @@ target for the suite (83% of the old figure, not 75%), and the owner accepted th
 
 A fix sends many strings through one scanner process, or keeps answers by the string's exact
 bytes within one run. Either must keep the rule that a broken scanner refuses.
+
+## Task: The interrupted-round test fails when the suite is a shell background job
+
+### UID: hMJSC5UvhurxidP90VgCiA
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 335 testing
+
+`t/security-review-changeset.t` TC-1.5 sends SIGINT to a child and expects it to die of it. A
+non-interactive shell starts a `&` job with SIGINT ignored, and the child inherits that, so the
+test fails (got 0, expected 2) though nothing is broken. It happened twice in Task 335.
+
+Reset it in the child before the `exec`: `$SIG{INT} = 'DEFAULT'`.

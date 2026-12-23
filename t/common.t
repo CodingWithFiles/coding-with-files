@@ -523,6 +523,30 @@ subtest 'capture_git() - a signalled child is -2 with the signal number, never 0
     is($out, 'partial', 'the bytes written before the signal are still returned, possibly partial');
 };
 
+# A setting that hides a submodule must not reach a diff (Task 335).
+subtest 'capture_git() - the submodule option goes right after a diff command, and nowhere else' => sub {
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin", "print join('|', \@ARGV);\n");
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+    my $opt = '--ignore-submodules=untracked';
+    my $run = sub { return scalar CWF::Common::capture_git({}, @_) };
+    for my $cmd (qw(diff diff-tree diff-index diff-files log show)) {
+        for my $pre ([], ['-c', 'x=y'], ['-C', 'dir'], ['--git-dir=x'], ['--git-dir', 'log'], ['--work-tree', 'x'],
+                     ['--namespace', 'x'], ['--config-env', 'a=B'], ['--attr-source', 'x'],
+                     ['--no-replace-objects', '-c', 'log', '--literal-pathspecs']) {
+            is($run->(@$pre, $cmd, 'HEAD', '--', 'p'), join('|', @$pre, $cmd, $opt, 'HEAD', '--', 'p'), "@$pre $cmd");
+        }
+    }
+    is($run->(@$_), join('|', @$_), "untouched: @$_")
+        for ['status', 'log'], ['rev-parse', 'diff'], ['for-each-ref', '--format=log'], ['-c', 'log'], ['-c'],
+            ['difftool'], [];
+    is($run->('diff', '--ignore-submodules=none'), "diff|$opt|--ignore-submodules=none",
+       "a caller's own value comes later, so it wins");
+    my @args = ('diff', 'x');
+    $run->(@args);
+    is_deeply(\@args, ['diff', 'x'], "the caller's array is unchanged");
+};
+
 subtest 'capture_git() - scalar context returns stdout, not the code' => sub {
     plan tests => 1;
     my $tmp = File::Temp->newdir(CLEANUP => 1);

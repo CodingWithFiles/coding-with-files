@@ -317,9 +317,21 @@ sub json_text {
 }
 
 # capture_git(\%opt, @args) — CWF::IO::capture_cmd(\%opt, 'git', @args); its
-# contract, the environment scrub included, is capture_cmd's.
+# contract, the environment scrub included, is capture_cmd's. One thing is added
+# (Task 335): each command below, all of which show a diff, gets git's default
+# for submodules, so no ignore setting, tracked in .gitmodules or not, hides a
+# change from a review or a gate. A caller's own --ignore-submodules comes later
+# and wins. The command is the first argument that is not one of git's own
+# options: one that takes its value as a separate word must be in the pattern.
+my $GIT_VALUE_OPT = qr/\A(?:-[cC]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\z/;
 sub capture_git {
     my ($opt, @args) = @_;
+    my $i = 0;
+    while ($i < @args && $args[$i] =~ /\A-/) {
+        $i += $args[$i] =~ $GIT_VALUE_OPT ? 2 : 1;
+    }
+    splice @args, $i + 1, 0, '--ignore-submodules=untracked'
+        if $i < @args && $args[$i] =~ /\A(?:diff(?:-tree|-index|-files)?|log|show)\z/;
     return capture_cmd($opt, 'git', @args);
 }
 
@@ -346,7 +358,7 @@ sub status_records {
     my ($out, $code, $detail) = capture_git(
         { env => { GIT_OPTIONAL_LOCKS => 0 }, %$capture_opts, stderr => 'merge' }, @$git_prefix,
         '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--ignored',
-        '--untracked-files=all', '--', $dir_rel);
+        '--untracked-files=all', '--ignore-submodules=none', '--', $dir_rel);
     return (undef, git_failed('status', $code, $detail), ($out =~ /\A([^\n]*)/)[0]) if $code;
     my @fields = split /\0/, $out;
     my @records;

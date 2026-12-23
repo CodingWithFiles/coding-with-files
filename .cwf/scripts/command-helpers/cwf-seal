@@ -64,8 +64,13 @@ if (@add) {
     require CWF::ArtefactHelpers;
     CWF::ArtefactHelpers::stage(@add)->{add_ok} or do { warn "$PROG: git add of --add paths failed\n"; exit 1 };
 }
-system('git', 'diff', '--cached', '--quiet') != 0
-    or do { print "$PROG: nothing to commit\n"; exit 0 };
+my $stop = CWF::Seal::submodule_refusal($ctx->{root}, 'nothing was committed', @specs,
+                                        map { ":(literal)$_" } @add);
+length $stop and do { warn "$PROG: $stop"; exit 1 };
+my (undef, $staged, $detail) = CWF::Common::capture_git({ stderr => 'inherit' }, 'diff', '--cached', '--quiet', '-z');
+$staged == 0 and do { print "$PROG: nothing to commit\n"; exit 0 };
+$staged == 1
+    or do { warn "$PROG: " . CWF::Common::git_failed('diff', $staged, $detail) . "; nothing was committed\n"; exit 1 };
 my $msg = eval { CWF::Common::message_file("Task $ctx->{num}: $letter work under review\n\n"
                                             . "Co-developed-by: $attr\n") }
     or do { warn "$PROG: the commit message could not be written: $@"; exit 1 };

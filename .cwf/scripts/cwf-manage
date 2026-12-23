@@ -229,7 +229,7 @@ END
 sub dirty_records {
     my ($git_root, $matchers) = @_;
     my ($output, $code, $detail) = CWF::Common::capture_git({ chdir => $git_root },
-         'status', '--porcelain', '-z', '--untracked-files=all',
+         'status', '--porcelain', '-z', '--untracked-files=all', '--ignore-submodules=none',
          '--', CWF::Upstream::dests());
     die_msg("Failed to check working tree status ("
           . CWF::Common::git_failed('status', $code, $detail) . ")") if $code != 0;

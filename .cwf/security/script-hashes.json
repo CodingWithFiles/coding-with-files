@@ -317,7 +317,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "9e09729ea4eecd5e01e3e7f08b1cace9e5f84bdfaf452e458eb68c43a963ff1b"
+      "sha256" : "e25a5e921e6ec210341334d35803ff985bf935e982aece02e23fed2122b49d20"
     },
     "CWF::CommittedStore" : {
       "path" : ".cwf/lib/CWF/CommittedStore.pm",
@@ -373,7 +373,7 @@
     },
     "CWF::Seal" : {
       "path" : ".cwf/lib/CWF/Seal.pm",
-      "sha256" : "a403bd95c3385977feaa762adcae9b281dd0869f7f9f350dbde21e08ae9ddd6e"
+      "sha256" : "dee399c31394625b984ed848cb89d69cb436b357a4d3b7e1dedf1a00f19884f6"
     },
     "CWF::StatusAggregator::Core" : {
       "path" : ".cwf/lib/CWF/StatusAggregator/Core.pm",
@@ -498,7 +498,7 @@
     "cwf-seal" : {
       "path" : ".cwf/scripts/command-helpers/cwf-seal",
       "permissions" : "0700",
-      "sha256" : "e2421876c9c7519455d1670c2f904965d1d71a497d5c0a62d79f9e6af143ec25"
+      "sha256" : "37d2bab7d51ca974a59798428ff535b543c52fe4e6bcc9124f3243dbe1a2ac92"
     },
     "cwf-privacy-accept" : {
       "path" : ".cwf/scripts/command-helpers/cwf-privacy-accept",
@@ -648,7 +648,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "ac4da8efe3cd03a02cbbd9785d5b9b150f27ffd28dbceeaff834d0ec59bbddbe"
+      "sha256" : "957b90b2ecbbc4aeba9089687734bb8c5965cfa651d9900a4423f7a73ff77c6f"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -783,7 +783,7 @@
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",
       "permissions" : "0500",
-      "sha256" : "b3ed603904b1d705ba4a2b6e6ade6cd64cc01e457821144c4f034cd6060247f6"
+      "sha256" : "05bc8e778beb066bc5e4e813f182701f5988e41303278351a9a0965632a0d532"
     },
     "security-review-classify" : {
       "path" : ".cwf/scripts/command-helpers/security-review-classify",

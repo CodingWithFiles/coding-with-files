@@ -2,6 +2,41 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 335: review changeset can miss a hidden submodule
+
+### Status: Complete (2026-12-23)
+### Impact: A submodule's change can no longer be hidden from a review, the closure gate or a seal by an `ignore` setting, which could come from the tracked `.gitmodules` file.
+
+### Changes
+- With `ignore = all`, an added, removed or moved submodule was missing from the changeset the reviewers read, and the closure gate, the commit hook and the squash check passed over it. All of them now show it, wherever the setting is made.
+- An edited submodule is now reported as uncommitted work under any setting. One that holds only untracked files is not, whatever the setting.
+- Some newer versions of git leave such a submodule out when staging, without a message. `cwf-seal work` and a v2.1 review round now stop, name it and say what to run. This was tested with a stand-in for that git, not with the real one.
+- `cwf-seal work` stops when git cannot say whether anything is staged. It used to go on.
+- Task deletion, the squash guard, the format migration and `cwf-manage update` no longer miss a hidden submodule's uncommitted change.
+- **Who is affected**: a repository that has, or has had, an `ignore` setting for a submodule. Reviews made before this version may have missed a submodule change there. To list every commit that adds, moves or removes one: `git log --all -m --oneline --raw --ignore-submodules=none -G'^Subproject commit '`
+- 1.1 active hours against 1.4 estimated.
+
+### Retired Backlog Items
+#### Review changeset can miss a submodule hidden by ignore=all
+
+<!-- UID: krAWpnZcJiDAbHx4Ndm2rA -->
+
+Git leaves submodule entries out of `git diff` and `git log` output when `ignore = all` is set
+for the submodule, in `.gitmodules` (a tracked file), in `submodule.<name>.ignore` or in
+`diff.ignoreSubmodules`. Only `--ignore-submodules=none` on the command line overrides them
+all. Shown in Task 332 with a probe repository, for `git diff --cached --name-only` and
+`git log --raw`; Task 332 fixes the privacy scanner.
+
+`security-review-changeset` and `CWF::Seal` build the review window, its file list, its size
+count and the check for uncommitted work with `git diff`, and neither passes that option. So a
+submodule moved to another commit can be missing from the changeset the reviewers read, and the
+closure gate can miss that it changed. This is from reading the calls; it has not been
+reproduced through either helper.
+
+Reproduce it first, then pass the option in each such call, and look at the other `git diff`,
+`git log` and `git status` calls that a gate depends on. Related: "A configured clean filter can
+erase a changed file from the security changeset, its path list and its cap count".
+
 ## Task 334: speed up phase close and test runs
 
 ### Status: Complete (2026-12-22)

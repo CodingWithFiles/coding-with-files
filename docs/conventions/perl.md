@@ -150,6 +150,12 @@ Every Perl file under `.cwf/scripts/`, `.cwf/lib/` and the installed git hooks u
   the child did not exit normally; `$detail` carries `$!` or the signal number.
   Check the status wherever you read one.
 
+  It adds `--ignore-submodules=untracked` to each command that shows a diff, so
+  no setting hides a submodule's change from a review; a caller's own value
+  wins. Code that runs such a command another way carries the option itself.
+  `git status` is not covered, as its default differs: a `status` call that feeds
+  a refusal passes `--ignore-submodules=none`.
+
   `capture_git` makes **no policy about a git failure**: what one means differs
   per caller (abort, degrade, or never abort at all), so the disposition stays at
   the call site. A file with many call sites may keep a thin **delegating

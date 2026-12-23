@@ -201,9 +201,8 @@ my $SAFE_RULE = qr{\A[A-Za-z0-9._/*?\[\]-]+\z};
 # reference-transaction while any index write — including the stat refresh a
 # plain worktree `git diff` makes — fires post-index-change. An untracked hook
 # added by the change itself would otherwise run before any reviewer saw it. A
-# command-line -c survives the env scrub. Applied in the three wrappers below and
-# in the two direct CWF::Common::capture_git calls (refuse_clean_filters,
-# resolve_anchor_from_fallback); a third direct call must add it knowingly.
+# command-line -c survives the env scrub. Applied in the wrappers below; every
+# other git call here must pass it itself.
 # Declared here, above the first git call: a file-scope `my` initialises only
 # when execution reaches it.
 my @NO_HOOKS = ('-c', 'core.hooksPath=/dev/null');
@@ -530,7 +529,8 @@ if ($owns_round && defined $chain) {
     if (@$dirty) {
         warn "$PROG: uncommitted: work under review differs from HEAD ("
            . join(', ', map { CWF::Common::printable($_) } @$dirty)
-           . "); commit it with cwf-seal work, then run this again\n";
+           . '); ' . CWF::Seal::submodule_advice($wt_top, @$dirty)
+           . "commit it with cwf-seal work, then run this again\n";
         exit 1;
     }
     ($anchor_step, @anchor_note) = (0, 'seal-tip');
@@ -695,7 +695,7 @@ my @untracked = $seal_ctx ? () : list_untracked_files();
 my $short = substr($anchor, 0, 7);
 # Dirty probe BEFORE any add (an add of an untracked file would flip this 0->1),
 # and after the privacy step (a fix can make a clean tracked file dirty).
-my $dirty_rc = run_quiet('git', @NO_HOOKS, 'diff', '--quiet', 'HEAD');
+my (undef, $dirty_rc) = CWF::Common::capture_git({ stderr => 'discard' }, @NO_HOOKS, 'diff', '--quiet', 'HEAD');
 
 # @included = tracked changes + untracked. Disjoint by construction (a path is
 # either tracked-changed or untracked, never both), so no dedup. Over-count is
@@ -764,6 +764,12 @@ my ($upstream, $rules, $body_specs, $cap_exclude) =
 my @rules      = @$rules;
 my @body_specs = @$body_specs;
 
+# A submodule `add -u` left out would be missing from E, and nobody would know
+# (Task 335). Under a seal the `uncommitted` refusal has already caught it.
+unless ($seal_ctx) {
+    my $stop = CWF::Seal::submodule_refusal($wt_top, 'no review round is opened', ':(top)', @body_specs);
+    length $stop and do { warn "$PROG: $stop"; exit 1 };
+}
 
 # --- Prior review verdicts ---------------------------------------------------
 # Summaries cross the boundary; bodies never do. Read from the wf files of this

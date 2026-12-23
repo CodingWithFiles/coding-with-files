@@ -879,6 +879,39 @@ sub changed_since {
     return ([sort keys %p], [_untracked({}, $root, @specs)]);
 }
 
+# Why the caller must stop: a submodule under @specs that staging left out of the
+# index (the caller's own: GIT_INDEX_FILE is kept), or a check that could not
+# run; '' to go on. A git that honours ignore=all when staging says nothing about
+# it (Task 335). $outcome says what was not done. Only the new side has to be a
+# submodule: git leaves out one that replaces a file too. Changes inside one are
+# not counted.
+sub submodule_refusal {
+    my ($root, $outcome, @specs) = @_;
+    my @left;
+    eval {
+        my @f = split /\0/, _git({ index => 1 }, $root, 'diff', '--ignore-submodules=dirty', '--raw', '-z',
+                                 '--no-renames', '--', @specs);
+        while (my ($meta, $path) = splice @f, 0, 2) {
+            my ($new) = $meta =~ m{\A:[0-7]{6} ([0-7]{6}) }a or die "git diff --raw output unreadable\n";
+            push @left, $path if $new eq '160000';
+        }
+        1;
+    } or return ($@ =~ s{\s+\z}{}r) . "; $outcome\n";
+    return '' unless @left;
+    return 'git did not stage the new commit of a submodule ('
+         . join(', ', map { CWF::Common::printable($_) } @left) . "); $outcome; "
+         . submodule_advice($root, @left) . "run this again\n";
+}
+
+# What to do first about any submodule among @paths, for a refusal to put before
+# its own last step; '' when there is none.
+sub submodule_advice {
+    my ($root, @paths) = @_;
+    return '' unless List::Util::any { !-l "$root/$_" && -e "$root/$_/.git" } @paths;
+    return 'for a submodule, commit or put away the changes inside it, and if git still leaves its new'
+         . ' commit unstaged, run git add -f -- <path>; then ';
+}
+
 # The untracked rule above; %$o goes to _git (index => 1 in a commit hook).
 sub _untracked {
     my ($o, $root, @specs) = @_;
@@ -990,7 +1023,8 @@ sub _closure {
     }
     return ($cause, 'run the privacy round (.cwf/docs/skills/retrospective-extras.md § "Privacy round'
             . " (Step 9a)\"), or the owner runs: $waive") if $is_j && !$j_tip;
-    return ($cause, "commit it (cwf-seal work) and run a review round, or the owner runs: $waive");
+    return ($cause, submodule_advice($ctx->{root}, @$changed)
+            . "commit it (cwf-seal work) and run a review round, or the owner runs: $waive");
 }
 
 # Whether $path is $letter's own phase file and, in the working tree and the
