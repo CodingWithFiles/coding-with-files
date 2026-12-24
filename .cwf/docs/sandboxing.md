@@ -139,8 +139,8 @@ agent-reachability caveats above apply here too.
 
 ## The code-review waiver: what authenticates it
 
-A waiver is a [seal](glossary.md#seal) the owner writes with `cwf-seal waive` from
-their own terminal ([Putting an owner choice](skills/security-review.md#putting-an-owner-choice)):
+A waiver is a [seal](glossary.md#seal) the owner writes with `cwf-seal waive`, by a tap on
+a question or typed ([Putting an owner choice](skills/security-review.md#putting-an-owner-choice)):
 it records that a range will not be reviewed, and moves the chain's tip past it.
 This section records what that waiver is, and is not, because it is a
 security-posture statement and belongs where the rest of this feature's honest
@@ -149,14 +149,14 @@ limits are.
 **At the default signing level it is a convention, not a control.** The
 `TrustFiles` rule denies `cwf-seal waive` to the agent's Bash tool by name, but
 the agent could write the same commit with plain git. Nothing authenticates who
-wrote it.
+wrote it. A tap relies on Claude Code to pass on the owner's own answer.
 
 **At any level the owner's waive runs in-repo code the agent can edit, outside
 the sandbox**; at the `required` level it also signs with the owner's key. The
 residuals are those of [Seal signing](skills/security-review.md#seal-signing):
 trust holds only while `cwf-seal` and `.cwf/lib/` are unchanged since the tip,
 committed and in the working tree, and the owner checks both in plain git before
-waiving.
+waiving. A tap skips that check.
 
 **What it does buy is a record**: a commit naming its range, in history under
 version control, listed by `git log --grep='^CwF-Seal:'`. That is the difference

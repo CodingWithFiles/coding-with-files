@@ -121,7 +121,7 @@ my %ROUTE_SCOPED_GRANT = (
 # the dead-grant prune alike, so the two shapes cannot drift (Task 308).
 my $HELPER_DIR = '.cwf/scripts/command-helpers';
 
-# Helpers no agent runs, so none gets a grant. The git hook dispatcher is run
+# Scripts no agent runs, so none gets a grant. The git hook dispatcher is run
 # by git through a .githooks stub, or by a hook manager's own hook; a grant would
 # let an agent run any hook's parts, project-authored ones included, with any
 # arguments and no prompt.
@@ -131,6 +131,9 @@ my $HELPER_DIR = '.cwf/scripts/command-helpers';
 # a rewritten history), so each always prompts. cwf-privgrep is run by
 # CWF::Privacy, never by an agent directly: its `baseline` writes the
 # acceptance record.
+#
+# posttooluse-owner-tap runs a command on the owner's answer, which it reads from
+# its input (Task 339). It is registered as a hook all the same.
 my %NO_AGENT_GRANT = map { $_ => 1 } (
     '.cwf/scripts/command-helpers/cwf-git-hook-dispatch',
     '.cwf/scripts/command-helpers/cwf-commit-closure-check',
@@ -138,6 +141,7 @@ my %NO_AGENT_GRANT = map { $_ => 1 } (
     '.cwf/scripts/command-helpers/cwf-privacy-accept',
     '.cwf/scripts/command-helpers/cwf-review-round-discard',
     '.cwf/scripts/command-helpers/cwf-history-scrub',
+    '.cwf/scripts/hooks/posttooluse-owner-tap',
 );
 
 # Task 179 — CWF-managed Claude Code sandboxing.
@@ -289,7 +293,7 @@ sub partition_manifest {
             # unconditional; a path present and false is skipped entirely, so the
             # opted-out output is byte-for-byte today's behaviour.
             next if exists $gates->{$path} && !$gates->{$path};
-            push @allow, "Bash($path)";
+            push @allow, "Bash($path)" unless $NO_AGENT_GRANT{$path};
             my ($event, $matcher) = read_hook_directives($path);
             # DD13: the tool-check hook's matcher is DERIVED from the union of
             # the shipped plugins' SCOPE, not read from its directive. The

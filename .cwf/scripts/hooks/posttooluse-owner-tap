@@ -1,0 +1,102 @@
+#!/usr/bin/env perl
+#
+# posttooluse-owner-tap — run the command a question showed, once the owner has
+# answered it Yes (Task 339)
+#
+# CWF::ToolCheck::Plugin::OwnerTap says which questions and commands qualify. It
+# checked the question before the owner saw it, and is asked again here, because
+# the harness lets a question through when that check is killed or not registered.
+#
+# POSTURE: anything not recognised runs nothing. An ordinary question, and any
+# answer but Yes, is passed over in silence: the harness already gives the agent
+# the answer, and posttooluse-owner-question-stop deals with no answer.
+#
+# The agent must not start this itself, with an answer it made up: TrustFiles
+# denies a Bash call that names it, and cwf-claude-settings-merge grants it nothing.
+#
+# Registration directives (read by cwf-claude-settings-merge):
+# cwf-hook-event: PostToolUse
+# cwf-hook-matcher: AskUserQuestion
+#
+# Output: {"hookSpecificOutput":{..,"additionalContext":"<text for the agent>"}} on
+# stdout, or nothing. Always exit 0.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
+# Within the 5 seconds the registration gives the hook. A signer that waits for a
+# passphrase or a touch is stopped here, before the seal is written.
+use constant TIME_LIMIT => 4;
+use constant MAX_OUTPUT => 4000;
+
+my $CONTROL = 'Run `.cwf/scripts/command-helpers/workflow-manager control` to see where things stand';
+
+# Plain ASCII with nothing to escape, so it prints with no module loaded.
+my $FAILED = '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":'
+           . '"The CwF hook that acts on the answer to a question failed. If the question showed a command '
+           . 'and the owner answered Yes, that command may or may not have run: claim neither. '
+           . $CONTROL . '."}}';
+
+sub nothing_ran { return "The owner answered Yes, but nothing ran: $_[0]" }
+
+# The text for the agent, or undef for silence.
+sub act {
+    my ($data) = @_;
+    return undef unless ref $data eq 'HASH' && ($data->{tool_name} // '') eq 'AskUserQuestion';
+    my $questions = ref $data->{tool_input} eq 'HASH' ? $data->{tool_input}{questions} : undef;
+    my $tap = CWF::ToolCheck::Plugin::OwnerTap::check($questions) or return undef;
+
+    my $resp = $data->{tool_response};
+    return undef unless CWF::IO::is_answered($resp);
+    my $answers = $resp->{answers};
+    return undef unless grep { defined && !ref && $_ eq 'Yes' } values %$answers;
+
+    return nothing_ran($tap->{why}) if $tap->{why};
+    my %known = map { $_ => 1 } qw(questions answers annotations);
+    return nothing_ran('the answer came with something CwF does not recognise.')
+        if grep { !$known{$_} } keys %$resp;
+    return nothing_ran('there must be one answer, to the question that was asked.')
+        unless keys %$answers == 1 && exists $answers->{ $questions->[0]{question} };
+    my $notes = $resp->{annotations};
+    return nothing_ran('the owner added a note. Read it as their message, then ask again if a decision is still needed.')
+        if defined $notes && !(ref $notes eq 'HASH' && !%$notes);
+
+    return run(@{ $tap->{argv} });
+}
+
+sub run {
+    my (@argv) = @_;
+    my ($out, $code, $detail) = CWF::IO::capture_cmd(
+        { chdir => "$FindBin::Bin/../../..", env => { CWF_OWNER_TAP => 1 }, stderr => 'merge',
+          timeout => TIME_LIMIT }, @argv);
+    # display() escapes what decode_text would die on, line breaks included.
+    my $text = join '', map { my $nl = s/\n\z// ? "\n" : ''; CWF::IO::display($_) . $nl } split /^/, $out;
+    $text = "[cut: only the end is shown]\n" . substr($text, -(MAX_OUTPUT)) if length $text > MAX_OUTPUT;
+
+    my $said = "The owner answered Yes, and CwF ran: @argv\n";
+    return $said . "Exit code 0. Its output:\n$text" if $code == 0;
+    $said .= $code > 0                        ? "It failed, with exit code $code."
+           : ($detail // '') eq 'timeout'     ? 'It was stopped after ' . TIME_LIMIT . ' seconds.'
+           :                                    'It could not be started, or was killed.';
+    return "$said Its output:\n$text\n$CONTROL. If the command is still needed, the owner can type it in "
+         . "their own terminal:\n! @argv";
+}
+
+# The value of the eval says whether it finished: $@ can be empty after a failure.
+eval {
+    require CWF::IO;
+    CWF::IO::init_script();
+    require JSON::PP;
+    require CWF::ToolCheck::Plugin::OwnerTap;
+    my $text = act(JSON::PP->new->decode(CWF::IO::decode_text(CWF::IO::read_stdin_bytes(), 'the hook payload')));
+    print JSON::PP->new->canonical->encode({ hookSpecificOutput => {
+        hookEventName => 'PostToolUse', additionalContext => $text } }), "\n" if defined $text;
+    1;
+} or print "$FAILED\n";
+exit 0;

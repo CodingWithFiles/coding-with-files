@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 # cwf-seal (Task 324): `work` commits the phase's work under review, so a
-# review round reviews committed code; `waive` (the owner's, from their own
-# terminal) writes a waiver seal over tip..END. See c- D3, D5.
+# review round reviews committed code; `waive` (the owner's, typed or by a tap on
+# a question) writes a waiver seal over tip..END. See c- D3, D5.
 use strict;
 use warnings;
 use utf8;
@@ -42,7 +42,9 @@ $letter eq 'start' || CWF::Seal::chain_of($letter)
     or do { warn "$PROG: phase $letter has no review chain\n"; exit 1 };
 
 if ($cmd eq 'waive') {
-    my ($sha, $range) = eval { CWF::Seal::seal_waiver($task, $letter, $end, start => $start) };
+    my ($sha, $range) = eval { CWF::Seal::seal_waiver($task, $letter, $end, start => $start,
+        # Set by posttooluse-owner-tap. It labels the waiver, and permits nothing.
+        tap => $ENV{CWF_OWNER_TAP}) };
     defined $sha or do { warn "$PROG: refusing to waive: $@"; exit 1 };
     print $range, ($letter eq 'start' ? 'start' : 'waiver') . " seal $sha\n";
     exit 0;

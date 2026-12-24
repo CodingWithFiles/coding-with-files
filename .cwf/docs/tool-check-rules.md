@@ -1,25 +1,28 @@
 # Bash tool-check rules
 
-The Bash tool-check framework intercepts `Bash` tool calls via a fail-open
+The Bash tool-check framework intercepts `Bash` tool calls, and questions to the owner
+(`AskUserQuestion`), via a fail-open
 PreToolUse hook (`pretooluse-bash-tool-check`) and, on the first matching rule,
 **denies** the call with that rule's guidance — nudging the agent away from
 commands that trip Claude Code's own permission prompts (needlessly complex
-shell, harness-sanctioned tools, …). It ships **inert**: with no rule files the
-hook is a strict no-op. CWF supplies the mechanism, not the rules — the
+shell, harness-sanctioned tools, …). Its configurable part ships **inert**: with no rule
+files only the two always-on plugins below act. CWF supplies the mechanism, not the rules — the
 offending-command set shifts per model and per Claude Code version, so any rules
 are yours to supply.
 
 ## Plugins
 
-The hook composes several independent **plugins**. Each has its own rule files,
-its own match disposition (does a match deny, or does a *non*-match deny?) and
+The hook composes several independent **plugins**. Each has its own rule files
+(except the always-on ones, whose rules are fixed in code), its own match disposition (does a match deny, or does a *non*-match deny?) and
 its own failure disposition (when the plugin cannot complete, does it allow or
-deny?). Two ship:
+deny?). Four ship:
 
 | Plugin | Layer dir | Match | On its own failure | Repeat bypass | Ships |
 |--------|-----------|-------|--------------------|---------------|-------|
 | `bash-rules` | `bash/` | deny-on-match | allow (fail-open) | yes | active when you add rules |
 | `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | activation `enforce`; armed by install (inert only if the install refused) |
+| `trust-files` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: `Bash` calls that name an owner-only file or command ([the rules](skills/security-review.md#privacy-what-the-controls-cover-and-what-they-do-not-task-317)) |
+| `owner-tap` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: a question that shows a command, or arrives already answered ([its form](skills/security-review.md#putting-an-owner-choice)) |
 
 Everything below describes `bash-rules` unless it says otherwise.
 
@@ -335,8 +338,8 @@ The `kind` values are the machine-facing half of the same API — a plugin's
 `bash-rules` needs no activation key: write rules and it works, with the `active`
 kill-switch above as the off switch.
 
-Each other plugin declares its own activation default, which a trusted layer may
-override via a top-level
+The always-on plugins cannot be switched off. Each other plugin declares its own
+activation default, which a trusted layer may override via a top-level
 `"activation": "off" | "observe" | "enforce"` in its settings file.
 `agent-scope` defaults to **`enforce`** and is not opt-in. It is inert only until
 its layer file exists, and installing or upgrading CwF now writes that file, so

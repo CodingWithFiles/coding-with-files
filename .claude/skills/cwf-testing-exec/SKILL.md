@@ -74,7 +74,7 @@ Commit the work first: `.cwf/scripts/command-helpers/cwf-seal work <task-num> g 
    - **exit 0 but no parseable confirmation line**: record `## Security Review` and `## Privacy Review` `error` (`error: changeset helper produced no parseable confirmation line`); no security or privacy agent.
    - **exit 2** (cap exceeded — the CODE portion is over the cap): the phase **STOPS** and **NO reviewer is launched** — not on the code, not on the docs, not on any subset. Follow `.cwf/docs/skills/security-review.md` § "Over-cap: the phase stops, and no reviewer runs". There is no second confirmation line and no doc-scoped artefact to parse.
      - **Record nothing.** No halt record, no review sections: no reviewer ran, so there is no verdict to record, and the range simply has no seal.
-     - **STOP** and put the routes to the owner: a waiver (relay the `!` line the closure refusal prints, § "Putting an owner choice"), or split the work so each window fits the cap. Never take the waiver yourself, and never raise the cap.
+     - **STOP** and put the routes to the owner: a waiver ([Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice)), or split the work so each window fits the cap. Never take the waiver yourself, and never raise the cap.
        If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
    - **exit 3** (`third-round-needs-owner`: two rounds already) or **exit 4** (the rounds could not be counted): **stop**. Launch no reviewer, record no section, and put the choice to the owner — `ask-user` / owner-choice: a waiver ([Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice); it is the owner's act). On exit 4, name the failed count. Neither is an error to record, and neither is "proceed".
      If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
@@ -206,7 +206,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 
 **Work after the tip also blocks.** Closure refuses when the tip review seal has unresolved findings, or when any work under review (working tree or index) differs from the tip, or an untracked file sits under review (commit it with `cwf-seal work --add=<path>`, or remove or ignore it). Unresolved findings: record the flags first (Step 8c). Otherwise the refusal prints its cause and one route; take it:
 - commit the work with `.cwf/scripts/command-helpers/cwf-seal work <task-num> <letter> --co-developed-by='<Model> <model-id>'` and re-run Step 8 (the fix round); or
-- relay the `!` line it prints for the owner's waiver and stop ([Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice)). Never take the waiver yourself.
+- ask the owner to waive the range ([Putting an owner choice](../../../.cwf/docs/skills/security-review.md#putting-an-owner-choice)). Never take the waiver yourself.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`, and only paths outside the exec chain besides, as [Script (primary method)](../../../.cwf/docs/skills/checkpoint-commit.md#script-primary-method) names them.

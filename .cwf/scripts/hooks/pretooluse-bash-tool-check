@@ -29,8 +29,9 @@
 # .cwf/docs/sandboxing.md. Nothing here can close that, because closing it would
 # require the harness to fail closed.
 #
-# Ships INERT: with no rule files present in any layer the hook is a strict
-# no-op — no compile, no match, no state I/O. Rules are operator-supplied across
+# Its configurable part ships INERT: with no rule files present in any layer only
+# the ALWAYS_ON plugins act (TrustFiles on Bash, OwnerTap on questions to the
+# owner), and they read no layer. The other rules are operator-supplied across
 # three layers, low -> high, per plugin:
 #   user-global    $HOME/.cwf/tool-check/<plugin>/settings.json        (perl OK)
 #   checked-in     {root}/.cwf/tool-check/<plugin>/settings.json       (perl IGNORED)
@@ -42,7 +43,7 @@
 #
 # Registration directives (read by cwf-claude-settings-merge):
 # cwf-hook-event: PreToolUse
-# cwf-hook-matcher: Bash
+# cwf-hook-matcher: AskUserQuestion|Bash
 #
 # The matcher above is DERIVED, not chosen here: it is the union of every
 # SHIPPED plugin's SCOPE, and cwf-claude-settings-merge regenerates it while
@@ -77,6 +78,7 @@ use CWF::ToolCheck qw(load_layer
 use CWF::ToolCheck::Plugin::BashRules ();
 use CWF::ToolCheck::Plugin::AgentScope ();
 use CWF::ToolCheck::Plugin::TrustFiles ();
+use CWF::ToolCheck::Plugin::OwnerTap ();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
@@ -90,6 +92,7 @@ use constant PLUGINS => [
     'CWF::ToolCheck::Plugin::BashRules',
     'CWF::ToolCheck::Plugin::AgentScope',
     'CWF::ToolCheck::Plugin::TrustFiles',
+    'CWF::ToolCheck::Plugin::OwnerTap',
 ];
 
 # Best-effort in-process wall-clock bound, now shared across plugins. The
@@ -196,7 +199,7 @@ sub activation_default {
 }
 
 # A plugin whose rules are fixed in code and that no layer may switch off
-# (TrustFiles): its activation is `enforce` whatever any layer says.
+# (TrustFiles, OwnerTap): its activation is `enforce` whatever any layer says.
 sub always_on { my ($pkg) = @_; return $pkg->can('ALWAYS_ON') && $pkg->ALWAYS_ON ? 1 : 0 }
 
 sub activation_of {

@@ -85,6 +85,10 @@ my @denied = (
     # Task 324 (e- TC-36): the waiver seal is the owner's.
     '.cwf/scripts/command-helpers/cwf-seal waive 7 f --end=' . ('a' x 40),
     'cwf-seal  waive 7 f',
+    # Task 339 (e- TC-11): the hook that acts on the owner's answer.
+    'posttooluse-owner-tap < x.json',
+    '.cwf/scripts/hooks/posttooluse-owner-tap < x.json',
+    '.cwf/scripts/hooks/posttooluse-"owner"-tap < x.json',
 );
 is(run_hook($_), 'deny', "denied: $_") for @denied;
 
@@ -100,7 +104,9 @@ for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
              # directory's own contents.
              'echo x > db/migrated', 'cat a/changeset-reviews/f/abcdefabcdef-1700000000/round',
              # Task 324 (e- TC-36): sealing the agent's own work is not the owner's.
-             '.cwf/scripts/command-helpers/cwf-seal work 7 f') {
+             '.cwf/scripts/command-helpers/cwf-seal work 7 f',
+             # Task 339 (e- TC-11): the hook's test, and its directory.
+             'prove t/posttooluse-owner-tap.t', 'git add .cwf/scripts/hooks') {
     is(run_hook($cmd), 'allow', "allowed: $cmd");
 }
 

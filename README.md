@@ -145,7 +145,7 @@ that manages the installed CWF version. Its commands are listed in
 ### Review seals (`cwf-seal`)
 
 `.cwf/scripts/command-helpers/cwf-seal`: `work` is the agent's (commit work before a
-review round); `waive` is **owner only, in your own terminal**. See
+review round); `waive` is **owner only**: answer Yes when the agent asks, or type it. See
 [Review seals](COMMANDS.md#review-seals-cwf-seal).
 
 ## Task Types

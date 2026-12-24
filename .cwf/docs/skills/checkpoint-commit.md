@@ -122,8 +122,8 @@ Each refusal prints its cause and one route:
 - commit the work with
   `.cwf/scripts/command-helpers/cwf-seal work <num> <letter> --co-developed-by='<Model> <model-id>'`
   (name a new file with `--add=<path>`) and run a review round; or
-- the owner waives the range from their own terminal, with the `!` line the refusal
-  prints ([Putting an owner choice](security-review.md#putting-an-owner-choice)).
+- the owner waives the range: ask them by
+  [Putting an owner choice](security-review.md#putting-an-owner-choice).
 
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 

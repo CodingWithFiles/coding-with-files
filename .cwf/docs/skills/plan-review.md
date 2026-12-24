@@ -26,7 +26,8 @@ MAP's agents are as below; what changes:
    .cwf/scripts/command-helpers/security-review-changeset --phase-stem=<plan_type>-plan
    ```
    Branch on it exactly as `cwf-implementation-exec` Step 8 branches (exit 2 over the cap:
-   nothing is recorded, so stop and put the routes to the owner — a waiver, or split the work;
+   nothing is recorded, so stop and put the routes to the owner — a waiver
+   ([Putting an owner choice](security-review.md#putting-an-owner-choice)), or split the work;
    exit 3 the round limit reached, exit 4 the rounds uncountable: stop and put the owner's
    choice; exit 4 with `round-limit-invalid`: fix `max_review_rounds`, then re-run; exit 5
    `privacy-ask` and exit 6 `privacy-stop`: the [privacy step](../glossary.md#privacy-step)
@@ -1011,7 +1012,7 @@ Author finding <n> (round <run key>): security: yes|no; <weight>; <issue>; <how 
   reviewed phase follows, so an applied fix goes to the owner.
 - **At the round limit, a clean round**: the closure gate refuses the edit
   ([checkpoint-commit.md](checkpoint-commit.md#the-closure-gate)), so put the waiver to
-  the owner.
+  the owner ([Putting an owner choice](security-review.md#putting-an-owner-choice)).
 - **Not fixed in this phase**: a non-security issue names the remaining defect, or a
   `BACKLOG.md` UID, on its line.
 - **A security issue at the round limit, or one not fixed at any round** (any phase,

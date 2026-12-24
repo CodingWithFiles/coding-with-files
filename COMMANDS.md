@@ -119,7 +119,7 @@ closure reads only seal commits; see the glossary's [seal](.cwf/docs/glossary.md
 | Command | Purpose |
 |---------|---------|
 | `work <num> <letter> --co-developed-by='<model> <id>' [--add=<path>]...` | The agent's: commit the work under review before a review round |
-| `waive <num> <letter> --end=<sha>` | **Owner only, in your own terminal.** Accept a range without review; run the `!` line a refusal prints |
+| `waive <num> <letter> --end=<sha>` | **Owner only.** Accept a range without review: answer Yes when the agent asks, or type the `!` line a refusal prints ([Putting an owner choice](.cwf/docs/skills/security-review.md#putting-an-owner-choice)) |
 | `waive <num> start --start=<sha> --end=<sha>` | **Owner only, in your own terminal.** Confirm a task's start the chain cannot derive. It accepts `start..HEAD` on both chains **without review**: run only the `!` line the refusal prints, never a `--start` you compose, and first check the start is the previous task's squash ([Where a task's chain starts](.cwf/docs/skills/security-review.md#where-a-tasks-chain-starts)) |
 
 ## Typical Progression

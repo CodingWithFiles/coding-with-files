@@ -8,7 +8,8 @@ package CWF::ToolCheck::Plugin::TrustFiles;
 # and one that passes cwf-history-scrub's --reseal-broken, which seals records
 # whose seals were broken: an acknowledgement only the owner may give. Task 319
 # adds the session transcripts (~/.claude/projects).
-# Task 322 adds the review run records (migrated, discarded, blank).
+# Task 322 adds the review run records (migrated, discarded, blank), Task 324 the
+# waiver seal, and Task 339 the hook that runs a command on the owner's Yes.
 # Any Bash call may ask for the sandbox to be bypassed, which a classifier can
 # approve, so the sandbox alone does not keep a session out of these files.
 #
@@ -90,10 +91,19 @@ my $RESEAL_RE = qr{(?<!$COMP)[-+]+reseal-broken(?!$COMP)};
 # this is a convention, not a control: plain git can write the same commit.
 my $SEAL_WAIVE_RE = qr{cwf-seal\s+waive(?!$COMP)};
 use constant SEAL_WAIVE_REASON =>
-    'cwf-seal waive is the owner\'s: print the route for the owner to run in their own '
-  . 'terminal (! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<sha>, or for a '
+    'cwf-seal waive is the owner\'s. For a range, ask them as .cwf/docs/skills/security-review.md, '
+  . '"Putting an owner choice", says: a Yes runs it. Otherwise, or if that fails, print the line for '
+  . 'them to type in their own terminal (! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<sha>, or for a '
   . 'task\'s start: waive <num> start --start=<sha> --end=<sha>). '
   . 'If the name only appears in text, reword it or pass the text in a file.';
+
+# Task 339: the hook takes its word for the owner's answer from its input, so an
+# agent that starts it can make one up. Its test, <name>.t, stays usable.
+my $TAP_RE = qr{(?<!$COMP)posttooluse-owner-tap(?!$COMP)};
+use constant TAP_REASON =>
+    'This command names the hook that acts on the owner\'s answer to a question. Only Claude Code '
+  . 'starts it, after the owner has answered. To work on the file, name its directory instead, or use '
+  . 'the Read and Edit tools. If the name only appears in text, reword it or pass the text in a file.';
 
 # Task 322 (D6): the phase-level run records of the review layout, each sealed
 # only by an unkeyed digest. A copy of CWF::TaskState::run_record_names(), kept in
@@ -141,6 +151,7 @@ sub verdict {
     for my $c ($cmd, _unquoted($cmd)) {
         return verdict_deny(PLUGIN_ID, TRANSCRIPT_REASON, 'plugin') if $c =~ $transcript;
         return verdict_deny(PLUGIN_ID, SEAL_WAIVE_REASON, 'plugin') if $c =~ $SEAL_WAIVE_RE;
+        return verdict_deny(PLUGIN_ID, TAP_REASON, 'plugin') if $c =~ $TAP_RE;
         return verdict_deny(PLUGIN_ID, RUN_RECORD_REASON, 'plugin') if $c =~ $RUN_RECORD_RE;
     }
     return verdict_abstain(PLUGIN_ID);

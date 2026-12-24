@@ -543,7 +543,7 @@ Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` de
 
 Single source of truth for the exit-2 path, referenced by both exec SKILLs (`cwf-implementation-exec` and `cwf-testing-exec`) so the two do not drift.
 
-**On exit 2, launch nothing.** Not the five reviewers, not the two, not a doc-scoped subset. **Nothing is recorded**: no halt record, no disposition. The range simply has no seal, so closure refuses until it has one. **STOP** and put the routes to the owner: a waiver (the printed `!` line, § "Putting an owner choice"), or split the work so each window fits the cap. The helper prints exactly one confirmation line and writes one artefact, whatever the exit code.
+**On exit 2, launch nothing.** Not the five reviewers, not the two, not a doc-scoped subset. **Nothing is recorded**: no halt record, no disposition. The range simply has no seal, so closure refuses until it has one. **STOP** and put the routes to the owner: a waiver (§ "Putting an owner choice"), or split the work so each window fits the cap. The helper prints exactly one confirmation line and writes one artefact, whatever the exit code.
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Raising the cap is not a route.** The signal disappearing is not the problem being solved. And the stop may not be skipped by concluding that the changeset "looks fine" — a conclusion reached by the same process that produced the code, about code no reviewer read.
@@ -558,13 +558,32 @@ The task-doc **discount** is unaffected: markdown under `directory-structure.bas
 
 ### Putting an owner choice
 
-The one owner choice on a review is a **waiver**: at the [round limit](../glossary.md#round-limit), after an over-cap stop, when the closure gate refuses and the owner will not have the range reviewed, and once after a history rewrite fails a seal. The agent never writes one. It relays the `!` line the refusal printed and stops:
+The one owner choice on a review is a **waiver**: at the [round limit](../glossary.md#round-limit), after an over-cap stop, when the closure gate refuses and the owner will not have the range reviewed, and once after a history rewrite fails a seal. The agent never writes one: the `TrustFiles` rule denies `cwf-seal waive` to its Bash tool. It asks the owner a **tap question** with the question tool, and a Yes runs the command shown (Task 339). The owner may be on a phone, so the question alone must be enough to decide on:
 
 ```
-! .cwf/scripts/command-helpers/cwf-seal waive <num> <letter> --end=<HEAD>
+Why: phase f of Task 41 is at its 3-round limit, and the last fixes are unreviewed.
+Unreviewed: 2 commits, 3 files, about 40 lines, in lib/export.
+Benefit: work goes on now. Cost: a mistake in those lines is found later, or not at all.
+Yes: records that you accept this without review. No: I split the work and review it again.
+
+Command: .cwf/scripts/command-helpers/cwf-seal waive 41 f --end=<HEAD>
 ```
 
-The owner runs it from their own terminal; the `TrustFiles` rule denies `cwf-seal waive` to the agent's Bash tool, and skills name it only as the printed route. It writes a waiver seal with `git commit-tree <end>^{tree} -p <end>`, moves `HEAD` with `git -c core.hooksPath=/dev/null update-ref HEAD <new> <end>`, then prints what it waived: the range start, the task's derived start and its subject, the end, the commit count and the changed paths, and the seal's sha. It refuses if `HEAD` is not `--end`. No index, worktree, filter, hook or pager runs.
+- **What it says**, briefly: why a decision is needed, what goes unreviewed, the benefit and the cost, and what Yes and No each do.
+- **The command** is the line the refusal printed, without the `! `. It is the last line of the text, after `Command: `, and nothing else in the call names it.
+- **The form**: the only question in the call; `multiSelect` false; exactly the choices `Yes` and `No`, in that order, each with a label and a description and nothing else (no `preview`); at most 700 characters in all, header and choices included; no invisible or control characters. A question that breaks the form is refused before the owner sees it, and the refusal says which rule: correct it and ask again.
+
+**After the answer:**
+
+- **Yes**: the result says that CwF ran the command, with its exit code and output, or that nothing ran, and why. When there is no such text, claim nothing: run `workflow-manager control` to see where things stand.
+- **Yes with a note, or typed words**: nothing ran. Read them as the owner's message, and ask again if a decision is still needed.
+- **No**: nothing ran. Do what the question said No does.
+- **The output says that `HEAD` moved**: run the closure again for a fresh line, and ask again.
+- **The run failed otherwise**, or there is no question tool: print the refusal's `! ` line for the owner to type in their own terminal, and stop. A signing key that waits for a passphrase or a touch always ends here, because a tapped command has 4 seconds.
+
+An owner choice that is not a waiver, such as a `raised` finding, is an ordinary question. A task's `start` confirmation is only ever typed.
+
+The command writes a waiver seal with `git commit-tree <end>^{tree} -p <end>`, moves `HEAD` with `git -c core.hooksPath=/dev/null update-ref HEAD <new> <end>`, then prints what it waived: the range start, the task's derived start and its subject, the end, the commit count and the changed paths, and the seal's sha. It refuses if `HEAD` is not `--end`. No index, worktree, filter, hook or pager runs.
 
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
@@ -585,7 +604,7 @@ Git config `cwf.reviewSigning` sets the level: `required`, or unset. It is read 
    git --no-pager -c core.fsmonitor= status --porcelain --untracked-files=all --ignored -- .cwf/scripts/command-helpers/cwf-seal .cwf/lib/
    ```
 
-   The first must exit 0 and the second print nothing; otherwise read the change before waiving. `--no-pager` and the empty `core.fsmonitor` keep repository config from running a command in the owner's terminal.
+   The first must exit 0 and the second print nothing; otherwise read the change before waiving. **A tap skips this check**, so a waiver given by tap has less behind it than one typed after it. A tapped waiver says so in its commit message. `--no-pager` and the empty `core.fsmonitor` keep repository config from running a command in the owner's terminal.
 3. **Review seals are signed in the agent's session**, so a signature on a review proves the user's presence, not that a captured review ran.
 4. **Verification inside the agent's process is bounded by that process's environment.** `PATH` chooses `git`, `gpg` and `ssh-keygen`; a keyring kept outside the account's default `GNUPGHOME` does not verify (fails closed). A `cwf.reviewSigning` kept under a moved `XDG_CONFIG_HOME` is not read; when the environment's location says `required`, seals refuse until it is moved to `~/.gitconfig` (fails closed).
 
@@ -692,7 +711,9 @@ one reads more into them:
   repository. Task 319 adds three rules with the same limits: a call naming the
   session transcripts (`~/.claude/projects`, in every home spelling, or
   `$CLAUDE_CONFIG_DIR/projects`), and one naming `cwf-seal waive`
-  ([Putting an owner choice](#putting-an-owner-choice)). The transcript rule also
+  ([Putting an owner choice](#putting-an-owner-choice)). Task 339 adds one: a call
+  naming `posttooluse-owner-tap`, the hook that runs a command on the owner's Yes,
+  since an agent that started it could make the answer up. The transcript rule also
   stops a model reading a transcript through Bash; the Read tool and CwF's own
   helpers still read it. Task 322 adds one more with the same limits: a call
   naming a phase-level review run record as written,

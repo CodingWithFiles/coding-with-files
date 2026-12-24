@@ -123,6 +123,8 @@ subtest 'closure and waive (TC-12, TC-14, TC-27, TC-28)' => sub {
     like($out, qr/start $base\nbaseline $base Task 900: fixture\nend $end\ncommits 2\nchanged paths:\n  $T\/a-task-plan.md\n  lib\/x.pm\n/,
          'prints the range');
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'closes after one waiver');
+    # Task 339 (e- TC-11): only a waiver given by a tap says so.
+    unlike(git('log', '-1', '--format=%B'), qr/owner's tap/, 'a typed waiver reads as before');
     write_file("$repo/new-untracked", "x\n");
     is_deeply([CWF::Seal::closure($task, 'f')], [], 'untracked top-level file does not refuse');
     write_file("$repo/lib/empty.pm", '');
@@ -297,7 +299,8 @@ subtest 'signing (TC-11)' => sub {
     my $e = eval { CWF::Seal::task_context($task); 1 } ? undef : $@;
     is(CWF::Seal::is_refusal($e) && $e->kind, 'start', 'unsigned seals no longer set the start');
     my $end = git('rev-parse', 'HEAD');
-    CWF::Seal::seal_waiver($task, 'start', $end, start => $base);
+    CWF::Seal::seal_waiver($task, 'start', $end, start => $base, tap => 1);
+    unlike(git('log', '-1', '--format=%B'), qr/owner's tap/, 'a start seal never says it was a tap');
     my ($tip) = CWF::Seal::tip(CWF::Seal::task_context($task), 'exec');
     is($tip, git('rev-parse', 'HEAD'), 'the signed start seal is the tip');
     CWF::Seal::seal_waiver($task, 'f', $tip);

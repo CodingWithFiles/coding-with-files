@@ -2,6 +2,41 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 339: owner verified tap gate
+
+### Status: Complete (2026-12-24)
+### Impact: Waiving a review meant pasting a command with a 40-character commit id, which is painful on a phone. The agent now asks a question that shows the command, and the owner's Yes runs it.
+
+### Changes
+- A question that ends in a `Command:` line runs that command on a plain Yes. No, typed words, a note or no answer run nothing
+- Only the review waiver can be run this way so far, and the agent is still denied its direct form
+- Such a question must be the only one asked, offer exactly Yes and No, and fit in 700 characters. One that breaks the form is refused before the owner sees it
+- Any question that arrives with its answer already filled in is refused
+- A waiver given by a tap says so in its commit message. The typed command still works, and is the way when the signing key waits for a passphrase or a touch
+- Two hooks are registered by the settings merge; a new session loads them
+- 1.7 active hours, estimated 2.4
+
+### Retired Backlog Items
+#### Verifiable owner answers to fixed questions (tap-to-waive)
+
+<!-- UID: tyXOlMZdJZIPdhuupewBjQ -->
+
+Every owner decision (waivers, raised findings, privacy accepts, scope calls) should carry proof that the owner gave it. Today the waiver is a `!` line the owner types; nothing checks that the owner, not the agent, ran it, and a 40-hex `--end` is painful to paste from a phone, where tapping an answer to a fixed question is easy.
+
+Owner decision (Task 324, f-): build it as a new task after 324.
+
+Shape agreed in conversation: a general verification shim, not a check inside one program, so it serves third-party programs too.
+- `cwf-owner-approved --answer=<question id> -- <program> <args...>`.
+- The agent asks one fixed question through the question tool, its text printed by a helper from a template ("Run `<exact argv>`? Run / Don't"), so the agent cannot reword it.
+- The shim (`CWF::OwnerDialog`) finds that question's result in the session transcript and checks: the answer is the question tool's own result; it is newer than the question; the question names exactly this argv, byte for byte. Then it execs the program; otherwise it refuses.
+- The bypass is closed by the hook, not the shim: the bare command is denied, the shim form allowed. Guarding a new program is one deny entry, no code.
+- Evidence: the shim passes the verified answer (question id, answer, time) in the environment; `cwf-seal` writes it into its trailer, so a later clone keeps the record. Third-party programs ignore it, so the shim also appends a local log line under `.cwf/`.
+- `cwf-seal waive` keeps one mode; the owner's own `!` line stays as the fallback (the hook judges only the agent's commands). Signing still adds proof on top.
+
+Reuse the removed `CWF::OwnerDialog` (at the Task 324 Baseline, 94381391), a working transcript reader. Reverses Task 324 c- D5 (waiver from the owner's own terminal).
+
+<!-- Note: Built more simply, by the owner's decision: the answer itself runs the command shown, so nothing searches the session transcript, and only CwF's own commands can be run. The other owner-only commands have their own backlog entry. -->
+
 ## Task 338: end a phase when a rounds fixes are all minor
 
 ### Status: Complete (2026-12-24)

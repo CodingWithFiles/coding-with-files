@@ -10,6 +10,11 @@
             "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/posttooluse-owner-question-stop",
             "timeout" : 5,
             "type" : "command"
+          },
+          {
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/posttooluse-owner-tap",
+            "timeout" : 5,
+            "type" : "command"
           }
         ],
         "matcher" : "AskUserQuestion"
@@ -19,22 +24,22 @@
       {
         "hooks" : [
           {
-            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-bash-tool-check",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ],
-        "matcher" : "Bash"
-      },
-      {
-        "hooks" : [
-          {
             "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-changeset-review-capture",
             "timeout" : 5,
             "type" : "command"
           }
         ],
         "matcher" : "SubagentHandback"
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-bash-tool-check",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "AskUserQuestion|Bash"
       }
     ],
     "SessionStart" : [

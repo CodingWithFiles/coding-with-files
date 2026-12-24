@@ -1739,11 +1739,12 @@ fits the cap.
 
 ## owner route
 
-A command only the owner runs, from their own terminal, because it records a choice
-only the owner makes: for review, `cwf-seal waive` (a [code-review
+A command only the owner sets running, because it records a choice only the owner makes: for review, `cwf-seal waive` (a [code-review
 waiver](#code-review-waiver)); for privacy, `cwf-privacy-accept` and its siblings.
-Skills name it only as the printed `!` line of a refusal. CwF's `TrustFiles` rule
-denies `cwf-seal waive` to the agent's Bash tool.
+The waiver of a range runs when they answer Yes to a question that shows it, a **tap**
+([Putting an owner choice](skills/security-review.md#putting-an-owner-choice)); every
+other owner route is typed in their own terminal. CwF's `TrustFiles` rule denies
+`cwf-seal waive` to the agent's Bash tool.
 
 At the default signing level this is a **convention, not a control**: the agent
 could write the same commit with plain git. See [Seal
@@ -1754,7 +1755,8 @@ signing](skills/security-review.md#seal-signing).
 ## code-review waiver
 
 A waiver [seal](#seal): `CwF-Seal: waiver`, changing no files, written by the owner
-with `cwf-seal waive <num> <letter> --end=<HEAD>`. It records that a range was
+with `cwf-seal waive <num> <letter> --end=<HEAD>`, by a tap or typed ([owner
+route](#owner-route)). It records that a range was
 **not** reviewed and that this is accepted, and it moves the chain's tip past that
 range. After writing, `cwf-seal waive` prints what it waived: the range start, the
 task's derived start and its subject, the end, the commit count, the changed paths and

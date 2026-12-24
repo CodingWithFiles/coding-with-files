@@ -1309,9 +1309,11 @@ sub _show {
 }
 
 sub _message {
-    my ($ctx, $letter, $kind, $start, $end) = @_;
+    my ($ctx, $letter, $kind, $start, $end, $tap) = @_;
     return "Task $ctx->{num}: $letter $kind seal\n\nCwF-Seal: $kind\nCwF-Phase: $letter\n"
-         . "CwF-Start: $start\nCwF-End: $end\n";
+         . "CwF-Start: $start\nCwF-End: $end\n"
+         # Not a CwF- trailer: a reader that does not know one rejects the seal.
+         . ($tap ? "\nGiven by the owner's tap on a question.\n" : '');
 }
 
 sub _sign { return $_[0] eq 'required' ? ('-S') : () }
@@ -1362,7 +1364,7 @@ sub seal_waiver {
     chomp(my $subject = _git($ctx->{root}, 'log', '-1', '--format=%s', $ctx->{baseline}));
     # j shows everything but round output, its prose included: that is what is waived.
     return _write_seal($ctx, $level, letter => $letter, kind => 'waiver', start => $tip, end => $end,
-        specs => [chain_specs($ctx->{rel}, $letter eq 'j' ? 'all' : $chain)],
+        tap => $o{tap}, specs => [chain_specs($ctx->{rel}, $letter eq 'j' ? 'all' : $chain)],
         extra => "baseline $ctx->{baseline} " . CWF::Common::printable($subject) . "\n");
 }
 
@@ -1403,7 +1405,7 @@ sub _write_seal {
     my $range = "start $start\n" . ($o{extra} // '') . "end $end\ncommits $count" . "changed paths:\n"
         . join('', map { '  ' . CWF::Common::printable($_) . "\n" } @{ _paths_between($root, $start, $end, @{ $o{specs} }) });
     my $new = _git({ loud => 1 }, $root, _nosign($level), 'commit-tree', _sign($level), '-p', $end,
-                   '-m', _message($ctx, $o{letter}, $o{kind}, $start, $end), "$end^{tree}");
+                   '-m', _message($ctx, $o{letter}, $o{kind}, $start, $end, $o{tap}), "$end^{tree}");
     chomp $new;
     _git({ loud => 1 }, $root, 'update-ref', '-m', "cwf-seal waive $o{kind}", 'HEAD', $new, $end);
     return wantarray ? ($new, $range) : $new;

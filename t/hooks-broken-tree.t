@@ -73,6 +73,9 @@ sub payload {
         'stop-stale-status-detector'      => { hook_event_name => 'Stop' },
         'stop-uncommitted-changes-warning'=> { hook_event_name => 'Stop' },
     );
+    my $q = { questions => [{ question => "Why.\n\nCommand: ls", options => [{ label => 'Yes' }, { label => 'No' }] }] };
+    $p{"posttooluse-owner-$_"} = { hook_event_name => 'PostToolUse', tool_name => 'AskUserQuestion', tool_input => $q,
+        tool_response => { %$q, answers => { "Why.\n\nCommand: ls" => 'Yes' } } } for qw(tap question-stop);
     my $body = $p{$hook}
             // { hook_event_name => 'PreToolUse', tool_name => 'Bash', tool_input => { command => 'ls' } };
     return JSON::PP->new->canonical->encode($body);
@@ -116,6 +119,8 @@ subtest 'TC-5.6: on a broken tree every hook keeps its own exit code' => sub {
         is($rc, $own{$name} // $valid->{$name}[0], "$name: exit $rc") or diag $err;
         unlike($err, qr/used only once/, "$name: no 'used only once'");
     }
+    like($broken->{'posttooluse-owner-tap'}[1], qr/nothing ran: The command is not one a Yes can run/,
+         'the owner-tap hook reads the answer, and does not report its own failure');
     like($broken->{'10-cwf-task-stack'}[2],
          qr/task stack was not updated for this checkout \(\[CWF\] BROKEN TASK TREE\)/,
          'the post-checkout part names the cause');

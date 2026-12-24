@@ -11376,27 +11376,6 @@ Task 322 added a third phase run record, `rested`, beside `migrated` and `discar
 4. From round 2, the misalignment reviewer gets the previous round's findings and answers the step-back: same bug class? If so, what design makes it impossible? A yes goes to the owner as a design question, not a fix.
 5. First, measure: count past fix rounds whose findings repeated one class, to size the problem before tuning the lenses.
 
-## Task: Verifiable owner answers to fixed questions (tap-to-waive)
-
-### UID: tyXOlMZdJZIPdhuupewBjQ
-### Task-Type: feature
-### Priority: High
-### Identified in: Task 324
-
-Every owner decision (waivers, raised findings, privacy accepts, scope calls) should carry proof that the owner gave it. Today the waiver is a `!` line the owner types; nothing checks that the owner, not the agent, ran it, and a 40-hex `--end` is painful to paste from a phone, where tapping an answer to a fixed question is easy.
-
-Owner decision (Task 324, f-): build it as a new task after 324.
-
-Shape agreed in conversation: a general verification shim, not a check inside one program, so it serves third-party programs too.
-- `cwf-owner-approved --answer=<question id> -- <program> <args...>`.
-- The agent asks one fixed question through the question tool, its text printed by a helper from a template ("Run `<exact argv>`? Run / Don't"), so the agent cannot reword it.
-- The shim (`CWF::OwnerDialog`) finds that question's result in the session transcript and checks: the answer is the question tool's own result; it is newer than the question; the question names exactly this argv, byte for byte. Then it execs the program; otherwise it refuses.
-- The bypass is closed by the hook, not the shim: the bare command is denied, the shim form allowed. Guarding a new program is one deny entry, no code.
-- Evidence: the shim passes the verified answer (question id, answer, time) in the environment; `cwf-seal` writes it into its trailer, so a later clone keeps the record. Third-party programs ignore it, so the shim also appends a local log line under `.cwf/`.
-- `cwf-seal waive` keeps one mode; the owner's own `!` line stays as the fallback (the hook judges only the agent's commands). Signing still adds proof on top.
-
-Reuse the removed `CWF::OwnerDialog` (at the Task 324 Baseline, 94381391), a working transcript reader. Reverses Task 324 c- D5 (waiver from the owner's own terminal).
-
 ## Task: Show a phase's closing waiver to the next phase's reviewers
 
 ### UID: Zl34Q7n3rj8H1x8uqwmsxw
@@ -11529,3 +11508,16 @@ Task 336 made each requirement state what the purpose and the task would lose wi
 After about eight tasks with a requirements phase, compare from git with Tasks 328-335: functional requirements went from 46 in the first drafts to 53 at close, and requirement text from 569 lines to 886. Also count how many `Owner's strikes:` lines say "none". The method is in Task 336's i-maintenance.md.
 
 If plans still grow and little is struck, the step has become a ritual: change it or take it out.
+
+## Task: Put the other owner-only commands behind the tap gate
+
+### UID: pb10qF7mTjdroeNdW109wQ
+### Task-Type: feature
+### Priority: Medium
+
+Task 339 lets the owner tap Yes to run the waiver. The owner wants the other owner-only commands to follow (2026-12-24).
+
+- `cwf-privacy-accept --id` and `cwf-review-round-discard`: both ask for a phrase typed at a terminal, so a tap must replace it. Neither is denied to the agent by name today, so each needs a deny.
+- `cwf-privacy-accept --baseline`: it knows what it accepts only after writing it, so it needs a preview first.
+- `cwf-history-scrub rewrite --reseal-broken`: a list entry is enough to start it, but it rewrites the whole history into a new clone and may run for longer than a hook is allowed to.
+- `cwf-seal waive <num> start`: the question must show the start commit, which the owner checks first.

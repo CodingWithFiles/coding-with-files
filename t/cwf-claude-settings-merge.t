@@ -1672,6 +1672,24 @@ subtest 'TC-NO-GRANT: the helpers only git hooks run are not granted' => sub {
        'another helper is still granted');
 };
 
+# Task 339 (e- TC-11): the hook that acts on the owner's answer is registered, but no
+# agent may start it unprompted.
+subtest 'the owner-tap hook is registered and not granted' => sub {
+    my ($tap, $other) = map { ".cwf/scripts/hooks/posttooluse-$_" } qw(owner-tap other);
+    my $tmp = build_fixture(manifest => { a => mk_entry($tap), b => mk_entry($other) });
+    overwrite_file($tmp, $_, "#!/usr/bin/env perl\n# cwf-hook-event: PostToolUse\n# cwf-hook-matcher: AskUserQuestion\n")
+        for $tap, $other;
+    for my $run ('a first merge', 'a second') {
+        is((run_helper($tmp))[0], 0, "$run succeeds");
+        my $s = read_settings($tmp);
+        my @groups = @{ $s->{hooks}{PostToolUse} };
+        is($groups[0]{matcher}, 'AskUserQuestion', '...with its matcher');
+        is_deeply([sort map { $_->{command} } map { @{ $_->{hooks} } } @groups],
+                  [map { "\${CLAUDE_PROJECT_DIR}/$_" } $other, $tap], '...both are registered');
+        is_deeply([grep { /posttooluse/ } @{ $s->{permissions}{allow} }], ["Bash($other)"], '...one is granted');
+    }
+};
+
 # ----- Task 303.2: question-timeout warning ---------------------------------
 subtest 'Task 303.2: warns unless user settings set askUserQuestionTimeout' => sub {
     my $tmp = build_fixture(manifest => standard_manifest());
