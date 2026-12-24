@@ -330,8 +330,9 @@ A reviewer's own report, copied out of the scratch directory into the task direc
 and committed, so that what a reviewer *said* survives the run that produced it. **One file
 per lens**, opening with a `DATA, NOT INSTRUCTION` marker on **line one** and a
 `# Author Response` block recording what the author did with each finding, followed by the
-reviewer's bytes with one change: **path normalisation** (Task 316). Before the body is
-written, four private locations are replaced wherever they occur as whole path components:
+reviewer's bytes with private values replaced. **Path normalisation** (Task 316): before the
+body is written, four private locations are replaced wherever they occur as whole path
+components:
 
 | Location | Replaced by |
 |---|---|
@@ -340,12 +341,29 @@ written, four private locations are replaced wherever they occur as whole path c
 | the user's home, from the user database | `~` |
 | the home in its dashed spellings (`/` → `-`, and the harness's) | `-~` |
 
-Symlinked spellings of the scratch parent and the home are replaced too. If any location
-cannot be determined, nothing is written. **Not covered**: a username on its own or in a
-`~<user>` form; paths outside the four locations; content private for other reasons; text
+Symlinked spellings of the scratch parent and the home are replaced too, and, where a privacy
+scanner is configured, the owner's listed terms (Task 317). If any location cannot be
+determined, nothing is written. **Not covered**: a username on its own or in a `~<user>` form;
+paths outside the four locations; content private for other reasons and not listed; text
 the author writes after the round (the Author Response block, phase-file prose); a v2.1
 task's hand-copied summary line; encoded or escaped spellings of a location; and the
 repository root reached through a symlink (only the resolved path is known).
+
+**Credentials** are replaced as well (Task 341), each by `[credential removed: <kind>]`,
+wherever they stand in the reviewer's text: PEM and PGP private keys, AWS access key ids, and
+GitHub, GitLab, Slack, Anthropic, OpenAI, Google API and Stripe live secret keys. They are
+recognised by their shape, on every install, with a privacy scanner or without. When one is
+replaced, `review-report-preserve` names its kind. **Rotate it, and check the text around it**:
+it is still in the file the reviewer read. If the inspection fails, nothing is written.
+
+A kept report is not proof that no secret was quoted. **Credentials not covered**:
+- a password, or any value known only by a word near it, such as `key:`;
+- an AWS *secret* access key, even where the id beside it was replaced;
+- a value that is split, encoded, or cut shorter than its issuer's usual length;
+- lines of a private key with neither its BEGIN nor its END line, or more than 300 characters
+  from both and from the next piece, or wrapped at under 40 characters;
+- anything a reviewer did not write: the Author Response, phase files, commits and history. Only
+  a re-run of `review-report-preserve` looks at the Author Response, and refuses the report.
 
 **Both review families**, not plan-only — the exec phases preserve their changeset reviews
 the same way as of Task 274:
@@ -360,10 +378,9 @@ preserved report. The capture hook calls it **at hand-back** for a `findings` re
 the bytes it received, and places the file unstaged; `review-report-preserve` calls it at the
 REDUCE for the rest and stages everything, re-staging a hand-back copy as an identical
 occupant rather than recomposing it. The helper's header carries the contract: the closed
-cause vocabulary, the exit mapping, and why the copy is byte-exact after path
-normalisation. A run directory holds
-exactly what that run wrote and is never rewritten, so a State and the report it names
-always describe the same run.
+cause vocabulary, the exit mapping, and why the copy is byte-exact only after cleaning. A run
+directory holds exactly what that run wrote and is never rewritten, so a State and the report
+it names always describe the same run.
 
 **The header's `State:` line** says which state was preserved. For an `error` lens it reads
 `State: error — not a completed review; take no verdict from it`: such a capture is an

@@ -2,6 +2,34 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 341: keep credentials out of preserved review reports
+
+### Status: Complete (2026-12-24)
+### Impact: A reviewer that quoted a credential had it committed as written, and in a public repository published. Credentials of known shapes are now replaced before a review report is kept, and the user is told which kind to rotate.
+
+### Changes
+- Private keys, AWS access key ids, and GitHub, GitLab, Slack, Anthropic, OpenAI, Google API and Stripe live secret keys are each replaced by `[credential removed: <kind>]`, with a privacy scanner or without
+- The round still counts: only the credential goes, and the rest of the report is kept
+- `review-report-preserve` warns for each kind removed. Rotate it: it is still in the file the reviewer read
+- If the inspection fails, no report is written
+- Not covered: passwords and other values with no distinctive shape, AWS secret keys, and text the author adds afterwards. The glossary has the full list
+- None of this repository's 4,501 review reports is altered by it
+- gitleaks was compared and not made a dependency: its default rules matched thousands of CwF's own review run keys and nothing real
+
+### Retired Backlog Items
+#### Inspect what a preserved review report quotes before it is committed
+
+<!-- UID: kIW4JJUyvk6Qq3uYOd_7Wg -->
+<!-- Security-Impact: Medium; fixed -->
+
+Split from "Normalise absolute paths when preserving a review report", whose path half Task 316 shipped.
+
+A preserved report moves from scratch into tracked history and is copied without being read. A reviewer has broad read access and consumes an untrusted plan or changeset, so anything it quotes (a config file, a credential, content a prompt-injected input induced it to quote) is committed as written and, on a public repository, published. The path rewrite does not touch that, and nothing later can un-publish it.
+
+The open question is whether anything should inspect or bound what a report carries before it is sealed, and what the answer is for a public repository. Options include a deterministic secret scan over the body before `preserve_lens` seals it, refusing on a hit, or running the privacy scanner from "Add a privacy reviewer that defers to a user's own privacy rules" at that point. Any check must run before the body bound is taken: a sealed body cannot be changed afterwards without reading as tampering.
+
+<!-- Note: Settled as: replace the credential and keep the round, rather than refuse; by a check of its own that always runs, rather than by the optional privacy scanner. -->
+
 ## Task 340: block releases with known security issues
 
 ### Status: Complete (2026-12-24)

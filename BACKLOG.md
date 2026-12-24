@@ -11100,20 +11100,6 @@ Scope: one deterministic controller that runs the chain and stops on the first f
 
 Evidence: Task 315 f- § "Candidates for a composability layer" and § "Glue, adherence and currency".
 
-## Task: Inspect what a preserved review report quotes before it is committed
-
-### UID: kIW4JJUyvk6Qq3uYOd_7Wg
-### Task-Type: discovery
-### Priority: Medium
-### Identified in: Task 316 retrospective (j-retrospective.md)
-### Security-Impact: Medium
-
-Split from "Normalise absolute paths when preserving a review report", whose path half Task 316 shipped.
-
-A preserved report moves from scratch into tracked history and is copied without being read. A reviewer has broad read access and consumes an untrusted plan or changeset, so anything it quotes (a config file, a credential, content a prompt-injected input induced it to quote) is committed as written and, on a public repository, published. The path rewrite does not touch that, and nothing later can un-publish it.
-
-The open question is whether anything should inspect or bound what a report carries before it is sealed, and what the answer is for a public repository. Options include a deterministic secret scan over the body before `preserve_lens` seals it, refusing on a hit, or running the privacy scanner from "Add a privacy reviewer that defers to a user's own privacy rules" at that point. Any check must run before the body bound is taken: a sealed body cannot be changed afterwards without reading as tampering.
-
 ## Task: Move CwF settings to a layered ~/.cwf, .cwf and .cwf local layout (v3.0)
 
 ### UID: Ki4a6IuMCvjNsILuTqwxKw

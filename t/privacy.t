@@ -24,6 +24,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use CWFTest::Fixtures qw(run_cmd write_file must_read_text create_git_repo git_must isolate_git);
 use CWFTest::GitHooks qw(copy_tree);
 use CWFTest::PrivacyFixtures qw(link_scanner preserved_report);
+use CWFTest::CredentialSamples qw(tokens holds_piece);
 use CWF::Privacy ();
 use CWF::ReportPreserve ();
 use CWF::TaskState ();
@@ -482,6 +483,58 @@ subtest 'TC-2.1: preservation redacts a listed term; a broken scanner refuses it
     is($cause, 'scanner-broken', 'a redact that times out (the capture path\'s case): refused, so the '
                                . 'REDUCE preserves it');
     like($detail // '', qr/timed out/, 'and says so');
+};
+
+# Task 341: a report's credentials go too, with a scanner and without.
+subtest 'fix_report: locations, credentials and terms' => sub {
+    my ($tmp, $repo) = repo('{"privacy":{"scanner":"cwf"}}');
+    local $CWF::ReportPreserve::HOME_OF = sub { "$tmp/home" };
+    my ($locs) = CWF::ReportPreserve::private_locations($repo);
+    local $CWF::Privacy::PRIVGREP_CONFIG =
+        link_scanner($repo, "$tmp/cfg", terms => "$TERM\tHOSTA\nStripe\tCLIENTB\n");
+    my %state = (configured => CWF::Privacy::scanner_state($repo), none => { state => 'not-configured' });
+    my ($stripe) = grep { $_->[1] =~ /Stripe/ } tokens();
+    my ($github) = grep { $_->[1] =~ /GitHub/ } tokens();
+    my $secret = "$github->[2]$github->[3]";
+    my $body = "$secret and $stripe->[2]$stripe->[3] at $tmp/home/x on $TERM\n";
+    for my $how (sort keys %state) {
+        my %o = (locs => $locs, state => $state{$how});
+        my ($out, $why) = CWF::Privacy::fix_report($repo, $body, %o);
+        is($why, undef, "$how: cleaned");
+        is(holds_piece($out, $github->[3], $stripe->[3]), 0, "$how: no credential is left");
+        like($out, qr/\A\[credential removed: GitHub token\] and .* at ~\/x on /, "$how: named, and the location gone");
+        like($out, $how eq 'none' ? qr/ on \Q$TERM\E$/ : qr/ on HOSTA$/, "$how: the term");
+        my ($again) = CWF::Privacy::fix_report($repo, $out, %o);
+        ok($again eq $out, "$how: a second run changes nothing");
+        is_deeply([CWF::Credentials::removed_kinds($out)],
+                  ['GitHub token', $how eq 'none' ? 'Stripe live secret key' : 'unknown kind'],
+                  "$how: each kind is read back, a renamed one as unknown");
+        my ($clear) = CWF::Privacy::fix_clear($repo, "$secret\n", %o);
+        ok($clear eq "$secret\n", "$how: fix_clear leaves a credential, as history scrubbing needs");
+    }
+
+    no warnings 'redefine';
+    my %none = (locs => $locs, state => $state{none});
+    {
+        my $runs = 0;
+        my $real = \&CWF::Privacy::fix_clear;
+        local *CWF::Privacy::fix_clear = sub { $runs++; $real->(@_) };
+        CWF::Privacy::fix_report($repo, "a clean report\n", %none);
+        is($runs, 1, 'a clean report is cleaned once');
+        $runs = 0;
+        local *CWF::Privacy::fix_clear = sub { $runs++; return ("$secret\n", undef) };
+        my @r = CWF::Privacy::fix_report($repo, "x\n", %none);
+        is_deeply(\@r, [undef, 'the report did not settle'], 'one that never settles is refused');
+        cmp_ok($runs, '<', 20, 'after a few passes');
+    }
+    local *CWF::Credentials::redact_credentials = sub { die "$secret\n" };
+    my @r = CWF::Privacy::fix_report($repo, $body, %none);
+    is_deeply(\@r, [undef, 'the credential inspection failed'], 'a fault: refused, without its own text');
+    my ($broken, $why) = do {
+        local *CWF::Credentials::redact_credentials = sub { $_[0] };
+        CWF::Privacy::fix_report($repo, $body, locs => $locs, state => { state => 'broken', why => 'faulted' });
+    };
+    is_deeply([$broken, $why], [undef, 'faulted'], 'a broken scanner: refused, with its reason');
 };
 
 # A shadowing module under .cwf/lib, outside the CWF:: namespace, in a child

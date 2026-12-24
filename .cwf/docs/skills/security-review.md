@@ -695,6 +695,9 @@ one reads more into them:
   session that can edit the privacy code can also edit `script-hashes.json`,
   and a commit made with hooks bypassed is never checked. Preserved reports in
   history that predate a term are left for the history rewrite.
+- **Credentials in review reports (Task 341).** Taken out before a report is kept.
+  Which kinds, and what is missed, are in the glossary's
+  [preserved report](../glossary.md#preserved-report). Nothing else is inspected.
 - **The `TrustFiles` rule.** A built-in tool-check plugin denies any agent Bash
   call naming the acceptance ledger (`~/.cwf/privacy/`), the user settings
   (`~/.cwf/settings.json`) or the acceptance record (`.privgrep-allow`), with no
@@ -1059,7 +1062,9 @@ One invocation:
 each lens decided without a reviewer. Run it exactly as shown, with no surrounding
 redirect / `wc` / `cat` / `grep`. Each skipped lens prints `<lens>: skipped (<reason>)`, is recorded in the round, and never
 counts in the tally. Report those lines to the operator: the lens was recorded
-without a reviewer. Its causes and exit codes are its `--help`.
+without a reviewer. **Pass on every `a credential was removed` warning** too, though the
+helper exits 0: the credential is live until the user rotates it. Its causes and exit
+codes are its `--help`.
 
 **Pass `--phase` from an exec phase.** `f` and `g` share one changeset marker, so
 if `g`'s `security-review-changeset` was skipped or failed, `f`'s marker is still
@@ -1141,9 +1146,9 @@ tokens mean to the phase:
   **Do not re-run to clear any of them** — something wrote where it should not
   have. Report it to the owner.
 - **`refused (copy-not-normalised)` is the author's to fix** (Task 316). The
-  preserved copy still names a private location, or its Author Response stub was
-  edited. Remove the path from the Author Response, or restore the stub, then
-  re-run. A copy written before Task 316 holds the raw body and needs a new round.
+  preserved copy still holds a private location, a term or a credential, or its
+  Author Response stub was edited. Take the value out of the Author Response, or
+  restore the stub, then re-run. A value in the reviewer's own text needs a new round.
 - **`refused (location-undetermined)`** means a private location could not be
   determined, and nothing was written. The detail names the cause, such as the
   user database being unreadable in this process. Fix it and re-run.

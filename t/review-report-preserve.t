@@ -31,6 +31,7 @@ use POSIX ();
 use CWF::Common qw(scratch_parent);
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(changeset_artefact commit_all tap_utf8);
+use CWFTest::CredentialSamples qw(tokens holds_piece);
 tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/review-report-preserve";
@@ -1732,7 +1733,7 @@ subtest 'Task 316: a copy holding a raw path is never staged' => sub {
         my $how = $scratch_present ? 'with a current scratch report' : 'with none';
         is($rc, 3, "raw copy, $how: exit 3");
         like($o, qr/^security: refused \(copy-not-normalised\)$/m, "raw copy, $how: copy-not-normalised");
-        like($e, qr/holds a private location or term/, "raw copy, $how: says why");
+        like($e, qr/holds a private location, a term or a credential/, "raw copy, $how: says why");
     }
 
     my ($repo, $scratch, $num, $rel) = path_round();
@@ -1744,6 +1745,21 @@ subtest 'Task 316: a copy holding a raw path is never staged' => sub {
     my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
     is($rc, 3, 'an Author Response naming a location: exit 3');
     like($o, qr/^security: refused \(copy-not-normalised\)$/m, '… copy-not-normalised (fails closed)');
+    done_testing;
+};
+
+subtest 'Task 341: a credential in the Author Response is refused, not rewritten' => sub {
+    my ($repo, undef, $num, $rel) = path_round();
+    my ($t) = tokens();
+    my $copy = slurp_raw("$repo/$rel");
+    $copy =~ s/^# Author Response\n/# Author Response\n\n- security-1: applied -- was $t->[2]$t->[3]\n/m or die;
+    write_raw("$repo/$rel", $copy);
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'exit 3');
+    like($o, qr/^security: refused \(copy-not-normalised\)$/m, 'copy-not-normalised');
+    like($e, qr/holds a private location, a term or a credential/, 'saying what it may hold');
+    is(holds_piece("$o$e", $t->[3]), 0, 'and not the value');
+    ok(slurp_raw("$repo/$rel") eq $copy, 'the file is left as it was');
     done_testing;
 };
 

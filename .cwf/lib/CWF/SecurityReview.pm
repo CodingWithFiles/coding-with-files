@@ -179,6 +179,7 @@ sub _findings_list {
 }
 
 # A line of three or more backticks and the `cwf-review` info string.
+# CWF::Credentials' $VERDICT must accept every opener this does.
 my $FENCE_RE = qr/^\s*(`{3,})\s*cwf-review\s*$/i;
 
 # The indexes of the lines that have the form of a cwf-review opener.

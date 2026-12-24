@@ -64,8 +64,8 @@ our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_sta
 # locations is replaced by a placeholder: the scratch parent (<scratch>), the
 # repository root (`./…`, or <repo>), the user's home (~) and the home in its
 # dashed spellings (-~). The agent's per-uid temp base, /tmp/claude-<n> for any
-# uid, becomes /tmp/claude-{uid} (Task 317). The copy is byte-exact after this
-# rewrite, not before.
+# uid, becomes /tmp/claude-{uid} (Task 317). Credentials and listed terms go too
+# (CWF::Privacy::fix_report): the copy is byte-exact after cleaning, not before.
 
 our $AGENT_BASE_RE   = qr{/tmp/claude-[0-9]+};
 our $AGENT_BASE_FORM = '/tmp/claude-{uid}';
@@ -551,7 +551,7 @@ sub _in_run_dir {
 }
 
 # Write one lens's preserved report: header + "\n" + $body, $body being the
-# report's octets after path normalisation (normalise_paths).
+# report's octets, cleaned below.
 #
 # $locs, optional: a location list from private_locations. The helper resolves
 # once and passes it, so every write uses the set its check approved. Absent, it
@@ -573,10 +573,11 @@ sub _in_run_dir {
 # (_in_run_dir, created if missing), and every lookup, the write and the rename
 # use a name relative to it.
 #
-# THE PRIVACY SCANNER (Task 317, C7). After the locations, a configured scanner's
-# redact replaces each listed term as a whole token; not configured, locations
-# only; broken (a timeout included), the lens is refused `scanner-broken`, so the
-# capture path leaves it to the REDUCE, which refuses it too. $pstate, optional:
+# CLEANED FIRST (CWF::Privacy::fix_report): the locations, the credentials (Task
+# 341), then a configured scanner's listed terms (Task 317, C7); not configured,
+# no terms. A report that cannot be cleaned (a broken scanner, a timeout, a failed
+# credential inspection) is refused `scanner-broken`, so the capture path leaves
+# it to the REDUCE, which refuses it too. $pstate, optional:
 # a CWF::Privacy::scanner_state the caller resolved once for every lens.
 sub preserve_lens {
     my ($run, $lens, $state, $body, $locs, $pstate) = @_;
@@ -595,8 +596,9 @@ sub preserve_lens {
     # Loaded here, not at compile time: CWF::Privacy loads this module.
     require CWF::Privacy;
     $pstate //= CWF::Privacy::scanner_state($run->{root});
-    # A rewrite that does not settle dies (a defect), before anything is written.
-    my ($fixed, $fwhy) = CWF::Privacy::fix_clear($run->{root}, $body, locs => $locs, state => $pstate);
+    # Path normalisation that does not settle dies (a defect); a report that does
+    # not is refused. Either way, nothing is written.
+    my ($fixed, $fwhy) = CWF::Privacy::fix_report($run->{root}, $body, locs => $locs, state => $pstate);
     return (undef, 'scanner-broken', $fwhy) unless defined $fixed;
     $body = $fixed;
     my $header = compose_header($run, $lens, $state);

@@ -814,23 +814,24 @@ passed rather than re-derived, and why `EEXIST` is not a collision.
   step by reading a report in order to write it.
 - **What is committed is unread, apart from one deterministic rewrite.** The bytes move from
   the scratch directory into tracked git history without a model reading them. A reviewer
-  holds broad read access and consumes an untrusted plan file, so anything it quoted is
-  committed, and on a public repository, published. The known instance is **absolute
-  paths**: reviewers are told to give them. So the writer replaces four private locations
-  before it writes (Task 316); the forms, and what is not covered, are in the glossary's
+  holds broad read access and consumes an untrusted plan file, so what it quoted would be
+  committed, and on a public repository, published. So the writer replaces private locations
+  (reviewers are told to give absolute paths) and recognisable credentials before it writes;
+  what is replaced, and what is not, is in the glossary's
   [preserved report](../glossary.md#preserved-report). The same rewrite feeds the review
   block's `Summary:` line and the `source-diverged` compare. If a location cannot be
-  determined, the helper refuses the run (`location-undetermined`) and writes nothing.
+  determined, the helper refuses the run (`location-undetermined`) and writes nothing; if the
+  text cannot be cleaned, it refuses that report (`scanner-broken`).
 
   The hand-back hook and the helper must derive the same locations, so on a host where one
-  cannot read the user database, every round refuses until it can. What each refusal means
-  and how to recover is in
+  cannot read the user database, every round refuses until it can. What each refusal means,
+  how to recover, and what to pass on to the user, is in
   [Preserving the reports](security-review.md#preserving-the-reports).
 
 **A harness neutralisation notice does not travel with the bytes.** If the injection
 detector fires on a reviewer's report in the parent's channel, the captured `.out` is the
-report as written and the copy is byte-for-byte from that file — so what is committed is the
-**pre-neutralisation** form, unannotated. When it happens, say so at the artefact: a line in
+report as written and the copy is that file's text after cleaning — so what is committed is
+the **pre-neutralisation** form, unannotated. When it happens, say so at the artefact: a line in
 that lens file's `# Author Response` block naming the pattern that fired and the passage it
 fired on, not only in the plan file, because step 0f delivers the lens file and not the plan.
 

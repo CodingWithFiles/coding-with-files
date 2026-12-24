@@ -33,12 +33,13 @@ use File::Spec ();
 use JSON::PP ();
 use CWF::Common qw(pinned_git owned_and_private);
 use CWF::CommittedStore ();
+use CWF::Credentials ();
 use CWF::DirWalk qw(in_dir);
 use CWF::IO qw(read_bytes read_json decode_text display write_bytes capture_cmd is_json_bool);
 use CWF::ReportPreserve qw(private_locations normalise_paths author_response_region);
 use CWF::Versioning ();
 
-our @EXPORT_OK = qw(settings scanner_state scan fix_clear fix_file fix_region
+our @EXPORT_OK = qw(settings scanner_state scan fix_clear fix_report fix_file fix_region
                     intact_preserved_report verify_running acceptance_ledger_read
                     acceptance_ledger_trusted finding_line locations @ACCEPTANCE_LEDGER_DENIES
                     @TRUST_FILE_DENIES @TRANSCRIPT_DENIES @OWNER_SCRIPT_DENIES denies_trusted record_acceptance acceptance_lines project_privacy
@@ -419,6 +420,30 @@ sub fix_clear {
     my $r = scan($root, $o{state}, 'redact', input => $out);
     return (undef, $r->{broken}) unless $r->{ran};
     return ($r->{output}, undef);
+}
+
+# fix_report($root, $octets, locs => $locs, state => $state) -> ($octets, undef)
+# or (undef, $why): fix_clear for a review report, with its credentials taken out
+# as well (Task 341). Apart from fix_clear because the history rewrite calls
+# that, and must not alter a credential-shaped fixture. Idempotent, since the
+# preserve step runs it again on a kept report and refuses any change.
+#
+# Paths are shortened first, as a private key is found by distance; credentials
+# go before terms, as a term replaced inside a token would hide the rest of it.
+my $MAX_REPORT_PASSES = 8;
+sub fix_report {
+    my ($root, $octets, %o) = @_;
+    %o = _fix_args('fix_report', %o);
+    my $out = normalise_paths($octets, $o{locs});
+    for my $pass (1 .. $MAX_REPORT_PASSES) {
+        my $clean = eval { CWF::Credentials::redact_credentials($out) };
+        # Never $@ itself, which could hold part of the report.
+        return (undef, 'the credential inspection failed') unless defined $clean;
+        return ($out, undef) if $pass > 1 && $clean eq $out;
+        ($out, my $why) = fix_clear($root, $clean, %o);
+        return (undef, $why) unless defined $out;
+    }
+    return (undef, 'the report did not settle');
 }
 
 # fix_region($root, $octets, bound => $bound, locs => …, state => …) ->

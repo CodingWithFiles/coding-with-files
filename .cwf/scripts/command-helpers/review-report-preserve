@@ -62,6 +62,7 @@ use CWF::IO qw(decode_text display init_script pod_usage read_bytes);
 use CWF::SecurityReview qw(classify_dir verdict_detail);
 use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round body_bound
                            private_locations held_reports held_line);
+use CWF::Credentials ();
 use CWF::Privacy ();
 use CWF::Validate::Security qw(integrity_set ignored_digest);
 use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
@@ -284,26 +285,19 @@ if (@to_preserve) {
     }
 }
 
-# Every body this run compares or writes is fixed one way: the locations, then
-# the scanner's redact (CWF::Privacy::fix_clear), so this helper and the capture
-# path agree byte for byte. A fault in it is the scanner's: ($octets, undef) or
-# (undef, $why), refused per lens in the loop below, as preserve_lens does.
+# Every body this run compares or writes is fixed one way
+# (CWF::Privacy::fix_report), so this helper and the capture path agree byte for
+# byte: ($octets, undef), or (undef, $why) when the report cannot be cleaned,
+# refused per lens in the loop below, as preserve_lens does.
 my $try_fix = sub {
     my ($octets) = @_;
     return (undef, undef) unless defined $octets;
-    return CWF::Privacy::fix_clear($run->{root}, $octets, locs => $locs, state => $pstate);
-};
-# Before the loop, with nothing written yet, a fault refuses the whole run.
-my $fixed = sub {
-    my ($out, $why) = $try_fix->($_[0]);
-    return $out unless defined $why;
-    fail('scanner-broken', "the privacy scanner is broken: $why — fix the cause and re-run");
-    exit 3;
+    return CWF::Privacy::fix_report($run->{root}, $octets, locs => $locs, state => $pstate);
 };
 my $refuse_broken = sub {
     my ($lens, $why) = @_;
     print "$lens: refused (scanner-broken)\n";
-    fail('scanner-broken', "the privacy scanner is broken: $why — fix the cause and re-run");
+    fail('scanner-broken', "the report could not be cleaned: $why — fix the cause and re-run");
 };
 
 # ---- Preserve ----------------------------------------------------------------
@@ -337,20 +331,20 @@ for my $lens (@expect) {
     # — never recomposed, which would turn a reaped over-cap artefact into a
     # different header and a good copy into `destination-exists`. A current
     # scratch report, if there is one, must be the copy's body: the copy is
-    # header + "\n" + those octets after path normalisation, so a SUFFIX compare
-    # with the normalised scratch body decides.
+    # header + "\n" + those octets cleaned, so a SUFFIX compare with the cleaned
+    # scratch body decides.
     #
     # Only a CURRENT-run scratch report is compared, dated by the stat of the
     # descriptor that was read. An absent or previous-round one says nothing
     # about this copy; anything else that cannot be read may be a substitution,
     # so it diverges.
     #
-    # Whatever the scratch report, the copy is never staged with a private path
-    # in it (Task 316): a copy written before normalisation, or one whose Author
-    # Response names a location, refuses `copy-not-normalised`. So does one whose
-    # Author Response stub was edited, since its region cannot then be found.
-    # These are the author's to fix, not a provenance question, so they do not
-    # use `source-diverged`.
+    # Whatever the scratch report, the copy is never staged with a private value
+    # in it: a copy written by code that cleaned less, or one whose Author Response
+    # holds a location, a term or a credential, refuses `copy-not-normalised`. So
+    # does one whose Author Response stub was edited, since its region cannot then
+    # be found. These are the author's to fix, not a provenance question, so they
+    # do not use `source-diverged`.
     if (($res->{source}{$lens} // '') eq 'preserved') {
         # The copy's octets as classify read and judged them, not a second read.
         my ($dest, $copy) = @{ $res->{copy}{$lens} };
@@ -363,13 +357,14 @@ for my $lens (@expect) {
             next;
         }
         my $raw = !defined $region           ? 'its Author Response stub is not intact'
-                : $fixed_region ne $region   ? 'it holds a private location or term'
+                : $fixed_region ne $region   ? 'it holds a private location, a term or a credential'
                 :                              undef;
         if (defined $raw) {
             print "$lens: refused (copy-not-normalised)\n";
             fail('copy-not-normalised', "the preserved copy $dest cannot be staged: $raw — "
-               . 'restore the stub or remove the path from the Author Response and re-run; '
-               . 'a copy written before Task 316 needs a new round');
+               . 'restore the stub, or take the value out of the Author Response, and re-run; '
+               . 'a value in the reviewer\'s own text (a copy written by older code) needs a '
+               . 'new round');
             $refused++;
             next;
         }
@@ -469,6 +464,7 @@ if (@written) {
             $preserved++;
             $preserved_rel{$lens} = $rel;
             print "$lens: preserved $rel\n";
+            warn_removed($lens, $path);
             next;
         }
         my ($cause, $detail) = stage_refusal($rel, $st);
@@ -561,6 +557,21 @@ sub lock_log {
     require CWF::ReviewCapture;
     CWF::ReviewCapture::diag("$PROG: $_[0]");
     warn "[CWF] WARNING: $PROG: $_[0]\n";
+}
+
+# Say which credentials the kept report had removed (Task 341). Read from the
+# report, as the hand-back hook has usually done the removing. Kinds only.
+sub warn_removed {
+    my ($lens, $path) = @_;
+    my ($octets, undef, undef, $detail) = read_bytes($path);
+    unless (defined $octets) {
+        warn "[CWF] WARNING: $PROG: $lens: whether a credential was removed is unknown: "
+           . "$path: $detail\n";
+        return;
+    }
+    warn "[CWF] WARNING: $PROG: $lens: a credential was removed ($_). Treat it as exposed: "
+       . "rotate it, and check the text around it\n" for CWF::Credentials::removed_kinds($octets);
+    return;
 }
 
 # The privacy fix's inputs, the one way the record step resolves them: ($locs, $pstate), or (undef, undef, $cause, $detail). The scanner is
@@ -883,6 +894,13 @@ stdout is the record only, one line per lens, then the round, then a summary:
 stderr carries the diagnostics:
 
     [CWF] ERROR: review-report-preserve: <cause>: <detail>
+    [CWF] WARNING: review-report-preserve: <lens>: a credential was removed (<kind>). ...
+
+    [CWF] WARNING: review-report-preserve: <lens>: whether a credential was removed is unknown: ...
+
+Neither warning changes the exit status. A removed credential was quoted by a
+reviewer, so it is in a file the reviewer read: rotate it, and check the text around
+it. When it is unknown, look in the kept report for C<[credential removed:>.
 
 C<round: recorded> means this run wrote the record. C<round: re-staged
 (pre-existing)> means a verifying record whose tree fields match this run marker
@@ -935,17 +953,22 @@ Cause vocabulary (CLOSED — a caller matches a cause, never wording):
     source-diverged     this run's preserved copy exists, and the current scratch
                         report no longer holds its body (Task 281). The copy is
                         kept and is the lens's verdict; scratch was replaced
-    copy-not-normalised this run's preserved copy still names a private location
-                        (one written before Task 316, or an Author Response
-                        naming a path), or its Author Response stub was edited,
-                        so its body cannot be found (Task 316). Never staged.
+    copy-not-normalised this run's preserved copy still holds a private location,
+                        a term or a credential (in the Author Response, or in a
+                        copy written by older code), or its Author Response stub
+                        was edited, so its body cannot be found. Never staged.
                         The author's to fix, not a provenance question: restore
-                        the stub or remove the path, then re-run; a copy written
-                        before Task 316 needs a new round
-    scanner-broken      the privacy scanner is configured but broken (it faults,
-                        times out, or a layer is unusable), so a listed term
-                        could reach a committed report. Refuses the whole run
-                        before any write, as location-undetermined does (Task 317)
+                        the stub or take the value out of the Author Response,
+                        then re-run; a value in the reviewer's own text needs a
+                        new round
+    scanner-broken      the report could not be cleaned, so a listed term or a
+                        credential could reach a committed report: the privacy
+                        scanner is configured but broken (it faults, times out,
+                        or a layer is unusable), the credential inspection
+                        failed, or the report did not settle (each pass changed
+                        it again, which is a defect in CwF). A scanner found
+                        broken at the start refuses the whole run before any
+                        write, as location-undetermined does
     location-undetermined
                         a private location (the scratch parent, the repository
                         root, the home from the user database) could not be

@@ -13,6 +13,7 @@ use warnings;
 use utf8;
 use Test::More;
 use Encode ();
+use JSON::PP ();
 use Cwd ();
 use File::Temp qw(tempdir);
 use File::Path qw(remove_tree);
@@ -25,6 +26,7 @@ use CWF::TaskPath ();
 use CWF::IO ();
 use POSIX ();
 use CWF::Common ();
+use CWFTest::CredentialSamples qw(tokens key_lines key_markers holds_piece);
 
 CWFTest::Fixtures::tap_utf8();
 
@@ -417,6 +419,119 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
         done_testing;
     };
 }
+
+# ---- Task 341: a quoted credential, from the hand-back to the seal ------------
+
+my ($AWS)   = grep { $_->[1] =~ /AWS/ } tokens();
+my @KEY     = key_lines();
+my @SECRETS = ($AWS->[3], @KEY);
+
+# A round whose security report quotes a token, a key and the home, handed back
+# through the hook, and a robustness report that quotes nothing. Returns
+# ($root, $dir, $scratch, $raw, the hook's output).
+sub credential_round {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my ($rc, undef, $err) = in_repo($root, "$HELPERS/security-review-changeset",
+                                    '--phase-stem=implementation-exec', '--task-num=1');
+    die "producer exited $rc: $err" if $rc;
+    sleep 1;    # a report counts only when newer than the run
+    my ($B, $E) = key_markers();
+    my $end = "\n```cwf-review\nstate: findings\nfindings: 1\nsummary: %s\n```\n";
+    my $raw = "# Report\n\nAt $ENV{CWFTEST_PRIVACY_HOME}/x:\n\n" . join("\n", map { "> $_" } $B, @KEY, $E)
+            . "\n" . sprintf $end, "found $AWS->[2]$AWS->[3]";
+    my $said = '';
+    for my $r ([security => $raw], [robustness => "# Report\n" . sprintf $end, 'one slip']) {
+        my ($hrc, $out, $herr) = run_cmd({ chdir => $root, stdin => JSON::PP->new->encode({
+            hook_event_name => 'PreToolUse', tool_name => 'SubagentHandback', session_id => 's1',
+            agent_type => "cwf-$r->[0]-reviewer-changeset", agent_id => "agent-$r->[0]",
+            tool_input => { message => $r->[1] } }) }, "$HELPERS/../hooks/pretooluse-changeset-review-capture");
+        $said .= $out . $herr;
+    }
+    return ($root, $dir, $scratch, $raw, $said);
+}
+
+sub preserve_both {
+    my ($root) = @_;
+    return in_repo($root, "$HELPERS/review-report-preserve", '--family=changeset', '--task-num=1',
+                   '--expect=robustness,security');
+}
+
+# The bytes of every file under $dir, and of the capture log.
+sub written_under {
+    my ($root, $dir) = @_;
+    my @files = "$root/.cwf/changeset-review-capture.log";
+    require File::Find;
+    File::Find::find({ no_chdir => 1, wanted => sub { push @files, $_ if -f } }, $dir);
+    return join "\n", map { -e $_ ? must_read_bytes($_) : '' } @files;
+}
+
+for my $how ('no scanner', 'a scanner') {
+    subtest "Task 341: a quoted credential is out of the kept report ($how)" => sub {
+        local $ENV{CWFTEST_PRIVACY_HOME} = tempdir(CLEANUP => 1);
+        if ($how eq 'a scanner') {
+            # The owner's own program, as a seal refuses to run a fixture's scanner.
+            my $home = $ENV{CWFTEST_PRIVACY_HOME};
+            write_file("$home/scan", "#!/bin/sh\nexec '$HELPERS/cwf-privgrep' --config '$home/pg' \"\$\@\"\n", 0700);
+            run_cmd({}, "$home/scan", 'init');
+            write_file("$home/pg/terms", "slip\tTERMA\n", 0600);
+            write_file("$home/.cwf/settings.json",
+                       qq({"privacy":{"scanner":"external","scanner_path":["$home/scan"]}}), 0600);
+        }
+        my ($root, $dir, $scratch, $raw, $said) = credential_round();
+        cmp_ok(holds_piece($raw, @SECRETS), '>', 0, 'the raw report holds the secrets');
+        my ($kept) = glob "$dir/changeset-reviews/implementation-exec/*/security.md";
+        ok(defined $kept, 'the hook kept the report') or diag $said;
+        return unless defined $kept;
+        my $bytes = must_read_bytes($kept);
+        like($bytes, qr/^At ~\/x:\n\n> \[credential removed: private key\]\n\n```cwf-review\nstate: findings\n/m,
+             'with the key and the location replaced');
+        like($bytes, qr/^summary: found \[credential removed: AWS access key id\]$/m, 'and the token');
+
+        my $all = $said;
+        for my $run ('the first run', 'a re-run') {
+            my ($rc, $out, $err) = preserve_both($root);
+            $all .= $out . $err;
+            is($rc, 0, "$run: exit 0") or diag "$out$err";
+            for my $kind ('AWS access key id', 'private key') {
+                my $n = () = $err =~ /WARNING: review-report-preserve: security: a credential was removed \(\Q$kind\E\)\. Treat it as exposed/g;
+                is($n, 1, "$run: one warning for the $kind");
+            }
+            unlike($err, qr/robustness: a credential/, "$run: none for the clean report");
+            like($out, qr/^seal: [0-9a-f]{40}$/m, 'and the round is sealed') if $run eq 'the first run';
+            ok(must_read_bytes($kept) eq $bytes, "$run: the kept report is unchanged");
+        }
+        (my $other = $kept) =~ s/security/robustness/;
+        like(must_read_bytes($other), $how eq 'a scanner' ? qr/one TERMA/ : qr/one slip/, 'the term');
+        (my $rel = $kept) =~ s{\A\Q$root\E/}{};
+        my (undef, $blob) = in_repo($root, 'git', 'show', "HEAD:$rel");
+        is(holds_piece($blob, @SECRETS), 0, 'no piece of a secret is committed');
+        is(holds_piece($all, @SECRETS), 0, 'nor printed');
+        is(holds_piece(written_under($root, $dir), @SECRETS), 0, 'nor in the task directory or the log');
+    };
+}
+
+subtest 'Task 341: when the inspection fails, neither writer keeps the report' => sub {
+    # In every Perl child of this case. The message holds a sample, so that a
+    # writer passing the fault's own text on is caught.
+    my $T = Cwd::realpath($FindBin::Bin);
+    local $ENV{PERL5LIB} = join ':', grep { defined && length } Cwd::realpath("$T/../.cwf/lib"), $ENV{PERL5LIB};
+    local $ENV{PERL5OPT} = "$ENV{PERL5OPT} -MCWFTestShim::BrokenTreeAt";
+    local $ENV{CWF_TEST_BROKEN_AT} = 'CWF::Credentials::redact_credentials';
+    local $ENV{CWF_TEST_DIE_MSG} = "at $AWS->[2]$AWS->[3]";
+    my ($root, $dir, $scratch, $raw, $said) = credential_round();
+    my @kept = glob "$dir/changeset-reviews/implementation-exec/*/*.md";
+    is_deeply(\@kept, [], 'the hook keeps nothing');
+    my $log = must_read_bytes("$root/.cwf/changeset-review-capture.log");
+    like($log, qr/scanner-broken\) for security: the credential inspection failed/, 'and logs why');
+    my ($rc, $out, $err) = preserve_both($root);
+    is($rc, 3, 'the preserve step: exit 3');
+    like($out, qr/^security: refused \(scanner-broken\)$/m, 'refused');
+    like($err, qr/scanner-broken: .*the credential inspection failed/, 'and prints why');
+    @kept = glob "$dir/changeset-reviews/implementation-exec/*/*.md";
+    is_deeply(\@kept, [], 'and keeps nothing');
+    is(holds_piece("$said$out$err", @SECRETS), 0, 'no piece of a secret is printed');
+    is(holds_piece(written_under($root, $dir), @SECRETS), 0, 'nor written or logged');
+};
 
 # ---- Task 326 TC-20: a waiver does not hide the previous rounds --------------
 
