@@ -51,7 +51,7 @@ our @CARP_NOT = ('CWF::TaskState');
 our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_state
                     preserve_round report_matches_staged classify_report unknown_predecessor
                     previous_round_disposition body_bound author_response_line
-                    author_response_region private_locations normalise_paths
+                    author_response_region judged_weight private_locations normalise_paths
                     archive_marker read_archived_marker held_read held_move_aside held_write
                     held_path held_name aside_name sweep_runs
                     held_reports held_line resolve_task_dir
@@ -1217,6 +1217,13 @@ sub author_response_line {
     return (undef, "the Author Response line for $label is not '- $label: <verb> \x{2014} <reason>'")
         unless defined $verb;
     return ({ verb => $verb, reason => $reason }, undef);
+}
+
+# The author's judged weight: the first word of an Author Response reason, in
+# any case, as `important` or `minor`; undef when it is neither.
+sub judged_weight {
+    my ($reason) = @_;
+    return $reason =~ /\A(important|minor)\b/ai ? lc $1 : undef;
 }
 
 # The task-doc tree's directory name, from `directory-structure.base-path`, with

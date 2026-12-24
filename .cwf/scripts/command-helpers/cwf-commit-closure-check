@@ -38,10 +38,10 @@ sub broken { print {*STDERR} "$PROG: $_[0]\n"; return 2 }
 
 sub main {
     my $install = Cwd::realpath("$FindBin::Bin/../../..");
-    # The modules CWF::Seal requires late: one missing here is refused by name
-    # when it would load, never loaded unverified.
+    # The modules CWF::Seal and CWF::TaskState require late: one missing here is
+    # refused by name when it would load, never loaded unverified.
     my ($ok, $why) = CWF::Privacy::verify_running($install, scripts => [".cwf/scripts/command-helpers/$PROG"],
-        modules => [map { "CWF::$_" } qw(TaskState PhaseSetHistory Backlog Validate::Templates)]);
+        modules => [map { "CWF::$_" } qw(TaskState PhaseSetHistory Backlog SecurityReview Validate::Templates)]);
     return broken("the closure check does not match its recorded hashes ($why); restore it with "
                 . 'cwf-manage update, or find out why it differs') unless $ok;
     my ($root, $rc) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');

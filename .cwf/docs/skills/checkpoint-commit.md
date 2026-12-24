@@ -61,9 +61,10 @@ document owns. Everywhere else cites it.
 The gate applies to the phases that keep rounds: `b`, `c`, `d` (the plan chain) and
 `f`, `g`, `j` (the exec chain). For `j` it also refuses unread bookkeeping and any change
 after the `j` seal but `j-`'s masked lines, and every `j` finding goes to the owner
-([seal](../glossary.md#seal)). At the [round limit](../glossary.md#round-limit) the
-gate takes `control`'s limit decision: an agent close commits, an owner condition
-refuses with its text and the waiver line. It reads the chain's tip [seal](../glossary.md#seal) — git
+([seal](../glossary.md#seal)). The gate takes the same decision as `control`: an [agent
+close](../glossary.md#agent-close) commits, and at the [round
+limit](../glossary.md#round-limit) an owner condition refuses with its text and the
+waiver line. It reads the chain's tip [seal](../glossary.md#seal) — git
 commits, not phase-file records. Both `cwf-checkpoint-commit` and `cwf-set-status`
 refuse with **exit 4**, *before* writing the status, and neither commits anything.
 
@@ -130,12 +131,10 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 records are pre-seal ones (Review Anchor fields, `## Review:` blocks, disposition
 records) has tip = baseline, and closes through one waiver.
 
-**At the round limit** ([round limit](../glossary.md#round-limit)), in a v2.2 task,
-when every finding is flagged and no owner condition holds, the commit is an [agent
-close](../glossary.md#agent-close): commit the phase first, then make the fixes; the
+**An [agent close](../glossary.md#agent-close)** (v2.2 tasks): when every fix of the
+round is minor, or at the round limit, commit the phase first, then make the fixes; the
 next reviewed phase's review covers them. A fix made before the commit is work after
-the tip, and the gate refuses it. Otherwise the owner's route is a waiver.
-`workflow-manager control` turns all of this into its two lines; follow them.
+the tip, and the gate refuses it. `workflow-manager control` says when this applies.
 
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 

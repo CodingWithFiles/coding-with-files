@@ -335,7 +335,8 @@ sub _check_file {
 }
 
 # A Finished v2.2 phase closed at the round limit with no owner record must be
-# one the limit decision closes, from the records alone (Task 305, c- D8). Only
+# one the limit decision closes, from the records alone (Task 305, c- D8). One
+# closed below the limit is not examined: the closure gate judged it. Only
 # a latest round that records its `limit` is examined: rounds written before
 # that line existed are not (AC19). Every failure is reported, never skipped.
 sub _agent_close_violation {

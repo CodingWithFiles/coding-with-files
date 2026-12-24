@@ -10707,6 +10707,15 @@ Below the review-round limit, `cwf-record-finding-resolution --resolution=backlo
 
 Decide whether a security finding should need an owner act to settle at every round, not only at the limit.
 
+### A second route, found in Task 338's testing review
+Below the limit, one `backlog` flag also settles a reviewer whose finding count cannot be read, however many findings its report holds:
+
+- `cwf-record-finding-resolution` refuses only `declined` for such a reviewer.
+- `finding_resolution_refusal` looks at the count only when a flag in the round is `declined`.
+- `verdict_detail` drops the reviewer's `security:` list when the count cannot be read, so a finding the reviewer marked as security is not known to be one.
+
+The simplest fix is for `finding_resolution_refusal` to refuse a round with an unreadable count, as it already does when a flag is `declined`. It fails safe at the round limit.
+
 ## Task: Share the v2.2 round test fixture
 
 ### UID: AVaPwu3iLe0bwNnLPRd22Q
@@ -10717,17 +10726,6 @@ Decide whether a security finding should need an owner act to settle at every ro
 `t/limit-decision-agreement.t`'s `repo`, `round` and `in_repo` are near-copies of `v22_repo`, `one_round` and `in_repo` in `t/v22-rounds.t`: the same git init, scratch setup, producer → capture record → preserve sequence and `utime` step. Move one copy into `t/lib/CWFTest/Fixtures.pm` and have both files call it.
 
 Found by the Task 305 f- round 1 improvements review (improvements-5). Not done in-task: it refactors a test this task does not otherwise touch, and the fixture is not yet used a third time.
-
-## Task: Link the round-limit paragraph from the skills
-
-### UID: u260n2omXh_vyDtYor24lw
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 305
-
-The "At the round limit" paragraph is pasted into five skills (`cwf-requirements-plan`, `cwf-design-plan`, `cwf-implementation-plan`, `cwf-implementation-exec`, `cwf-testing-exec`), and its drop rules repeat `plan-review.md` and the glossary's `flag` entry, which calls itself the one home of the raise criterion. Each skill could keep the command-relevant sentence (write the Author Response line before `dropped`; `--security`) and link the rest.
-
-Found by the Task 305 f- round 1 improvements review (improvements-7). Not done in-task: the per-skill copy follows the existing Step 8a precedent, and trimming every skill's Step 8a is a separate consistency change.
 
 ## Task: Check the Task 305 round-limit inversion conditions
 

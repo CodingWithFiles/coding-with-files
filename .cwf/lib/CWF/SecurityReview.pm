@@ -24,7 +24,8 @@ use CWF::ReportPreserve qw(preserved_run_dir preserved_state);
 
 our @EXPORT_OK = qw(classify_text classify_dir
                     run_attribution ledger_state overwrite_licensed
-                    verdict_detail verdict_fault holds_verdict_fence);
+                    verdict_detail verdict_fault holds_verdict_fence
+                    grade_holds_open);
 
 # =============================================================================
 # Discovery-mode classification (CWF Task 274)
@@ -76,8 +77,8 @@ sub holds_verdict_fence {
 # report's one verdict (Task 305, c- D4), or undef when it has none.
 #
 # `count` is undef when it is absent (`no findings`) or UNREADABLE; `cause`
-# names the second. An unreadable count leaves `state` as it is: it matters only
-# at the round limit, where it sends the phase to the owner.
+# names the second. An unreadable count leaves `state` as it is; no agent close
+# accepts one.
 #
 # For `state: findings` the count must match the report's own numbered list:
 # the top-level `<n>. **...**` lines of its `## Findings` section, exactly 1..n.
@@ -109,21 +110,48 @@ sub verdict_detail {
             push @{ $d{security} }, $i + 0;
         }
     }
-    my ($nums, $why) = _findings_numbers($input);
-    return $bad->($why) unless $nums;
+    my ($list, $why) = _findings_list($input);
+    return $bad->($why) unless $list;
     return $bad->("the Findings list is not numbered 1 to $n")
-        unless "@$nums" eq join(' ', 1 .. $n);
+        unless join(' ', map { $_->{n} } @$list) eq join(' ', 1 .. $n);
     $d{count} = $n;
     return \%d;
 }
 
-# The numbers of the top-level `<n>. **` lines of the `## Findings` section, or
-# (undef, cause). The section runs from that heading to the next heading of
-# level 2 or above. Every fenced block is skipped, backtick or tilde: the same
-# independent length rule as _read_verdict, for the same reason.
-sub _findings_numbers {
+# A grade, up to its text. In the middle of a line the word alone is prose, so
+# there an objective or a weight must follow its colon.
+my $GRADE_RE = qr/
+    ^ [\s>*_+\#-]* Grade \b      # opening a line, after list, quote, heading or emphasis marks
+  | \b (?i: grade [*_]* : (?= [\s*_]* (?: useful | correct | simple | efficient | important | minor ) \b ) )
+/x;
+
+# grade_holds_open($report, $n) -> why finding $n's grade keeps its phase open
+# below the round limit (Task 338), or undef when it does not. A finding with no
+# grade is minor; a grade that is neither word, or a second one, is unreadable.
+sub grade_holds_open {
+    my ($report, $n) = @_;
+    my $unreadable = 'has a grade that cannot be read';
+    my ($list) = _findings_list($report);
+    my ($finding) = grep { $_->{n} == $n } @{ $list // [] };
+    return $unreadable unless $finding;
+    my @weights;
+    for my $line (@{ $finding->{lines} }) {
+        my (undef, @after) = split $GRADE_RE, $line, -1;
+        push @weights, @after;
+    }
+    return undef unless @weights;
+    return $unreadable if @weights > 1;
+    return 'is important' if $weights[0] =~ /\bimportant\b/i;
+    return $weights[0] =~ /\bminor\b/i ? undef : $unreadable;
+}
+
+# The findings of the `## Findings` section as [{ n, lines }], one for each
+# top-level `<n>. **` line, or (undef, cause). The section runs from that heading
+# to the next heading of level 2 or above. Every fenced block is skipped, backtick
+# or tilde: the same independent length rule as _read_verdict, for the same reason.
+sub _findings_list {
     my ($input) = @_;
-    my ($in, $found, $fch, $flen, @n) = (0, 0, '', 0);
+    my ($in, $found, $fch, $flen, @list) = (0, 0, '', 0);
     for my $line (split /\n/, defined $input ? $input : '', -1) {
         if ($flen) {
             $flen = 0 if $line =~ /^\s*(\Q$fch\E{3,})\s*$/ && length($1) >= $flen;
@@ -139,13 +167,15 @@ sub _findings_numbers {
             if ($lvl == 2 && lc $text eq 'findings') {
                 return (undef, 'more than one ## Findings section') if $found++;
                 $in = 1;
+                next;
             }
-            next;
         }
-        push @n, $1 + 0 if $in && $line =~ /^([0-9]{1,4})\.\s+\*\*/a;
+        next unless $in;
+        push @list, { n => $1 + 0, lines => [] } if $line =~ /^([0-9]{1,4})\.\s+\*\*/a;
+        push @{ $list[-1]{lines} }, $line if @list;
     }
     return (undef, 'no ## Findings section') unless $found;
-    return \@n;
+    return \@list;
 }
 
 # A line of three or more backticks and the `cwf-review` info string.

@@ -18,6 +18,8 @@ use CWFTest::Fixtures qw(write_file write_file_bytes must_read_bytes must_read_t
                          commit_all);
 use CWF::TaskState ();
 use CWF::Common ();
+use CWF::ReportPreserve ();
+use CWF::SecurityReview ();
 
 CWFTest::Fixtures::tap_utf8();
 
@@ -59,10 +61,12 @@ sub repo {
     return ($root, $dir, "$parent/task-1", $parent);
 }
 
-# A report with a numbered ## Findings list of $n and the count keys.
+# A report with a numbered ## Findings list of $n and the count keys; grades =>
+# each finding's last line.
 sub report {
     my ($n, $sec, %o) = @_;
-    my $list = join '', map { "$_. **finding $_**\nWhy.\n\n" } 1 .. $n;
+    my $list = join '', map { "$_. **finding $_**\nWhy.\n\n"
+                              . ($o{grades} ? "$o{grades}[$_ - 1]\n\n" : '') } 1 .. $n;
     return "# Report\n\nProse.\n\n## Findings\n\n$list```cwf-review\nstate: findings\n"
          . (defined $o{count} ? ($o{count} eq '' ? '' : "findings: $o{count}\n") : "findings: $n\n")
          . (defined $sec ? "security: $sec\n" : '') . "summary: s\n```\n";
@@ -134,17 +138,22 @@ sub stage {
     (in_repo($at, 'git', 'add', '--', $path))[0] == 0 or die "git add $path";
 }
 
-# The resolutions record of the latest round replaced by @flags (lens, n, res,
-# uid) and @sec ([lens, n]).
-sub put_flags {
-    my ($dir, $letter, $key, $flags, $sec) = @_;
+# A resolutions record of @flags (lens, n, res, uid) and @sec ([lens, n]).
+sub flags_record {
+    my ($letter, $key, $flags, $sec) = @_;
     my ($o, $why) = CWF::TaskState::compose_resolutions(task => '1', letter => $letter, key => $key,
         flags => [map { [$_->[0], CWF::TaskState::finding_key("$_->[0]-$_->[1]"), $_->[2], $_->[3]] }
                   @$flags],
         security => [map { [$_->[0], CWF::TaskState::finding_key("$_->[0]-$_->[1]")] } @{ $sec // [] }]);
     die "compose_resolutions: $why" unless defined $o;
+    return $o;
+}
+
+# The resolutions record of the latest round replaced.
+sub put_flags {
+    my ($dir, $letter, $key, $flags, $sec) = @_;
     my $path = "$dir/changeset-reviews/$STEP{$letter}[0]/$key/resolutions";
-    write_file_bytes($path, $o);
+    write_file_bytes($path, flags_record($letter, $key, $flags, $sec));
     stage($path);
 }
 
@@ -358,6 +367,200 @@ subtest 'D6: the judged weight is warned about, never refused' => sub {
     ($rc, $o, $e) = flag($wr, 'f', $wk, 'robustness-2', '--resolution=applied');
     isnt($rc, 0, 'a raised finding re-flagged applied: refused');
     unlike($e, qr/warning:/, '...with no warning');
+    done_testing;
+};
+
+# ---- Task 338: a round of minor fixes closes its phase below the limit ---------
+
+# The decision for one round made here: %$reports maps a lens to its body, or to
+# a state with no findings. The records go in as seals, so no round is run.
+#   author => {lens => [lines]}, mangle => sub($octets) for robustness's kept
+#   report (undef: no file), rounds => n, count => 'unreadable', unsealed => 1:
+#   the round's seal does not pass
+my $made = 0;
+sub decide {
+    my ($dir, $letter, $reports, $flags, %o) = @_;
+    my $family = CWF::TaskState::round_family($letter, $dir);
+    my $phase  = CWF::TaskState::round_phase($family, $letter);
+    my $key = ('a' x 12) . '-' . (1797000000 + ++$made);
+    my $run = "$dir/" . CWF::Common::preserved_rel(family => $family, phase => $phase, key => $key);
+    my %rec = (limit => 3, lens_order => [sort keys %$reports]);
+    for my $lens (@{ $rec{lens_order} }) {
+        my $body = $reports->{$lens};
+        if ($body !~ /\n/) { $rec{lenses}{$lens} = $body; next }
+        my $kept = CWF::ReportPreserve::compose_header({ family => $family, phase => $phase, task_num => '1',
+            rev => 'a' x 40, key => $key, over_cap => 'no', version => '2.2' }, $lens, 'findings') . "\n$body";
+        my $d = CWF::SecurityReview::verdict_detail($body);
+        $rec{lenses}{$lens} = 'findings';
+        $rec{lens_detail}{$lens} = { count => ($o{count} ? undef : $d->{count}), security => $d->{security},
+                                     body => CWF::ReportPreserve::body_bound($kept) };
+        my $lines = join '', map { "- $_\n" } @{ $o{author}{$lens} // [] };
+        $kept =~ s/(# Author Response\n)/$1$lines/;
+        $kept = $o{mangle}->($kept) if $o{mangle} && $lens eq 'robustness';
+        write_file_bytes("$run/$lens.md", $kept) if defined $kept;
+    }
+    write_file_bytes("$run/resolutions", flags_record($letter, $key, $flags, $o{security})) if $flags;
+    my ($file) = glob("$dir/$letter-*.md");
+    my $seal = { kind => 'review', phase => $letter, key => $key, record => \%rec, pass => $o{unsealed} ? 0 : 1,
+                 $o{unsealed} ? (problem => 'lens security is missing') : () };
+    return CWF::TaskState::limit_decision($dir, $family, $letter, $file, records_only => 1,
+                                          seals => [($seal) x ($o{rounds} // 1)]);
+}
+# A report whose findings end in these grade lines ('' for none).
+sub graded {
+    my ($sec, @grades) = @_;
+    return report(scalar @grades, $sec, grades => \@grades);
+}
+my ($MINOR, $BIG) = ('Grade: Correct, minor', 'Grade: Correct, important');
+my $applied = [['robustness', 1, 'applied']];
+
+subtest 'a round of minor fixes closes its phase (TC-3)' => sub {
+    my (undef, $d) = repo();
+    my $one = { robustness => graded(undef, $MINOR), security => 'no findings' };
+    for my $l (qw(b c d f)) {
+        my ($ans, $x) = decide($d, $l, $one, $applied);
+        is($ans, 'agent-close', "$l-: a first round closes it") or diag explain $x;
+    }
+    for my $r (['no grade at all',      { robustness => graded(undef, '') }, $applied],
+               ['a weight of minor',    $one, $applied, author => { robustness => ["robustness-1: applied $DASH minor; ok"] }],
+               ['a reason with no weight', $one, $applied, author => { robustness => ["robustness-1: applied $DASH fixed"] }],
+               ['two author lines',     $one, $applied,
+                author => { robustness => [("robustness-1: applied $DASH important; x") x 2] }],
+               ['a stray grade in a privacy report', { privacy => graded(undef, $BIG) }, [['privacy', 1, 'applied']]],
+               ['an important one declined', { robustness => graded(undef, $MINOR, $BIG) },
+                [@$applied, ['robustness', 2, 'declined']]],
+               ['an important one in the backlog', { robustness => graded(undef, $MINOR, $BIG) },
+                [@$applied, ['robustness', 2, 'backlog', $UID]]]) {
+        my ($name, @args) = @$r;
+        my ($ans, $x) = decide($d, 'f', @args);
+        is($ans, 'agent-close', $name) or diag explain $x;
+    }
+    my ($ans, $x) = decide($d, 'f', { robustness => graded(undef, $BIG) }, $applied, rounds => 3);
+    is($ans, 'agent-close', 'at the limit an important fix still closes it (TC-6)');
+    done_testing;
+};
+
+subtest 'every other round leaves it open, and says why (TC-4)' => sub {
+    my (undef, $d) = repo();
+    my $ok = graded(undef, $MINOR);
+    my @rows = (
+        ['an important grade',  { robustness => graded(undef, $BIG) }, $applied, {}, qr/\Arobustness-1 is important\z/],
+        ['the second finding',  { robustness => graded(undef, $MINOR, $BIG) },
+         [@$applied, ['robustness', 2, 'applied']], {}, qr/\Arobustness-2 is important\z/],
+        ['an unreadable grade', { robustness => graded(undef, 'Grade: Correct, moderate') }, $applied, {},
+         qr/\Arobustness-1 has a grade that cannot be read\z/],
+        ["the author's weight", { robustness => $ok }, $applied,
+         { author => { robustness => ["robustness-1: applied $DASH Important; it loses data"] } },
+         qr/\Arobustness-1 is important\b.*author/],
+        ["the author's weight on privacy", { privacy => $ok }, [['privacy', 1, 'applied']],
+         { author => { privacy => ["privacy-1: applied $DASH important; a name"] } }, qr/\Aprivacy-1 is important/],
+        ['a body changed since', { robustness => graded(undef, $BIG) }, $applied,
+         { mangle => sub { $_[0] =~ s/Correct, important/Correct, minor/r } }, qr/robustness-1.*report cannot be read/],
+        ['no report',           { robustness => $ok }, $applied, { mangle => sub { undef } },
+         qr/robustness-1.*report cannot be read/],
+        ['not UTF-8',           { robustness => $ok =~ s/Why/W\xffy/r }, $applied, {},
+         qr/robustness-1.*report cannot be read/],
+        ['a security finding by lens', { security => $ok }, [['security', 1, 'applied']], {}, qr/security-1.*security finding/],
+        ['... by the reviewer', { robustness => graded(1, $MINOR) }, $applied, {}, qr/robustness-1.*security finding/],
+        ['... by the author',   { robustness => $ok }, $applied, { security => [['robustness', 1]] },
+         qr/robustness-1.*security finding/],
+        ['a raised finding',    { robustness => graded(undef, $MINOR, $MINOR) },
+         [@$applied, ['robustness', 2, 'raised']], {}, qr/robustness-2/],
+        ['a round that does not pass', { robustness => $ok }, $applied, { unsealed => 1 },
+         qr/\Athe round does not pass: lens security is missing\z/],
+        ['a lens with no verdict', { robustness => $ok, security => 'error' }, $applied, {}, qr/security error/],
+        ['a count that cannot be read', { robustness => $ok }, $applied, { count => 'unreadable' }, qr/lens robustness/],
+    );
+    for my $r (@rows) {
+        my ($name, $reports, $flags, $o, $why) = @$r;
+        my ($ans, $x) = decide($d, 'f', $reports, $flags, %$o);
+        is($ans, 'not-at-limit', $name);
+        like($x->{why} // '(none)', $why, "$name: the reason");
+        unlike($x->{why} // '', qr/\n/, "$name: on one line");
+    }
+    my $two = { robustness => graded(undef, $MINOR, $MINOR) };
+    is_deeply([decide($d, 'f', $two, $applied)], ['not-at-limit', { labels => ['robustness-2'] }],
+              'a missing flag is named, so control can ask for it');
+    is_deeply([decide($d, 'f', $two, undef)], ['not-at-limit', { labels => ['robustness-1', 'robustness-2'] }],
+              'no flags at all: both are named');
+    done_testing;
+};
+
+# A count that cannot be read costs another round when a fix gives it something to
+# review; with nothing applied the window would be empty.
+subtest 'a declined flag beside an unreadable count (Task 338)' => sub {
+    my %rec = (lenses => { robustness => 'findings', improvements => 'findings' },
+               lens_detail => { robustness => { count => undef, security => [] },
+                                improvements => { count => 1, security => [] } });
+    my $f = sub { { lens => $_[0], finding => CWF::TaskState::finding_key("$_[0]-1"), resolution => $_[1] } };
+    my $route = sub { CWF::TaskState::_declined_round_route(\%rec, { security => {} }, [@_], {}) };
+    is($route->($f->('improvements', 'declined'), $f->('robustness', 'applied')), 'fix', 'another round');
+    is($route->($f->('improvements', 'declined'), $f->('robustness', 'raised')), 'owner', 'a raised one: the owner');
+    is($route->($f->('improvements', 'declined'), $f->('robustness', 'backlog')), 'owner', 'nothing applied: the owner');
+    done_testing;
+};
+
+subtest 'no reason where today\'s rule decides alone (TC-5, TC-7)' => sub {
+    my (undef, $d) = repo();
+    my $two = { robustness => graded(undef, $BIG, $BIG) };
+    for my $r (['g-',            'g', { security => 'no findings', 'best-practice' => graded(undef, $MINOR) },
+                [['best-practice', 1, 'applied']]],
+               ['a clean round', 'f', { robustness => 'no findings' }, undef],
+               ['all backlog',   'f', $two, [['robustness', 1, 'backlog', $UID], ['robustness', 2, 'backlog', $UID]]],
+               ['all declined',  'f', $two, [['robustness', 1, 'declined'], ['robustness', 2, 'declined']]],
+               ['one of two in the backlog, the other with no flag', 'f', $two, [['robustness', 1, 'backlog', $UID]]]) {
+        my ($name, @args) = @$r;
+        is_deeply([decide($d, @args)], ['not-at-limit'], $name);
+    }
+    done_testing;
+};
+
+# A real round, its close, and what the next phase's reviewers are told.
+subtest 'the next reviewers hear of an early close (TC-8, TC-10)' => sub {
+    my ($r, $d, $s, $p) = repo();
+    chdir $r or die;
+    my @set = map { lc } @{ CWF::TaskState::expected_lenses('f', 1) };
+    my $clean = "# R\n\nNothing.\n\n```cwf-review\nstate: no findings\nsummary: s\n```\n";
+    write_file("$r/tools/x.sh", "#!/bin/sh\necho 1\n");
+    commit_all($r, 'code');
+    my $key = round($r, $d, $s, $p, 'f', { (map { $_ => $clean } @set, 'privacy'), robustness => graded(undef, $MINOR) });
+    my $control = sub { (in_repo($r, "$HELPERS/workflow-manager.d/control", '--current-phase=f-implementation-exec',
+                                 '--task-num=1'))[1] };
+    like($control->(), qr/record a flag for each finding/, 'control asks for the flag first');
+    my ($rc, $o, $e) = flag($r, 'f', $key, 'robustness-1', '--resolution=applied');
+    is($rc, 0, 'flagged') or diag "$o$e";
+    like($control->(), qr/\Acontinue\nagent close: .*commit the phase.*then apply the fixes/, 'then says to commit, then fix');
+    my $task = { full_path => $d, num => '1' };
+    is_deeply([CWF::Seal::closure($task, 'f')], [], 'the closing gate accepts it (TC-3)');
+    write_file("$r/tools/x.sh", "#!/bin/sh\necho early\n");
+    my ($cause, $route) = CWF::Seal::closure($task, 'f');
+    like($cause // '', qr/work changed since the last review/, 'a fix made too early is refused (TC-9)');
+    like($route // '', qr/cwf-seal work.*run a review round/, '...and sent to another round');
+    write_file("$r/tools/x.sh", "#!/bin/sh\necho 1\n");
+    my $file = "$d/f-implementation-exec.md";
+    write_file($file, must_read_text($file) =~ s/\*\*Status\*\*: In Progress/**Status**: Finished/r);
+    commit_all($r, 'Task 1: Complete implementation exec phase');
+    my (undef, $walk) = in_repo($r, "$HELPERS/workflow-manager", 'status', '1', '--workflow');
+    like($walk, qr/AGENT-CLOSED \(round \Q$key\E; fixed unreviewed 1/, 'the status walk shows the close');
+    write_file("$r/tools/x.sh", "#!/bin/sh\necho 2\n");
+    commit_all($r, 'the fix');
+    my $notes = sub {
+        my ($prc, $po, $pe) = in_repo($r, "$HELPERS/security-review-changeset", '--phase-stem=testing-exec', '--task-num=1');
+        die "producer exited $prc: $pe" if $prc;
+        my ($path) = $po =~ /wrote \d+ lines to (\S+)/ or die $po;
+        my $text = must_read_text($path);
+        like($text, qr/no round has checked their fixes/, 'the legend says what the note asks for');
+        return [$text =~ /^# (note agent-closed .*)$/mg];
+    };
+    my $run = "implementation-guide/1-feature-rounds/changeset-reviews/implementation-exec/$key";
+    is_deeply($notes->(), ["note agent-closed f $run none"], 'the note names the phase and the round');
+    my $kept = must_read_bytes("$r/$run/robustness.md");
+    write_file_bytes("$r/$run/robustness.md", $kept =~ s/Why/Who/r);
+    is_deeply($notes->(), ['note agent-closed undetermined f'], 'a report changed since: undetermined');
+    write_file_bytes("$r/$run/robustness.md", $kept);
+    unlink "$r/$run/resolutions" or die;
+    is_deeply($notes->(), ['note agent-closed undetermined f'], 'the flags lost since: undetermined');
+    chdir $root or die;
     done_testing;
 };
 

@@ -51,10 +51,11 @@ MAP's agents are as below; what changes:
    only through a new round (see
    [Late reports](security-review.md#late-reports-held-task-318)).
 7. **Resolve every finding, then follow `control`** — the skill's Step 8a, in every reviewed
-   phase. At the [round limit](../glossary.md#round-limit), `control` answers `continue`
-   (flag each finding, commit the phase, then apply the fixes, which the next reviewed
-   phase's review covers: an [agent close](../glossary.md#agent-close)) or
-   `ask-user`, naming the owner condition.
+   phase. Flag every finding before fixing any: `control` then says whether to fix them and
+   run another round, or to commit the phase first and fix them after that (an [agent
+   close](../glossary.md#agent-close): every fix is minor, or the [round
+   limit](../glossary.md#round-limit) is reached). It answers `ask-user`, naming the
+   condition, when the owner must decide.
 
 The round limit is `phase_config.<plan_type>-plan.max_review_rounds`, else
 `phase_config.review.max_review_rounds`, else 3 ([Configuration](../workflow/versioning-standard.md#configuration)). Everything
@@ -880,8 +881,8 @@ line has no weight, and re-running it once the line is written replaces the flag
 
 **Where findings are flagged** (v2.1 `d-` and `g-`; every reviewed phase of a v2.2
 task), the line is the *why* of the flag `cwf-record-finding-resolution` records for
-the same label, and the closure gate reads the flag: `applied` (fixed; the next round
-reviews it), `declined` (weighed and not worth fixing), `backlog <UID>` (clearly out of
+the same label, and the closure gate reads the flag: `applied` (to be fixed when `control`
+says), `declined` (weighed and not worth fixing), `backlog <UID>` (clearly out of
 scope; the entry is created first) or `raised` (an important, truly ambivalent finding,
 or the security exception; the [flag](../glossary.md#flag) entry is the one
 statement of when to raise). Weigh each finding first ([Weighing a finding](#weighing-a-finding)).
@@ -915,13 +916,15 @@ solves is probably wrong. For each finding of a `findings` lens, in this order:
    `raised`, never `declined`.
 3. **Is its weight right?** Take the reviewer's grade (`Grade: <Objective>,
    important|minor`) and judge `important` or `minor`; a change states why. A security
-   finding's weight is never lowered; a privacy finding is not sized.
+   finding's weight is never lowered; a privacy finding is not sized. Your `important`
+   on an applied finding keeps the phase open for another round; your `minor` does not
+   undo a reviewer's `important` ([agent close](../glossary.md#agent-close)).
 4. **What does the fix gain and cost, against doing nothing?** Check all four objectives
    and name the ones the fix moves. The cost includes the chance the fix is wrong, named
    specifically (what it could break, checked against the code it relies on), and the
-   review round an `applied` opens, or, at the round limit, a fix that lands unreviewed
-   in this phase (in `g-`, never reviewed). If the fix is more complex than the problem,
-   that is the answer.
+   review round an `applied` opens, or, in an agent close, a fix that lands unreviewed
+   in this phase (in `g-` at the round limit, never reviewed). If the fix is more complex
+   than the problem, that is the answer.
 5. **Is there a simpler way to meet the concern?** Prefer one that removes the failure
    mode rather than guarding it, and one that fits the other components or lasts.
    When the fix adds a requirement, a case or a guard, its Author Response line says what
@@ -998,8 +1001,11 @@ changeset window:
 Author finding <n> (round <run key>): security: yes|no; <weight>; <issue>; <how resolved>
 ```
 
-- **Below the round limit**: fix it; the edit is work after the tip seal, so the next
-  round reviews it, the security lens included.
+- **Below the round limit, an important or a security issue**: fix it, whatever `control`
+  answers; the edit is work after the tip seal, so the next round reviews it, the
+  security lens included.
+- **Below the round limit, a minor one**: fix it with the round's other fixes, when
+  `control` says to. When the round has none, the fix opens another round.
 - **At the round limit, a round with findings**: commit the phase (the agent close),
   then make a non-security fix; the next reviewed phase's review covers it. In `g-` no
   reviewed phase follows, so an applied fix goes to the owner.

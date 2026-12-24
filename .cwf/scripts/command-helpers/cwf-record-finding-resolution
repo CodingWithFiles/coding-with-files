@@ -6,8 +6,9 @@
 # The author judges each finding of the phase's latest review round and records
 # the judgement as a flag, which is all the closure gate reads:
 #
-#   applied  the finding derives from a task requirement and is fixed; the fix
-#            round (the next review round) reviews it
+#   applied  the finding derives from a task requirement and is to be fixed when
+#            control says; the next round reviews the fix, or the next phase's
+#            after an agent close
 #   backlog  it does not, and is clearly out of scope; its BACKLOG.md entry is
 #            created first, and named by UID
 #   raised   the owner decides; when to raise is the glossary's flag entry
@@ -35,7 +36,7 @@ use CWF::TaskState qw(phase_round_records round_family resolves_findings compose
                       resolutions_read resolutions_path finding_key backlog_uids known_to_git
                       at_limit is_security_finding round_phase review_wf_file
                       round_labels counted_rounds);
-use CWF::ReportPreserve qw(author_response_line);
+use CWF::ReportPreserve qw(author_response_line judged_weight);
 use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
 use CWF::DirWalk qw(in_dir);
 use CWF::Backlog ();
@@ -159,7 +160,7 @@ my $weight_why;
 if (defined $res) {
     # The label names a finding of the round (Task 312.3, c- DD3), so a typo is
     # refused now rather than routed to the owner at closure. A lens whose count
-    # cannot be read refuses `declined` only; the gate sends that lens to the owner.
+    # cannot be read refuses `declined` only.
     my ($labels, $uncounted) = round_labels($rec);
     # A lens that reported no findings has none to resolve: a flag there could
     # only be a typo, and a gate would read it as naming no finding.
@@ -260,10 +261,10 @@ if (defined $res) {
     if (($res eq 'applied' || $res eq 'declined') && $lens ne 'privacy') {
         my $no_weight  = 'the reason does not start with important or minor';
         my $other_verb = $line && "it says '$line->{verb}', not $res";
-        $weight_why = !$line                                        ? $lwhy
-                    : $line->{verb} ne $res                         ? $other_verb
-                    : $line->{reason} !~ /\A(?:important|minor)\b/a ? $no_weight
-                    :                                                 undef;
+        $weight_why = !$line                                   ? $lwhy
+                    : $line->{verb} ne $res                    ? $other_verb
+                    : !defined judged_weight($line->{reason}) ? $no_weight
+                    :                                            undef;
     }
     if (my ($was) = grep { $_->[0] eq $lens && $_->[1] eq $finding } @flags) {
         refuse("finding $lens/$finding was raised for the owner; only the owner's waiver"
@@ -339,15 +340,16 @@ cwf-record-finding-resolution - record how one review finding is resolved
 
 Records one flag in the C<resolutions> record of the phase's latest review round
 (C<d-> plan review, C<g-> testing exec), and stages it. The closure gate reads the
-flags: every C<findings> lens needs at least one, and closes only when every flag
-is C<backlog> with its entry in C<BACKLOG.md>, or the owner waived the round. A
-round holding a C<declined> flag closes when every finding is C<declined> or
-C<backlog> with its entry.
+flags: a round closes its phase when every finding is C<declined>, or C<backlog>
+with its entry in C<BACKLOG.md>, or by an agent close
+(C<.cwf/docs/glossary.md#agent-close>).
 
 =over 4
 
-=item B<applied> — the finding derives from a task requirement and is fixed. The
-fix round (re-running the review step) reviews it.
+=item B<applied> — the finding derives from a task requirement and is to be fixed
+when C<workflow-manager control> says. When every fix of the round is minor it ends the phase
+(C<.cwf/docs/glossary.md#agent-close>); otherwise the fix round (re-running the
+review step) reviews it.
 
 =item B<backlog> — it does not, and is clearly out of scope. Create the
 C<BACKLOG.md> entry first and pass its UID; C<BACKLOG.md> is staged with the flag.
@@ -377,10 +379,11 @@ C<< ; reversal: none >> or C<< ; reversal: <lens>-<n> of round <k> >>
 are checked. C<raised> and C<--security> alone are not
 gated.
 
-At the round limit (C<.cwf/docs/glossary.md#round-limit>) an C<applied> flag
-means the fix is made after the checkpoint commit and the next reviewed phase
-reviews it. In C<g->, which nothing follows, C<applied> on a security finding is
-refused here, and on any other finding the limit decision puts it to the owner.
+When C<control> answers C<agent close>, the fix is made after the checkpoint
+commit and the next reviewed phase reviews it. In C<g->, which nothing follows,
+C<applied> at the round limit (C<.cwf/docs/glossary.md#round-limit>) on a security
+finding is refused here, and on any other finding the limit decision puts it to
+the owner.
 
 For C<applied> and C<declined>, on any lens but C<privacy>, the finding's Author
 Response line should begin its reason with the judged weight, C<important> or

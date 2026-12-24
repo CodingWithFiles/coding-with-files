@@ -964,7 +964,7 @@ sub _closure {
         my ($wf, $why) = CWF::TaskState::review_wf_file($ctx->{dir}, family => $family,
             phase => CWF::TaskState::round_phase($family, $letter));
         die "the phase file of $letter cannot be found ($why)\n" unless defined $wf;
-        # At the round limit the limit decision answers, as control does (c- D6, FR8).
+        # The limit decision answers first, as control does (c- D6, FR8).
         # At a commit, the rounds and BACKLOG.md as of that commit: a later
         # phase's waiver, or a retired entry, does not reopen this one.
         my @as_of = defined $at ? (commit => $at) : ();
@@ -983,10 +983,13 @@ sub _closure {
             if $ans eq 'flags-pending';
         my @r = $ans eq 'agent-close' ? ()
               : CWF::TaskState::finding_resolution_refusal($wf, $letter, seal => $seal, root => $ctx->{root}, @as_of);
+        my $fix = ref $r[1] && ($r[1]{route} // '') eq 'fix' && !($d && $d->{labels});    # as owner_question
         return ("the last round has unresolved findings ($r[0]"
-                . (ref $r[1] && $r[1]{route} ? ", route $r[1]{route}" : '') . ')',
-                $also . 'record a flag for each finding (cwf-record-finding-resolution), or the owner waives: '
-                . $waive) if @r;
+                . (ref $r[1] && $r[1]{route} ? ", route $r[1]{route}" : '')
+                . ($d && defined $d->{why} ? ": $d->{why}" : '') . ')',
+                $also . ($fix ? 'apply the fixes, commit them (cwf-seal work) and run a review round'
+                              : 'record a flag for each finding (cwf-record-finding-resolution)')
+                . ", or the owner waives: $waive") if @r;
     }
     my $is_j = $o{squash} || $letter eq 'j';
     my $j_tip = $is_j && $seal && $seal->{phase} eq 'j';

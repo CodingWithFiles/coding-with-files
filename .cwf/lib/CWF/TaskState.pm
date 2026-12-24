@@ -2666,8 +2666,9 @@ C<raised> flag, or an open flag that is not C<applied>), C<fix> (every open flag
 is C<applied>). A round holding a C<declined> (or legacy C<dropped>) flag is
 judged per finding instead: every finding of C<round_labels> flagged, each
 C<declined> (never a security finding) or C<backlog> with its entry, else
-C<owner> (an unmapped flag, an uncounted lens, C<raised>, a missing entry, a
-declined security finding), C<flag> or C<fix>, in that order. A verified Waived owner record naming the round clears both
+C<owner> (an unmapped flag, C<raised>, a missing entry, a declined security
+finding), C<flag> or C<fix>, in that order; an uncounted lens is C<fix> when any
+flag is C<applied>, else C<owner>. A verified Waived owner record naming the round clears both
 classes. No round, or a latest round with no usable record, is the empty list:
 the other clauses govern those. A C<resolutions> record that is present but does
 not verify B<dies> naming its cause, as does an owner record that cannot be read.
@@ -2747,20 +2748,23 @@ sub _sealed_round {
 
 # The route for a below-limit round holding a decline, or undef when every
 # finding is settled. Owner first (fail closed), then flag, then fix: flagging
-# cannot clear an owner condition, so the author is not sent to flag first.
+# cannot clear an owner condition, so the author is not sent to flag first. A
+# lens whose count cannot be read takes another round when an applied flag gives
+# that round something to review.
 sub _declined_round_route {
     my ($rec, $res, $flags, $uids) = @_;
     my ($label, $uncounted) = round_labels($rec);
-    return 'owner' if @$uncounted;
+    my %uncounted = map { $_ => 1 } @$uncounted;
     my %flagged;
     for my $f (@$flags) {
+        next if $uncounted{ $f->{lens} } && $f->{resolution} ne 'raised';
         my ($condition) = _flag_owner_cause($f, $label, $rec, $res, $uids);
         return 'owner' if defined $condition;
         $flagged{"$f->{lens} $f->{finding}"} = $f->{resolution};
     }
     return 'flag' if grep { !exists $flagged{$_} } keys %$label;
-    return 'fix'  if grep { $_ eq 'applied' } values %flagged;
-    return;
+    return 'fix'  if grep { $_->{resolution} eq 'applied' } @$flags;
+    return @$uncounted ? 'owner' : ();
 }
 
 # The owner checks one flag must pass in both gates, so the below-limit route
@@ -2805,7 +2809,7 @@ sub _flags_owed_round {
 
 The status walk's roll-up of one phase's review rounds (Task 302.5, FR11):
 C<(\@rounds, undef, $limit)> in run order, or C<(undef, 'enumeration-failed')>.
-C<$limit> is C<limit_decision>'s answer, or undef when not at the limit. Pure
+C<$limit> is C<limit_decision>'s answer, or undef when it is C<not-at-limit>. Pure
 over the records: it spawns no git. Croaks on a phase letter C<round_family>
 gives no family.
 
@@ -3052,8 +3056,9 @@ C<third_round_refusal>'s answer (or dies).
 
 =item * route C<flag> → C<continue> / record a flag for each finding
 
-=item * route C<fix> → C<continue> / fix round, when another round may open;
-otherwise C<ask-user> / owner-choice naming the stop or the failed count
+=item * route C<fix> → C<continue> / fix round, when another round may open, with
+C<limit_decision>'s reason when it gave one, or record a flag when it names a finding
+with none; otherwise C<ask-user> / owner-choice naming the stop or the failed count
 
 =item * C<round-not-terminal> or route C<owner> → C<ask-user> / C<owner-choice:
 the owner waives the range (E<lt>classE<gt>)>
@@ -3067,7 +3072,7 @@ it cannot read.
 
 sub owner_question {
     my ($dj, $dj_err, $third, $ld) = @_;
-    # At the round limit (Task 305, c- D7), limit_decision's answer decides.
+    # Any answer of limit_decision's but `not-at-limit` decides (Task 305, c- D7).
     if ($ld && @$ld && $ld->[0] ne 'not-at-limit') {
         my ($ans, $d) = @$ld;
         return ['continue', 'agent close: flag each finding (applied, declined, or backlog), then '
@@ -3090,12 +3095,18 @@ sub owner_question {
     return undef unless $dj && @$dj && defined $dj->[0];
     my ($class, $detail) = @$dj;
     my $route = ($detail && $detail->{route}) // 'owner';
-    return ['continue', 'record a flag for each finding (cwf-record-finding-resolution)']
+    # Below the limit (Task 338): what limit_decision says keeps the phase open.
+    my $open = $ld && $ld->[1] || {};
+    $route = 'flag' if $route eq 'fix' && $open->{labels};
+    return ['continue', 'record a flag for each finding (cwf-record-finding-resolution)'
+                      . ($open->{labels} ? '; still to flag: ' . _one_cause(join ', ', @{ $open->{labels} }) : '')]
         if $route eq 'flag';
     if ($route eq 'fix') {
         my ($stop, $sd) = eval { $third->() };
         $stop = 'count-failed' if $@;
-        return ['continue', 'fix round: re-run Step 8'] unless defined $stop;
+        return ['continue', 'apply the fixes, then re-run Step 8 (fix round)'
+                          . (defined $open->{why} ? ': ' . _one_cause($open->{why}) : '')]
+            unless defined $stop;
         return ['ask-user', 'fix the round limit: ' . _one_cause(_round_limit_problem($sd))]
             if $stop eq REFUSAL_ROUND_LIMIT_INVALID;
         $class = $stop eq 'count-failed' ? 'third-round count failed'
@@ -3398,7 +3409,8 @@ sub counted_rounds {
 
 =head2 limit_decision($task_dir, $family, $letter, $file_path, %opt)
 
-The one decision at the round limit (Task 305, c- D1, D6): C<('not-at-limit')>,
+The one decision on whether a round ends its phase, at the round limit (Task 305,
+c- D1, D6) and below it (Task 338): C<('not-at-limit')>,
 C<('flags-pending', {labels})>, C<('agent-close', {round, fixed, declined})> or
 C<('owner', {condition, detail})>, the first owner condition that holds. Every
 failure is an C<owner> answer with a one-line C<detail>: condition C<uncountable>
@@ -3419,6 +3431,13 @@ writes nothing (C<validate>). Any other C<%opt> key dies.
 A clean round at the limit, or a binding owner waiver, is C<not-at-limit>: the
 existing rules govern both.
 
+Below the limit, in b-, c-, d- and f-, the answer is C<agent-close> when the round
+led to a fix and every fix is minor (C<.cwf/docs/glossary.md#agent-close>), else
+C<not-at-limit>. That carries C<{labels}>, the findings with no flag, or C<{why}>,
+one line naming what else keeps the phase open, unless the round applied and raised
+nothing and every reviewer with findings has a flag. Below the limit no failure is ever an
+C<owner> answer: it means another round.
+
 =cut
 
 sub limit_decision {
@@ -3430,14 +3449,77 @@ sub limit_decision {
         my ($e, $condition) = _at_limit_failure($@);
         return ('owner', {condition => $condition, detail => _one_cause($e)});
     }
-    return ('not-at-limit') unless $at;
-    my @r = eval { _limit_decision(task_dir => $task_dir, family => $family, letter => $letter,
-                                   file_path => $file_path, records_only => $opt{records_only},
-                                   commit => $opt{commit},
-                                   closed_under_old_rule => $opt{closed_under_old_rule}, count => $c) };
+    my %arg = (task_dir => $task_dir, family => $family, letter => $letter,
+               file_path => $file_path, records_only => $opt{records_only},
+               commit => $opt{commit},
+               closed_under_old_rule => $opt{closed_under_old_rule}, count => $c);
+    unless ($at) {
+        return ('not-at-limit') unless $letter =~ /\A[bcdf]\z/ && $c && $c->{counted};
+        my @r = eval { _below_limit(%arg) };
+        return $@ ? ('not-at-limit', {why => _one_cause($@)}) : @r;
+    }
+    my @r = eval { _limit_decision(%arg) };
     return ('owner', {condition => 'unreadable', detail => _one_cause($@)}) if $@;
     $r[1]{detail} = _one_cause($r[1]{detail}) if $r[0] eq 'owner';
     return @r;
+}
+
+# Below the limit (Task 338): the limit's own checks, with one before them (did
+# the round lead to a fix?) and one after (is every fix minor?). Dies when a
+# record cannot be read; the caller keeps the phase open.
+sub _below_limit {
+    my (%arg) = @_;
+    my ($task_dir, $family, $letter) = @arg{qw(task_dir family letter)};
+    my $latest = $arg{count}{counted_runs}[-1];
+    my $rec = $latest->{record};
+    my ($res) = resolutions_read($task_dir, family => $family, letter => $letter, key => $latest->{key});
+    if ($rec && $res) {
+        my %has = map { $_->{lens} => 1 } @{ $res->{flags} };
+        return ('not-at-limit')
+            unless (grep { $rec->{lenses}{$_} eq 'findings' && !$has{$_} } keys %{ $rec->{lenses} })
+                || (grep { $_->{resolution} =~ /\A(?:applied|raised)\z/ } @{ $res->{flags} });
+    }
+
+    my ($ans, $d) = _limit_decision(%arg, any_limit => 1);
+    return ('not-at-limit', {labels => $d->{labels}}) if $ans eq 'flags-pending';
+    return ('not-at-limit', $d ? {why => limit_owner_text($d->{condition}) . ": $d->{detail}"} : ())
+        if $ans ne 'agent-close';
+    # The closing gate judges the tip, which such a round is not.
+    return ('not-at-limit', {why => "the round does not pass: $latest->{seal}{problem}"}) unless $latest->{seal}{pass};
+    return ('not-at-limit', {why => "$d->{security}[0] is a security finding"}) if @{ $d->{security} };
+
+    require CWF::ReportPreserve;
+    require CWF::SecurityReview;
+    my %report;
+    for my $f (@{ $d->{applied} }) {
+        my ($lens, $n) = @$f;
+        my $label = "$lens-$n";
+        my $bound = $rec->{lens_detail}{$lens}{body};
+        my $r = $report{$lens} //= _kept_report($task_dir, $family, $letter, $latest->{key}, $lens, $bound)
+            // return ('not-at-limit', {why => "$label: its report cannot be read"});
+        # Privacy findings are not weighed by their reviewer.
+        my $holds = $lens eq 'privacy' ? undef
+                  : CWF::SecurityReview::grade_holds_open($r->{body}, $n);
+        return ('not-at-limit', {why => "$label $holds"}) if defined $holds;
+        my ($line) = CWF::ReportPreserve::author_response_line($r->{octets}, $label, $bound);
+        return ('not-at-limit', {why => "$label is important, by its author's weight"})
+            if $line && (CWF::ReportPreserve::judged_weight($line->{reason}) // '') eq 'important';
+    }
+    return ($ans, $d);
+}
+
+# A kept report as { octets, body }, its body still the one the round recorded;
+# undef when it cannot be read or is not.
+sub _kept_report {
+    my ($task_dir, $family, $letter, $key, $lens, $bound) = @_;
+    my $path = CWF::Common::preserved_report_path($task_dir, $family, round_phase($family, $letter),
+                                                  $key, $lens) // return undef;
+    my ($octets) = CWF::IO::read_bytes($path);
+    return undef unless defined $octets;
+    my (undef, $to) = CWF::ReportPreserve::author_response_region($octets, $bound);
+    return undef unless defined $to;
+    my $body = eval { decode_text(substr($octets, $to), 'the report') };
+    return defined $body ? { octets => $octets, body => $body } : undef;
 }
 
 # The owner condition's text, in glossary terms: the one lookup, one fallback.
@@ -3446,10 +3528,12 @@ sub limit_owner_text {
     return $LIMIT_OWNER_TEXT{ $condition // '' } // 'an unknown condition';
 }
 
+# any_limit => 1 skips the checks of the limit's value, which mean nothing
+# below it. agent-close also carries `applied`, the applied findings as [lens, n].
 sub _limit_decision {
     my (%arg) = @_;
     check_named_args('_limit_decision', \%arg, [qw(task_dir family letter file_path count)],
-                     [qw(records_only closed_under_old_rule commit)]);
+                     [qw(records_only closed_under_old_rule commit any_limit)]);
     my ($task_dir, $family, $letter, $file_path, $records_only, $c, $closed_old)
         = @arg{qw(task_dir family letter file_path records_only count closed_under_old_rule)};
     my $owner = sub { ('owner', {condition => $_[0], detail => $_[1]}) };
@@ -3474,12 +3558,14 @@ sub _limit_decision {
     }
 
     # Step 2: the limit recorded, at least 3, and the first round's.
-    return $owner->('limit', "round $latest->{key} records no limit") unless defined $rec->{limit};
-    return $owner->('limit', "round $latest->{key} records limit $rec->{limit}, below 3")
-        if $rec->{limit} < 3;
-    return $owner->('limit', "the first round recorded limit "
-                             . ($frec->{limit} // 'none') . ", the latest $rec->{limit}")
-        unless defined $frec->{limit} && $frec->{limit} == $rec->{limit};
+    unless ($arg{any_limit}) {
+        return $owner->('limit', "round $latest->{key} records no limit") unless defined $rec->{limit};
+        return $owner->('limit', "round $latest->{key} records limit $rec->{limit}, below 3")
+            if $rec->{limit} < 3;
+        return $owner->('limit', "the first round recorded limit "
+                                 . ($frec->{limit} // 'none') . ", the latest $rec->{limit}")
+            unless defined $frec->{limit} && $frec->{limit} == $rec->{limit};
+    }
 
     # Step 4: every lens a verdict. (Steps 3 and 8-10 went with Task 324: a
     # change after the round is the closure gate's, against the seal.)
@@ -3495,7 +3581,7 @@ sub _limit_decision {
 
     # Steps 6-7: the flags.
     my @flags = $res ? @{ $res->{flags} } : ();
-    my (%flagged, $fixed, $declined);
+    my (%flagged, $declined);
     for my $f (@flags) {
         my $k = "$f->{lens} $f->{finding}";
         my ($condition, $l) = _flag_owner_cause($f, \%label, $rec, $res, undef, $latest->{key});
@@ -3508,13 +3594,13 @@ sub _limit_decision {
             && (!$closed_old || is_security_finding($lens, $n, $rec, $res));
         $flagged{$k} = $f;
     }
-    my @sec_fixed;
+    my (@applied, @sec_fixed);
     for my $k (sort keys %flagged) {
         my ($lens, $n) = @{ $label{$k} };
         my $how = $flagged{$k}{resolution};
         my $sec = is_security_finding($lens, $n, $rec, $res);
         return $owner->('security', "$lens-$n is flagged backlog") if $sec && $how eq 'backlog';
-        $fixed++   if $how eq 'applied';
+        push @applied, [$lens, $n] if $how eq 'applied';
         $declined++ if _is_declined_resolution($how);
         push @sec_fixed, "$lens-$n" if $sec && $how eq 'applied';
     }
@@ -3535,8 +3621,9 @@ sub _limit_decision {
                   sort { $label{$a}[0] cmp $label{$b}[0] || $label{$a}[1] <=> $label{$b}[1] }
                   grep { !$flagged{$_} } keys %label;
     return ('flags-pending', {labels => \@missing}) if @missing;
-    return ('agent-close', {round => $latest->{key}, fixed => $fixed // 0, declined => $declined // 0,
-                            security => \@sec_fixed});
+    @applied = sort { $a->[0] cmp $b->[0] || $a->[1] <=> $b->[1] } @applied;
+    return ('agent-close', {round => $latest->{key}, fixed => scalar @applied, declined => $declined // 0,
+                            security => \@sec_fixed, applied => \@applied});
 }
 
 =head2 run_record_keys($task_dir, $letter, kind => 'migrated'|'discarded')

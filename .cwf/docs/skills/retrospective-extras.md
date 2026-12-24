@@ -46,8 +46,8 @@ in the retrospective, with its range:
   is doing its job and the changesets are too large.
 - **A review seal that does not pass** cannot end a phase: closure refuses until a
   later seal passes or the owner waives, so it needs no separate report.
-- **AGENT-CLOSED** — the agent closed the phase at its round limit ([agent
-  close](../glossary.md#agent-close)): its last fixes (`fixed unreviewed <n>`) were
+- **AGENT-CLOSED** — the agent closed the phase, on minor fixes or at its round limit
+  ([agent close](../glossary.md#agent-close)): its last fixes (`fixed unreviewed <n>`) were
   not reviewed in that phase, and `declined <n>` findings were not fixed. Check that
   the next reviewed phase's review covered those fixes, and read each decline's reason
   in its report. None follows `g-`, so a `g-` close is reported as unreviewed fixes.

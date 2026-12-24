@@ -342,8 +342,10 @@ subtest 'TC-5: after a j waiver' => sub {
 };
 
 # A fresh task at its round limit: three f rounds, each with one robustness
-# finding flagged applied (the third left unflagged). With $fail_last the third
-# round leaves its other lenses out, so its seal fails and the tip is round two.
+# finding flagged applied (the third left unflagged). The author weighs the first
+# two as important, or an early round would close the phase (Task 338). With
+# $fail_last the third round leaves its other lenses out, so its seal fails and
+# the tip is round two.
 sub limit_rounds {
     my ($fail_last, $letter) = @_;
     $letter //= 'f';
@@ -362,13 +364,16 @@ sub limit_rounds {
         $key = round($r2, $s2, $p2, $letter, { %rep, $lens => report(1) });
         my $kept = "$d2/changeset-reviews/$STEP{$letter}/$key/$lens.md";
         my $text = must_read_text($kept);
-        $text =~ s/(# Author Response\n)/$1\n- step-back: no \x{2014} same approach; reversal: none\n/
+        my $weight = $i < 3 ? "- $lens-1: applied \x{2014} important; it loses data\n" : '';
+        $text =~ s/(# Author Response\n)/$1\n- step-back: no \x{2014} same approach; reversal: none\n$weight/
             or die "no Author Response block in $kept";
         write_file($kept, $text);
         if ($i < 3) {
             my ($frc, $fo, $fe) = flag($r2, $letter, $key, "$lens-1", '--resolution=applied');
             is($frc, 0, "round $i: flagged") or diag "$fo$fe";
-            like((CWF::Seal::closure($t2, $letter))[0] // '', qr/route fix/, "round $i: below the limit, fix");
+            my ($cause, $route) = CWF::Seal::closure($t2, $letter);
+            like($cause // '', qr/route fix/, "round $i: below the limit, fix");
+            like($route // '', qr/\Aapply the fixes/, "round $i: ...and says so in $letter-");
         }
     }
     my ($rc, $o, $e) = flag($r2, $letter, $key, "$lens-1", '--resolution=applied');

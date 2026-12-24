@@ -47,7 +47,7 @@ allowed-tools:
 
 **Step 7**: Execute test cases systematically. Record PASS/FAIL, document failure details with reproduction steps, measure coverage. **Finish the work under review before Step 8**: code, docs and tests changed after the round are content no reviewer saw, and closure refuses them. The f- to j- phase files, round output and `BACKLOG.md` are outside the exec chain ([seal](../../../.cwf/docs/glossary.md#seal), **Chains**), so prose there may follow the round; anything else is work under review.
 
-**The fix round is Step 8 again.** After a round, apply the fixes, then re-run Step 8: its window starts at the chain's tip seal, so it reviews only the fixes. At the round limit the owner's route is a waiver. See [Content after the round](../../../.cwf/docs/skills/checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024).
+**The fix round is Step 8 again.** When `control` asks for one, apply the fixes, then re-run Step 8: its window starts at the chain's tip seal, so it reviews only the fixes. At the round limit the owner's route is a waiver. See [Content after the round](../../../.cwf/docs/skills/checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024).
 
 **Step 8 (Changeset Reviews — security + best-practice + privacy, run in PARALLEL)**:
 
@@ -189,7 +189,7 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 `--finding` is `<lens>-<n>`, the finding's number in its report (`security-1`) — never the reviewer's own text, which came from untrusted content and must not reach a command line.
 
-- **applied** — it derives from a requirement: write its Author Response line, then fix it. The fix round reviews it.
+- **applied** — it derives from a requirement: write its Author Response line, and make no fix yet: once every finding has a flag, `control` says when, and the fix round reviews it.
 - **backlog** — it does not, and is clearly out of scope: create the `BACKLOG.md` entry first (`backlog-manager`), then pass its UID.
 - **raised** — an important, truly ambivalent finding, or the security exception; the [flag](../../../.cwf/docs/glossary.md#flag) entry is the one statement of when to raise: the helper prints `ask-user` / `owner-choice: …`. Stop and put the finding to the owner.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).

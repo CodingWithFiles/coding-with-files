@@ -229,10 +229,37 @@ subtest 'TC-3: author_response_line reads the author\'s region only' => sub {
     done_testing;
 };
 
+# Task 338: the first word of the reason, and nothing looser.
+subtest 'judged_weight reads the author\'s weight' => sub {
+    for my $r (['important; it loses data', 'important'], ['Important (reviewer: minor)', 'important'],
+               ['minor; one guard', 'minor'], ['minority view', undef], ['fixed, important', undef],
+               ['', undef]) {
+        is(CWF::ReportPreserve::judged_weight($r->[0]), $r->[1], "'$r->[0]'");
+    }
+    done_testing;
+};
+
+subtest 'control\'s line for a round below the limit (Task 338)' => sub {
+    my $q = sub { (CWF::TaskState::owner_question(['finding-unresolved', { route => $_[0] }], undef, sub { () },
+                                                  ['not-at-limit', $_[1] // ()]))->[1] };
+    is($q->('fix', { why => 'robustness-2 is important' }),
+       'apply the fixes, then re-run Step 8 (fix round): robustness-2 is important', 'the reason is given');
+    is($q->('fix'), 'apply the fixes, then re-run Step 8 (fix round)', 'no reason, no tail');
+    my $flag = 'record a flag for each finding (cwf-record-finding-resolution)';
+    is($q->('fix', { labels => ['robustness-2'] }), "$flag; still to flag: robustness-2",
+       'a missing flag comes before the fix round, and is named');
+    is($q->('flag', { labels => ['robustness-1', 'robustness-2'] }), "$flag; still to flag: robustness-1, robustness-2",
+       '...also when a reviewer has none');
+    is($q->('flag'), $flag, 'no names, no tail');
+    like($q->('owner', { labels => ['robustness-1'] }), qr/\Aowner-choice/, 'a raised finding still goes to the owner');
+    done_testing;
+};
+
 subtest 'TC-16: one home for the rule and the raise criterion' => sub {
     my $root = "$FindBin::Bin/..";
     my $g = must_read_text("$root/.cwf/docs/glossary.md");
     like($g, qr/^## round limit$/m, 'the glossary states the rule');
+    like($g, qr/^## agent close$/m, '...and when the agent closes a phase (Task 338)');
     my ($raised) = $g =~ /^(- `raised` — .*?)^This entry is the one statement of when to raise\.$/ms;
     ok(defined $raised, 'the flag entry has one raised item, closed by the one-statement line');
     like($raised // '', qr/\A- `raised` — \*\*an important finding that is truly ambivalent\*\*/,
@@ -247,7 +274,9 @@ subtest 'TC-16: one home for the rule and the raise criterion' => sub {
     for my $s (qw(requirements-plan design-plan implementation-plan implementation-exec testing-exec)) {
         my $t = must_read_text("$root/.claude/skills/cwf-$s/SKILL.md");
         like($t, qr{glossary\.md#flag}, "cwf-$s links the flag entry");
-        like($t, qr{glossary\.md#round-limit}, "cwf-$s links the round limit");
+        my $rule = $s eq 'testing-exec' ? 'round-limit' : 'agent-close';
+        like($t, qr{glossary\.md#$rule}, "cwf-$s links $rule");
+        unlike($t, qr/then\s+fix\s+it/, "cwf-$s gives one order (Task 338)");
         unlike($t, qr/a raised flag sends the phase/, "cwf-$s does not restate the criterion");
         unlike($t, $only, "cwf-$s keeps no \"only an important\" criterion (312.2)");
         like($t, qr{plan-review\.md#weighing-a-finding}, "cwf-$s links the weighing home (312.3)");

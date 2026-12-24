@@ -338,9 +338,10 @@ file, with excluded paths reset to the anchor — built in the private index by
   is not valid UTF-8 outside any `Summary:` line. Its decodable verdicts are still
   carried; the undecodable line is not.
 - **`note agent-closed <phase> <run-dir> <labels>`** — an earlier phase was closed
-  by the agent at its round limit ([agent close](../glossary.md#agent-close)): its
-  last fixes were never reviewed in that phase, and this changeset is where they
-  are reviewed. `<labels>` are the security findings among them that were flagged
+  by the agent, on minor fixes or at its round limit ([agent
+  close](../glossary.md#agent-close)): its last fixes were never reviewed in that phase,
+  and this changeset is where they are reviewed. The findings are in `<run-dir>`.
+  `<labels>` are the security findings among them that were flagged
   `applied`, one per space-separated field (`none` when there are none); review those
   fixes first.
   `note agent-closed undetermined <phase>` means the close could not be worked out
@@ -758,9 +759,9 @@ same window. After its confirmation line it prints one `prior_round_lens_review[
 line per lens (`none: first round`, `not supplied: <why>`, or the previous round's report
 path): add it to each reviewer's inputs as `prior_round_lens_review: <its lens's value>`.
 The round stop is the round limit (exit 3, `round-limit-reached`; exit 4 includes
-`round-limit-invalid`), and `review-report-preserve` seals the round. At the limit the
-phase is not re-reviewed: see [round limit](../glossary.md#round-limit) for when the agent
-closes it and when the owner waives.
+`round-limit-invalid`), and `review-report-preserve` seals the round. When the phase is not
+re-reviewed, the agent closes it ([agent close](../glossary.md#agent-close)) or the owner
+waives.
 
 ### Verdict container
 
@@ -779,8 +780,7 @@ summary: <one-line note — MANDATORY>
 `findings:` (required with `state: findings`) and `security:` (optional) are
 specified in the same § "Report contract": the count of a numbered `## Findings`
 list, and which of those are security findings. They never decide the state; a
-count that does not match the list is unreadable, which matters only at the
-[round limit](../glossary.md#round-limit).
+count that does not match the list is unreadable, which that section says the cost of.
 
 Prose comes before the block, and only blank lines come after it. Which reports
 have a verdict, and how a reviewer shows a block it quotes, are stated in

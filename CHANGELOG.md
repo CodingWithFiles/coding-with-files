@@ -2,6 +2,31 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 338: end a phase when a rounds fixes are all minor
+
+### Status: Complete (2026-12-24)
+### Impact: Every fix, however small, opened another review round, which seldom found anything important. A phase now ends with the round whose fixes are all minor, and the next phase's reviewers check them.
+
+### Changes
+- Applies to the requirements, design, implementation-plan and implementation phases. Flag every finding, ask `workflow-manager control`, and do what it says: commit the phase and then fix, or fix and run another round
+- A phase stays open for an important fix (by the reviewer's grade or the author's weight), a security fix, a raised or unflagged finding, or a report or grade that cannot be read. A finding with no recorded weight counts as minor
+- The testing phase, the retrospective and the round limit are unchanged
+- `control` and a refused commit give the reason a phase stays open
+- The next phase's reviewers are told which phase closed with fixes that no round has checked
+- Of 804 kept rounds, 55 more would have closed their phase; closed phases stay closed
+- 1.2 active hours, estimated 1.8
+
+### Retired Backlog Items
+#### Link the round-limit paragraph from the skills
+
+<!-- UID: u260n2omXh_vyDtYor24lw -->
+
+The "At the round limit" paragraph is pasted into five skills (`cwf-requirements-plan`, `cwf-design-plan`, `cwf-implementation-plan`, `cwf-implementation-exec`, `cwf-testing-exec`), and its drop rules repeat `plan-review.md` and the glossary's `flag` entry, which calls itself the one home of the raise criterion. Each skill could keep the command-relevant sentence (write the Author Response line before `dropped`; `--security`) and link the rest.
+
+Found by the Task 305 f- round 1 improvements review (improvements-7). Not done in-task: the per-skill copy follows the existing Step 8a precedent, and trimming every skill's Step 8a is a separate consistency change.
+
+<!-- Note: The four skills whose phases can close early link the glossary's "agent close" entry. The testing skill keeps its own paragraph, as its rule differs. -->
+
 ## Task 337: quoted verdict block can replace the real verdict
 
 ### Status: Complete (2026-12-23)

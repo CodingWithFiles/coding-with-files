@@ -195,9 +195,9 @@ summary: <one-line note>
 - `security:` is optional: the numbers of those findings that are
   security findings, comma-separated. A finding of the security lens is
   one anyway. With `state: no findings` or `error`, leave both keys out.
-- A count that does not match the numbered list is unreadable, and at the
-  [round limit](../glossary.md#round-limit) that sends the phase to the
-  owner.
+- A count that does not match the numbered list is unreadable. That can cost
+  another round, and at the [round limit](../glossary.md#round-limit) it sends
+  the phase to the owner.
 - Use `error` when you could **not** perform the review (an unreadable
   input, a missing file). Broken must never read as clean.
 - **One verdict block, and nothing after it.** Your report has a verdict only
@@ -337,7 +337,8 @@ Grade: <Objective>, <weight>
 `<Objective>` is the one the finding's fix serves: `Useful`, `Correct`, `Simple` or
 `Efficient`. `<weight>` is `important` or `minor`: a size on that objective, as the
 [important finding](../glossary.md#important-finding) entry defines it. Nothing else goes
-on the line. The grade is your proposal; the author weighs it.
+on the line. The grade is your proposal; the author weighs it. A grade with neither word,
+or a second grade on one finding, cannot be read and costs another round.
 
 **Every lens but security and privacy also raises `Simple` and `Efficient` findings**
 within its own domain, as well as its focus (a privacy finding is always the owner's

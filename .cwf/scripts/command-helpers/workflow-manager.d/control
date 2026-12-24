@@ -166,7 +166,7 @@ if ($status eq 'Finished') {
 my $resolves = defined $family && eval { resolves_findings($letter, $workflow_file) };
 if (my $e = $@) { refusal_exit($e) }
 if ($resolves) {
-    # At the round limit (Task 305) the one decision answers; below it, D-J.
+    # The one decision answers (Task 305) unless it is `not-at-limit`; then D-J.
     my @ld = limit_decision($task_dir, $family, $letter, $workflow_file);
     # The tip seal's round (Task 324, c- D8): nothing to resolve unless it is
     # this phase's own review seal.

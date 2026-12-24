@@ -259,7 +259,7 @@ subtest 'TC-L7: control routing, exhaustively' => sub {
         $row{"die/$t"}   = ['ask-user', 'owner-choice: a review record cannot be read: '
                                        . 'resolutions cannot be trusted (digest-unverified)'];
     }
-    $row{'fix/pass'}   = ['continue', 'fix round: re-run Step 8'];
+    $row{'fix/pass'}   = ['continue', 'apply the fixes, then re-run Step 8 (fix round)'];
     $row{'fix/needs'}  = ['ask-user', 'owner-choice: the owner waives the range (third-round-needs-owner)'];
     $row{'fix/failed'} = $ASK_FIX;
     $row{'fix/dies'}   = $ASK_FIX;

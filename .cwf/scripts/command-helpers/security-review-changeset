@@ -2245,11 +2245,13 @@ sub collect_prior_verdicts {
 }
 
 # `note agent-closed <phase> <run-dir> <label>...` for an earlier
-# phase an agent closed at its round limit (Task 305, c- D2): its last fixes
-# were reviewed by no round of their own, so this reviewer is told, with the
-# security findings among them. `note agent-closed undetermined <phase>` when
-# that cannot be worked out: the decision dies, or a Finished phase is left at
-# the limit with flags pending or an owner answer. From the records alone, as the status walk
+# phase an agent closed, at its round limit (Task 305, c- D2) or on minor fixes
+# below it (Task 338): its last fixes were reviewed by no round of their own, so
+# this reviewer is told, with the security findings among them.
+# `note agent-closed undetermined <phase>` when that cannot be worked out: the
+# decision dies, or a Finished phase is left at the limit with flags pending or
+# an owner answer, or below it with a fix the rule would not have closed on.
+# From the records alone, as the status walk
 # reads them. Every earlier phase is named, not only those whose round end lies
 # in this window: the note is context, and an extra one costs a line.
 sub agent_closed_note {
@@ -2261,7 +2263,7 @@ sub agent_closed_note {
         return () unless CWF::TaskState::status_get($path) eq 'Finished';
         my ($ans, $d) = CWF::TaskState::limit_decision($task_dir, $family, $letter,
                                                        File::Spec->rel2abs($path), records_only => 1);
-        return () if $ans eq 'not-at-limit';
+        return () if $ans eq 'not-at-limit' && !$d;
         die "$ans\n" unless $ans eq 'agent-close';
         my $run = CWF::Common::preserved_rel(family => $family,
                                              phase => round_phase($family, $letter),
@@ -2424,6 +2426,7 @@ sub context_block_records {
         '#   note <token> [<path>]',
         '#   note agent-closed <phase> <run-dir> <label>...|none',
         '#   note agent-closed undetermined <phase>',
+        '#   (agent-closed: applied findings are in <run-dir>; no round has checked their fixes)',
         '#   cap production <n> cap <n> breach <yes|no>',
         '#   end <sha>   (the reviewed end commit, which the seal commit\'s parent must be)',
         '# See .cwf/docs/skills/security-review.md for what each field means.',

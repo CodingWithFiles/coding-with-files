@@ -19,6 +19,7 @@ use Cwd ();
 use Digest::SHA ();
 use CWFTest::Fixtures qw(write_file must_read_text run_cmd isolate_git);
 use CWFTest::GitHooks qw(install_dispatcher write_hashes copy_tree);
+use CWF::ReportPreserve ();
 use CWF::Seal ();
 use CWF::TaskState ();
 CWFTest::Fixtures::tap_utf8();
@@ -138,18 +139,29 @@ my @LENSES = map { lc } @{ CWF::TaskState::expected_lenses('b', 7) };
 my $n = 0;
 my $stub = tempdir(CLEANUP => 1);
 write_file("$stub/cwf-privacy-check", "#!/bin/sh\nexit 0\n", 0755);
-# A sealed b- round; %state names the lenses that are not clean. Returns its directory.
+# A sealed b- round; %state names the lenses that are not clean, a weight giving
+# one finding of that grade in a real report. Returns its directory.
 sub round {
     my (%state) = @_;
     my $key = sprintf '0123456789ab-%d', 1797000000 + ++$n;
     my $dir = "$T/plan-reviews/requirements/$key";
+    my %report = map { $_ => "# report\n" } grep { ($state{$_} // '') =~ /\A(?:findings|counted)\z/ } @LENSES;
+    my %bound;
+    for my $l (grep { ($state{$_} // '') =~ /\A(?:minor|important)\z/ } @LENSES) {
+        $report{$l} = CWF::ReportPreserve::compose_header({ family => 'plan', phase => 'requirements', task_num => 7,
+            rev => 'a' x 40, key => $key, over_cap => 'no', version => '2.2' }, $l, 'findings')
+            . "\n# R\n\n## Findings\n\n1. **finding**\nWhy.\n\nGrade: Correct, $state{$l}\n\n"
+            . "```cwf-review\nstate: findings\nfindings: 1\nsummary: s\n```\n";
+        $bound{$l} = { body => CWF::ReportPreserve::body_bound($report{$l}) };
+    }
     my ($octets, $why) = CWF::TaskState::compose_round(family => 'plan', task => 7, letter => 'b',
         version => '2.2', limit => 3,
-        lenses => [map { ($state{$_} // '') eq 'counted' ? [$_, 'findings', { count => 1, security => [] }]
-                                                        : [$_, $state{$_} // 'no findings'] } @LENSES]);
+        lenses => [map { ($state{$_} // '') =~ /\A(?:counted|minor|important)\z/
+                             ? [$_, 'findings', { count => 1, security => [], %{ $bound{$_} // {} } }]
+                             : [$_, $state{$_} // 'no findings'] } @LENSES]);
     die "compose_round: $why" unless defined $octets;
     write_file("$repo/$dir/round", $octets);
-    write_file("$repo/$dir/$_.md", "# report\n") for grep { ($state{$_} // '') =~ /\A(?:findings|counted)\z/ } @LENSES;
+    write_file("$repo/$dir/$_.md", $report{$_}) for sort keys %report;
     my ($sha, $swhy) = CWF::Seal::seal_review(task(), 'b', $dir, head(), $stub);
     die "seal_review: $swhy" unless $sha;
     return $dir;
@@ -197,6 +209,25 @@ subtest 'findings at the round limit are flagged first' => sub {
     }
     refused(qr/close 'b' \x{2014} the last round has unflagged findings at the round limit/, 'an unflagged one',
             '-m', $BCP);
+};
+
+# Through the hook, which loads only the modules its check names.
+subtest 'a first round of minor fixes closes its phase (Task 338)' => sub {
+    repo();
+    flag(round(robustness => 'important'), 'applied');
+    my $err = refused(qr/unresolved findings \(finding-unresolved, route fix: robustness-1 is important\)/,
+                      'an important fix', '-m', $BCP);
+    like($err, qr/route: .*apply the fixes, .*run a review round/, '...and the route is to fix it');
+    repo();
+    flag(round(robustness => 'minor'), 'applied');
+    write_file("$repo/$T/$F{b}", phase('Finished', '2.2', "early\n"));
+    git('add', "$T/$F{b}");
+    $err = refused(qr/work changed since the last review/, 'a fix made too early', '-m', $BCP);
+    like($err, qr/route: .*run a review round/, '...and it is sent to another round');
+    write_file("$repo/$T/$F{b}", phase('Finished', '2.2'));
+    git('add', "$T/$F{b}");
+    accepted('a minor fix', '-m', $BCP);
+    reads_closed('b', 'below the limit');
 };
 
 subtest 'closed by the flags of its own round' => sub {

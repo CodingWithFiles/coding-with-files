@@ -1385,13 +1385,30 @@ A phase's counted review seals have reached the [round limit](#round-limit).
 
 ## agent close
 
-Closing a phase at the [round limit](#round-limit) on the agent's own
-[flags](#flag), with no waiver and no further round: the phase's closing
-checkpoint commit, when the limit decision answers `agent-close`. Nothing records
-it; every reader works it out again from the round and its flags. The phase is
-committed first and its fixes made after that; the next reviewed phase's review
-covers them (its changeset carries a `note agent-closed` line). `g-` has no
-reviewed phase after it, so an `applied` flag there goes to the owner. Not a
+Closing a phase on the agent's own [flags](#flag), with no waiver and no further
+round. It happens in two cases:
+
+- **At the [round limit](#round-limit)**, once every finding has a flag and none is the
+  owner's.
+- **Below it, in `b-`, `c-`, `d-` and `f-`**, when the latest round led to at least one
+  fix and every fix is minor. It does not close when a finding has no flag or is
+  `raised`, when a [security finding](#security-finding) is `applied`, when the round's
+  [seal](#seal) does not pass, or when a reviewer's verdict, finding count, report or
+  grade cannot be read. An `applied`
+  finding is minor unless its reviewer's [grade](#grade) or its author's written weight
+  says `important`; one that nobody weighed is minor. Two reviewers who report one
+  defect get the same flag, so the heavier grade counts. A privacy finding has no grade,
+  so only its author's weight can keep the phase open.
+
+**The order is always the same**: flag every finding, run `workflow-manager control`, do
+what it says. When it says `agent close`, commit the phase first and make the fixes after
+that; the next reviewed phase's review covers them, and its changeset carries a `note
+agent-closed` line. A fix made before the commit is work no round has seen, so it costs
+another round. `g-` has no reviewed phase after it, so its fixes always get their round,
+and at the limit an `applied` flag there goes to the owner.
+
+The close is the phase's closing checkpoint commit. Nothing else records it; every reader
+works it out again from the round, its reports and its flags. Not a
 [code-review waiver](#code-review-waiver): the status walk shows it as `AGENT-CLOSED`.
 
 ## finding
@@ -1405,9 +1422,9 @@ list, labelled `<lens>-<n>`. The report's `cwf-review` block states the count
 The author's recorded resolution of one [finding](#finding), written by
 `cwf-record-finding-resolution` into the round's `resolutions` record:
 
-- `applied` — fixed. Below the limit the fix round reviews it; at the limit no
-  round does in this phase: the fix is made after the checkpoint commit and the
-  next reviewed phase reviews it. In `g-`, which none follows, it goes to the owner.
+- `applied` — to be fixed, once `control` has said when: before a further round, which
+  reviews the fix, or after the checkpoint commit of an [agent close](#agent-close), when
+  the next reviewed phase does.
 - `backlog` — out of scope, with its `BACKLOG.md` entry.
 - `declined` — weighed and not worth fixing, in any round, with a reason naming an
   objective in the report's Author Response line. Never a [security
@@ -1431,7 +1448,7 @@ This entry is the one statement of when to raise.
 ## settled finding
 
 A [finding](#finding) whose [flag](#flag) closes it without the owner: `applied`
-(at the limit), `declined` or `backlog` — except a [security
+(in an [agent close](#agent-close)), `declined` or `backlog` — except a [security
 finding](#security-finding), which is never declined and which `backlog` does not
 settle at the limit.
 
@@ -1446,7 +1463,9 @@ recorded as the first word of the Author Response line's reason: how one is weig
 before it is declined is [Weighing a
 finding](skills/plan-review.md#weighing-a-finding), a convention made visible
 afterwards by the decline count in the status walk and the reason in each report.
-The security cases are refused; a missing judged weight is warned about.
+The security cases are refused; a missing judged weight is warned about. Below the round
+limit, one important fix is enough to keep a phase open for another round ([agent
+close](#agent-close)).
 
 ## grade
 

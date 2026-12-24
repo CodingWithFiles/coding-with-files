@@ -35,6 +35,36 @@ use CWFTest::Fixtures qw(write_file write_file_bytes run_cmd tap_utf8);
 tap_utf8();
 
 # ---------------------------------------------------------------------------
+# Whether a finding's grade holds its phase open (Task 338). One row per way a
+# reviewer writes a grade; undef is "it does not".
+# ---------------------------------------------------------------------------
+{
+    my $bad = 'has a grade that cannot be read';
+    my $imp = 'is important';
+    for my $r (['minor',                      "Why.\n\nGrade: Correct, minor",               undef],
+               ['important',                  "Why.\n\nGrade: Correct, important",           $imp],
+               ['in capitals',                "Grade: Correct, IMPORTANT",                   $imp],
+               ['a list item',                "- Grade: Simple, important",                  $imp],
+               ['in bold',                    "**Grade:** Simple, minor",                    undef],
+               ['in bold, important',         "**Grade: Simple, important**",                $imp],
+               ['at the end of a paragraph',  "It breaks. Grade: Useful, important.",        $imp],
+               ['none',                       "Why, and nothing else.",                      undef],
+               ['another word',               "Grade: Correct, moderate",                    $bad],
+               ['in lower case',              "grade: correct, important",                   $imp],
+               ['with a weight alone',        "It breaks (Grade: important).",               $imp],
+               ['no weight',                  "Grade: Correct",                              $bad],
+               ['two grades',                 "Grade: Correct, minor\nGrade: Simple, minor", $bad],
+               ['two on one line',            "Grade: Correct, minor. Grade: Simple, minor", $bad],
+               ['in a code block',            "```\nGrade: Correct, important\n```",         undef],
+               ['the word in prose',          "The upgrade path has no Grade line.",         undef]) {
+        my ($name, $text, $want) = @$r;
+        my $body = "# R\n\nGrade: Correct, important\n\n## Findings\n\n1. **first**\n$text\n\n"
+                 . "2. **second**\nGrade: Correct, important\n\n## After\n\nGrade: Correct, important\n";
+        is(CWF::SecurityReview::grade_holds_open($body, 1), $want, "a grade, $name");
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Which reports have a verdict (Task 337)
 #
 # One row per kind of report: name, text, state, and the fault or undef. Every
