@@ -59,7 +59,7 @@ with `changelog --task=<num> --title-file=…`.
 ## Editing an entry (`modify`)
 
 `modify` changes an entry in place: it keeps its position and its UID. It can set
-or add `--task-type`, `--priority`, `--status` and `--identified-in`, rename with
+or add `--task-type`, `--priority`, `--security-impact`, `--status` and `--identified-in`, rename with
 `--title`, add text at the end with `--append-body`, and replace the whole body
 with `--body` plus `--confirm`. Several changes in one call all apply or none
 does, and a call that would change nothing is refused. The result is built and
@@ -87,6 +87,25 @@ works), and reports as errors a malformed UID (`BACKLOG-011`), a malformed,
 misplaced or second UID comment in a block (`CHANGELOG-009`), and a UID stored
 twice (`GLOBAL-004`; when the pair is a live entry and its retired block, a
 retire that stopped half-way, the message names the `retire` that finishes it).
+
+## Security issues (`BACKLOG-012`, `CHANGELOG-011`)
+
+An entry with `### Security-Impact: Low|Medium|High` in its metadata is a known security
+issue. The levels are the glossary's [security impact](../../glossary.md#security-impact).
+`add` and `modify` write it with `--security-impact=`; the [release
+check](../../glossary.md#release-check) reads it.
+
+- The entry must have a UID, because the check follows an issue by it. `modify` and
+  `retire` refuse one that has none: run `normalise`.
+- No option takes the field off. An entry that is no security issue is retired with
+  `--not-fixed` and the reason.
+- `retire` needs `--fixed`, or `--not-fixed` with a note. The retired block then carries
+  `<!-- Security-Impact: High; fixed -->`, or `…; not fixed -->`, directly under its UID.
+
+`BACKLOG-012` reports an impact with another value (it counts as High; repair it with
+`modify --security-impact=`), one that is not a metadata field, a second one, and one on
+an entry with no UID. `CHANGELOG-011` reports a malformed or misplaced line in a retired
+block. Correct those by hand.
 
 ## Writing a task's CHANGELOG entry (`changelog`)
 

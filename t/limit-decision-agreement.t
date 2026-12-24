@@ -247,7 +247,8 @@ subtest 'declined below the limit: the recorder' => sub {
         like($e, qr/robustness-3 is not a finding of round \S+: the robustness report has 2/,
              '...naming the count');
     }
-    # A lens whose count cannot be read: declined only is refused.
+    # A lens whose count cannot be read: declined and backlog are refused, since
+    # neither says which finding it settles (backlog: Task 340).
     my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $key);
     my $back = rewrite_round($dir, 'f', $key,
         detail => { robustness => { %{ $rec->{lens_detail}{robustness} }, count => undef } });
@@ -255,9 +256,12 @@ subtest 'declined below the limit: the recorder' => sub {
     ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=declined');
     isnt($rc, 0, 'declined on a lens with no readable count: refused');
     like($e, qr/no readable finding count/, '...naming the cause');
-    for my $r (['applied'], ['backlog', "--backlog-uid=$UID"], ['raised']) {
-        ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', "--resolution=$r->[0]", @$r[1 .. $#$r]);
-        is($rc, 0, "$r->[0] on that lens: recorded") or diag "$o$e";
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=backlog', "--backlog-uid=$UID");
+    isnt($rc, 0, 'backlog on that lens: refused');
+    like($e, qr/no readable finding count; backlog is refused/, '...naming the cause');
+    for my $how (qw(applied raised)) {
+        ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', "--resolution=$how");
+        is($rc, 0, "$how on that lens: recorded") or diag "$o$e";
         put_flags($dir, 'f', $key, []);
     }
     $back->();
@@ -493,7 +497,7 @@ subtest 'a declined flag beside an unreadable count (Task 338)' => sub {
                lens_detail => { robustness => { count => undef, security => [] },
                                 improvements => { count => 1, security => [] } });
     my $f = sub { { lens => $_[0], finding => CWF::TaskState::finding_key("$_[0]-1"), resolution => $_[1] } };
-    my $route = sub { CWF::TaskState::_declined_round_route(\%rec, { security => {} }, [@_], {}) };
+    my $route = sub { CWF::TaskState::_per_finding_route(\%rec, { security => {} }, [@_], {}) };
     is($route->($f->('improvements', 'declined'), $f->('robustness', 'applied')), 'fix', 'another round');
     is($route->($f->('improvements', 'declined'), $f->('robustness', 'raised')), 'owner', 'a raised one: the owner');
     is($route->($f->('improvements', 'declined'), $f->('robustness', 'backlog')), 'owner', 'nothing applied: the owner');

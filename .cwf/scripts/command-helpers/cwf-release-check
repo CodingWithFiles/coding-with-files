@@ -1,0 +1,346 @@
+#!/usr/bin/env perl
+#
+# cwf-release-check - may this release be published? (Task 340)
+#
+# Usage:
+#   cwf-release-check --release=REV [--remote=NAME] [--last=REV]
+#   cwf-release-check --pre-push -- REMOTE URL      (git's lines on stdin)
+#
+# The first form is for a person; the second is CwF's pre-push hook part, which
+# checks each pushed tag named v<n>.<n>.<n> and lets everything else through.
+#
+# A release whose backlog has a security issue of medium or high impact is
+# refused. What the owner has to know about any other (its low-impact issues, and
+# each security issue marked down or gone since the last release) is shown, and
+# the owner answers in the terminal. .cwf/docs/glossary.md#release-check.
+#
+# LIMITS: it guards against releasing by mistake. `git push --no-verify`, a
+# release made on the hosting site, a clone with no git hooks and a tag with
+# another form of name all pass it by (INSTALL.md). The typed answer is friction:
+# a session can make a terminal of its own.
+#
+# Exit: 0 may be published, 1 refused by the check or the owner, 2 usage. A
+# failure of the check itself is a 1.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Cwd ();
+use Getopt::Long ();
+use CWF::Backlog qw(security_issues retired_issues %IMPACT_RANK);
+use CWF::Common qw(pinned_git parse_semver version_cmp @GIT_LOCATION_VARS);
+use CWF::IO qw(init_script read_stdin_bytes display confirm_typed);
+use CWF::Privacy ();
+init_script();
+
+my $PROG = 'cwf-release-check';
+my $ROOT = Cwd::realpath("$FindBin::Bin/../../..");
+my %RANK = %IMPACT_RANK;
+my %READ;    # "file blob-id" => [issues, why]
+
+exit main();
+
+sub usage {
+    print {*STDERR} "$PROG: $_[0]\n" if @_;
+    print {*STDERR} "usage: $PROG --release=REV [--remote=NAME] [--last=REV]\n"
+                  . "       $PROG --pre-push -- REMOTE URL\n";
+    return 2;
+}
+
+sub main {
+    Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+    my %opt;
+    Getopt::Long::GetOptions(\%opt, 'pre-push', 'release=s', 'remote=s', 'last=s') or return usage();
+    # In a hook git names the repository it runs in; this checks its own clone.
+    delete local @ENV{@GIT_LOCATION_VARS};
+    my $code = eval { $opt{'pre-push'} ? pre_push(\%opt) : by_hand(\%opt) };
+    return $code if defined $code;
+    (my $why = $@) =~ s/\n\z//;
+    print {*STDERR} "$PROG: refused: the check could not be made: " . display($why) . "\n";
+    return 1;
+}
+
+sub lines { return map { s/\n\z//r } split /^/, $_[0] }
+
+sub pre_push {
+    my ($opt) = @_;
+    return usage() if keys %$opt > 1 || @ARGV != 2;
+    my @releases;
+    for my $line (lines(read_stdin_bytes())) {
+        # The local name comes first and may hold anything, so read from the end.
+        my ($id, $ref) = $line =~ /[ ]([0-9a-f]{40,64})[ ](\S+)[ ][0-9a-f]{40,64}\z/a
+            or die "git sent a line that cannot be read\n";
+        next if $id =~ /\A0+\z/;    # a deletion
+        my ($name) = $ref =~ m{\Arefs/tags/(.+)\z} or next;
+        push @releases, { name => $name, rev => $id } if () = parse_semver($name);
+    }
+    return 0 unless @releases;
+    return check(\@releases, url => $ARGV[1]);
+}
+
+sub by_hand {
+    my ($opt) = @_;
+    return usage() if @ARGV || !defined $opt->{release};
+    for my $k (sort keys %$opt) {
+        return usage("--$k needs a value that does not start with '-'") if $opt->{$k} !~ /\A[^-]/;
+    }
+    my @release = ({ name => $opt->{release}, rev => $opt->{release} });
+    return check(\@release, last => $opt->{last}) if defined $opt->{last};
+
+    my @remotes = lines(git('remote'));
+    my $remote = $opt->{remote};
+    if (!defined $remote) {
+        return usage('there is more than one remote: name one with --remote') if @remotes > 1;
+        return usage('there is no remote: name the last release with --last') unless @remotes;
+        $remote = $remotes[0];
+    }
+    # The name is not shown: a URL given here could hold a password.
+    return usage('--remote does not name a remote of this repository') unless grep { $_ eq $remote } @remotes;
+    my ($url) = lines(git('remote', 'get-url', '--push', '--', $remote));
+    return check(\@release, url => $url, by_hand => 1);
+}
+
+# ---- git
+
+sub git {
+    my @args = @_;
+    my ($out, $code) = pinned_git($ROOT, '-c', 'log.showSignature=false', '-c', 'log.follow=false',
+                                  '-c', 'log.showRoot=true', @args);
+    # Git's own words are dropped: they can hold the remote's URL.
+    die "git $args[0] failed (exit $code)\n" if $code;
+    return $out;
+}
+
+# The commit a revision names, or undef.
+sub commit_of {
+    my ($rev) = @_;
+    my ($out, $code) = pinned_git($ROOT, 'rev-parse', '--verify', '-q', "$rev^{commit}");
+    die "git rev-parse did not run\n" if $code < 0;
+    return $code == 0 && $out =~ /\A([0-9a-f]{40,64})\n\z/ ? $1 : undef;
+}
+
+sub is_ancestor {
+    my ($old, $new) = @_;
+    my (undef, $code) = pinned_git($ROOT, 'merge-base', '--is-ancestor', $old, $new);
+    die "git merge-base failed (exit $code)\n" unless $code == 0 || $code == 1;
+    return $code == 0;
+}
+
+# { commit, file, id } for $file in $commit's tree; id undef when the tree has no
+# such name, and `odd` set when it is no plain file.
+sub version_at {
+    my ($commit, $file) = @_;
+    my $entry = git('ls-tree', '-z', '--full-tree', $commit, '--', $file);
+    return { commit => $commit, file => $file } unless length $entry;
+    my ($mode, $id) = $entry =~ /\A([0-7]+)[ ][a-z]+[ ]([0-9a-f]+)\t/ or die "git ls-tree: unexpected output\n";
+    return version($commit, $file, $mode, $id);
+}
+
+sub version {
+    my ($commit, $file, $mode, $id) = @_;
+    return { commit => $commit, file => $file, id => $id, odd => $mode !~ /\A100/ };
+}
+
+# Every version of BACKLOG.md a commit of $last..$new brought in, on side
+# branches and in merges too.
+sub versions_since {
+    my ($last, $new) = @_;
+    my @raw = split /\0/, git('log', '--full-history', '--diff-merges=separate', '--raw', '-z', '--no-renames',
+                              '--no-abbrev', '--format=%H', "$last..$new", '--', 'BACKLOG.md');
+    my (@out, $commit);
+    while (@raw) {
+        my $tok = shift @raw;
+        if ($tok =~ /\A\n*([0-9a-f]{40,64})\z/) { $commit = $1; next }
+        my ($mode, $id) = $tok =~ /\A\n?:[0-7]+[ ]([0-7]+)[ ][0-9a-f]+[ ]([0-9a-f]+)[ ][A-Z]+\z/;
+        die "git log --raw: unexpected output\n" unless defined $id && defined $commit && @raw;
+        shift @raw;    # the path
+        push @out, version($commit, 'BACKLOG.md', $mode, $id) if $mode ne '000000';
+    }
+    return @out;
+}
+
+# A version's security issues, by UID, or (undef, $why).
+sub issues {
+    my ($v) = @_;
+    return {} unless defined $v->{id};
+    return (undef, 'it is not a plain file') if $v->{odd};
+    my $got = $READ{"$v->{file} $v->{id}"} //= do {
+        my ($octets, $code) = pinned_git($ROOT, 'cat-file', 'blob', $v->{id});
+        [$code ? (undef, 'git cannot give its content')
+               : $v->{file} eq 'BACKLOG.md' ? security_issues($octets) : retired_issues($octets)];
+    };
+    return @$got;
+}
+
+# The commit of the last release, from the tags on the remote: the highest
+# version $new descends from. Returns ($commit, $any), $any whether it has any.
+sub last_release {
+    my ($url, $new) = @_;
+    my %at;
+    for (lines(git('ls-remote', '--tags', '--', $url))) {
+        my ($id, $name, $peeled) = m{\A([0-9a-f]{40,64})\trefs/tags/(.+?)(\^\{\})?\z} or next;
+        next unless () = parse_semver($name);
+        $at{$name} = $id if $peeled || !defined $at{$name};
+    }
+    for my $name (sort { version_cmp($b, $a) } keys %at) {
+        # Every ancestor is in a full clone, so one that is missing is not one.
+        my $commit = commit_of($at{$name}) // next;
+        return ($commit, 1) if is_ancestor($commit, $new);
+    }
+    return (undef, scalar keys %at);
+}
+
+# ---- the check
+
+sub check {
+    my ($releases, %from) = @_;
+    my ($ok, $why) = CWF::Privacy::verify_running($ROOT, scripts => [".cwf/scripts/command-helpers/$PROG"]);
+    die "it does not match its recorded hashes ($why); restore it with cwf-manage update, or find out why it differs\n"
+        unless $ok;
+
+    my @found = map { examine($_, %from) } @$releases;
+    if (my @refused = grep { @{ $_->{refuse} } } @found) {
+        print {*STDERR} map { "$PROG: refused: release $_->{name}\n" . list(@{ $_->{refuse} }) } @refused;
+        return 1;
+    }
+    my $text = join '', map { report($_) } @found;
+    unless (grep { @{ $_->{confirm} } || @{ $_->{low} } } @found) {
+        print $text;
+        return 0;
+    }
+    my ($no, $phrase) = confirm_typed("${text}Publish? Type yes to go on: ", 'yes') or return 0;
+    print {*STDERR} $text if $no eq 'terminal';
+    print {*STDERR} "$PROG: refused: the owner has to confirm this list, and $phrase\n";
+    return 1;
+}
+
+sub list { return join '', map { "  - $_\n" } @_ }
+
+sub report {
+    my ($r) = @_;
+    my @parts = map { @{ $r->{ $_->[0] } } ? "$_->[1]\n" . list(@{ $r->{ $_->[0] } }) : () }
+        [note    => 'Comparison with the last release:'],
+        [confirm => 'To confirm:'],
+        [fixed   => 'Security issues fixed since the last release:'],
+        [low     => 'Known security issues of low impact, for the release notes:'];
+    return @parts ? join('', "Release $r->{name}\n", @parts) : '';
+}
+
+sub short { return substr $_[0], 0, 12 }
+
+# One release: { name, refuse, confirm, fixed, low, note }, each but the name a
+# list of lines ready to print.
+sub examine {
+    my ($release, %from) = @_;
+    my %r = (name => display($release->{name}), map { $_ => [] } qw(refuse confirm fixed low note));
+    my $refuse = sub { push @{ $r{refuse} }, @_; return \%r };
+
+    my $new = commit_of($release->{rev}) // return $refuse->('it is not a commit of this clone');
+    my $backlog = version_at($new, 'BACKLOG.md');
+    my ($now, $why) = issues($backlog);
+    return $refuse->('its BACKLOG.md cannot be read: ' . display($why)) unless $now;
+    my @open = sort { $RANK{ $now->{$b}{impact} } <=> $RANK{ $now->{$a}{impact} }
+                      || $now->{$a}{title} cmp $now->{$b}{title} } keys %$now;
+    if (my @bad = grep { $RANK{ $now->{$_}{impact} } > $RANK{Low} } @open) {
+        return $refuse->(map { "$now->{$_}{impact} security impact, not fixed: "
+                               . display($now->{$_}{title}) . " (UID $_)" } @bad);
+    }
+    $r{low} = [map { display($now->{$_}{title}) } @open];
+
+    return $refuse->('this clone is shallow, so what changed since the last release cannot be known;'
+                     . ' run git fetch --unshallow')
+        if git('rev-parse', '--is-shallow-repository') !~ /\Afalse\b/;
+    my ($last, $any);
+    if (defined $from{last}) {
+        $last = commit_of($from{last}) // return $refuse->('--last does not name a commit of this clone');
+        return $refuse->('it does not descend from the commit --last names') unless is_ancestor($last, $new);
+    } else {
+        ($last, $any) = last_release($from{url}, $new);
+    }
+
+    my %changed;    # uid => { title, impact, notes }
+    my $change = sub {
+        my ($uid, $issue, $note) = @_;
+        my $c = $changed{$uid} //= { title => $issue->{title}, impact => $issue->{impact}, notes => [] };
+        $c->{impact} = $issue->{impact} if $RANK{ $issue->{impact} } > $RANK{ $c->{impact} };
+        push @{ $c->{notes} }, $note;
+    };
+    if (defined $last) {
+        compare($last, $new, $now, \%r, $change);
+    } elsif ($any) {
+        push @{ $r{confirm} }, 'nothing could be compared: this release descends from none of the releases on the remote';
+    } else {
+        push @{ $r{note} }, 'there is no release on the remote, so there is nothing to compare'
+            . ($from{by_hand} ? '. If releases have another form of name here, give the last one with --last' : '');
+    }
+
+    my $head = version_at(commit_of('HEAD') // die("HEAD names no commit\n"), 'BACKLOG.md');
+    (my $current, $why) = issues($head);
+    push @{ $r{confirm} }, 'the current BACKLOG.md cannot be read: ' . display($why) unless $current;
+    for my $uid (sort keys %{ $current // {} }) {
+        my ($here, $there) = ($current->{$uid}, $now->{$uid});
+        $change->($uid, $here, "$here->{impact} in the current backlog, "
+                               . ($there ? "$there->{impact} in this release" : 'not in this release'))
+            if !$there || $there->{impact} ne $here->{impact};
+    }
+
+    unshift @{ $r{confirm} }, map { display($changed{$_}{title}) . " (highest impact $changed{$_}{impact}, UID $_): "
+                                    . join('; ', @{ $changed{$_}{notes} }) }
+        sort { $RANK{ $changed{$b}{impact} } <=> $RANK{ $changed{$a}{impact} } || $a cmp $b } keys %changed;
+    return \%r;
+}
+
+# What changed from the commit $last to $new, whose issues are $now: fixed issues
+# into $r, what the owner confirms into $r or through $change.
+sub compare {
+    my ($last, $new, $now, $r, $change) = @_;
+    my $unreadable = sub {
+        my ($v, $why) = @_;
+        push @{ $r->{confirm} }, "$v->{file} at commit " . short($v->{commit}) . ' cannot be read: ' . display($why);
+    };
+
+    my ($retired, $before) = map {
+        my $v = version_at($_, 'CHANGELOG.md');
+        my ($i, $why) = issues($v);
+        $unreadable->($v, $why) unless $i;
+        $i;
+    } $new, $last;
+    # With either unreadable, which issues were fixed since is not known.
+    my $known = $retired && $before;
+
+    # The highest impact each issue has had: comparing each commit with its parent
+    # would say who lowered it, but needs a rule for merges.
+    my (%highest, %seen);
+    for my $v (version_at($last, 'BACKLOG.md'), versions_since($last, $new)) {
+        next if !defined $v->{id} || $seen{ $v->{id} }++;
+        my ($then, $why) = issues($v);
+        unless ($then) { $unreadable->($v, $why); next }
+        for my $uid (keys %$then) {
+            my $h = $highest{$uid};
+            $highest{$uid} = { %{ $then->{$uid} }, commit => $v->{commit} }
+                if !$h || $RANK{ $then->{$uid}{impact} } > $RANK{ $h->{impact} };
+        }
+    }
+    for my $uid (sort keys %highest) {
+        my ($h, $n) = ($highest{$uid}, $now->{$uid});
+        next if $n ? $RANK{ $n->{impact} } >= $RANK{ $h->{impact} }
+                   : $known && $retired->{$uid} && $retired->{$uid}{outcome} eq 'fixed';
+        $change->($uid, $h, "$h->{impact} at commit " . short($h->{commit}) . ', '
+                            . ($n ? "$n->{impact} in this release" : 'gone from this release'));
+    }
+
+    for my $uid (sort keys %{ $retired // {} }) {
+        my ($n, $o) = ($retired->{$uid}, ($before // {})->{$uid});
+        next if $o && $o->{outcome} eq $n->{outcome} && $o->{impact} eq $n->{impact};
+        my $task = 'task ' . display($n->{task_num} // 'unknown');
+        if ($known && $n->{outcome} eq 'fixed') {
+            push @{ $r->{fixed} }, display($n->{title}) . " ($n->{impact}, $task)";
+            next;
+        }
+        $change->($uid, $n, "retired as $n->{outcome} by $task"
+                            . ($n->{outcome} eq 'fixed' ? '' : ': ' . display($n->{note} // 'no reason given')));
+    }
+    return;
+}

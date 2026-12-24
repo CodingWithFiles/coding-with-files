@@ -89,6 +89,19 @@ my @denied = (
     'posttooluse-owner-tap < x.json',
     '.cwf/scripts/hooks/posttooluse-owner-tap < x.json',
     '.cwf/scripts/hooks/posttooluse-"owner"-tap < x.json',
+    # Task 340 (AC7): the push that skips the release check.
+    'git push --no-verify origin v1.0.0',
+    'git push origin v1.0.0 --no-verify',
+    'sleep 1 && git push --no-verify',
+    'git -C /x -c a.b=c --no-pager push origin --no-verify',
+    'git push "--no-verify" origin',
+    'git push --no-"verify" origin',
+    "git push origin \\\n  --no-verify",
+    'git push --no-veri',
+    '/usr/bin/git push --no-verif origin',
+    '(git push --no-verify)',
+    'x=$(git push --no-verify)',
+    'git push origin main 2>&1 --no-verify',
 );
 is(run_hook($_), 'deny', "denied: $_") for @denied;
 
@@ -106,8 +119,23 @@ for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
              # Task 324 (e- TC-36): sealing the agent's own work is not the owner's.
              '.cwf/scripts/command-helpers/cwf-seal work 7 f',
              # Task 339 (e- TC-11): the hook's test, and its directory.
-             'prove t/posttooluse-owner-tap.t', 'git add .cwf/scripts/hooks') {
+             'prove t/posttooluse-owner-tap.t', 'git add .cwf/scripts/hooks',
+             # Task 340 (AC7): a plain push, another command's flag, and the next command's.
+             'git push origin v1.0.0', 'git commit --no-verify -m push', 'git push && git commit --no-verify',
+             "git push\ngit commit --no-verify", 'git push --no-verbose', 'git stash push --no-verify') {
     is(run_hook($cmd), 'allow', "allowed: $cmd");
+}
+
+# Task 340: a long command that nearly matches stays cheap.
+{
+    require Time::HiRes;
+    my $p = 'CWF::ToolCheck::Plugin::TrustFiles';
+    for my $near ('git push x ', 'git -c push ', 'git -a ') {
+        my $t0 = Time::HiRes::time();
+        my $v = $p->can('verdict')->({}, { tool_input => { command => $near x (100_000 / length $near) } });
+        cmp_ok(Time::HiRes::time() - $t0, '<', 1, "100 kB of '$near' in under a second");
+        isnt($v->{verdict} // $v->{decision} // '', 'deny', '...and allowed');
+    }
 }
 
 # Task 322 (e- TC-15): CWF::TaskState::run_record_names is the one list of

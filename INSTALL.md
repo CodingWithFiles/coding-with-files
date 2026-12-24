@@ -674,6 +674,20 @@ artefact), so CwF and your project can each run hooks without replacing the othe
   findings, a task's squash that does not match its reviewed checkpoints branch, and a
   change that takes a v2.2 task out of review. Every other commit passes. A refusal
   prints its cause and what to do; CwF has no option to skip it.
+  `pre-push.d/17-cwf-release` runs the release check (`cwf-release-check`) for each pushed
+  tag named `v<n>.<n>.<n>`; every other push passes untouched. It refuses the push when the
+  released backlog has a security issue of medium or high impact. It asks you to type
+  `yes` when there are low-impact ones to disclose, or when an issue was marked down or
+  dropped since the last release. To do so it reads the remote's tags, so a key with a
+  passphrase and no agent asks twice. The levels are the glossary's
+  [security impact](.cwf/docs/glossary.md#security-impact).
+- **What the release check does not do.** It guards against releasing by mistake, and it
+  knows only what `BACKLOG.md` records. These pass it by: `git push --no-verify`; a release
+  or tag made on the hosting site; a push from a clone where git does not run CwF's hooks;
+  and a tag with another form of name. Projects that name releases another way can run it
+  by hand (`COMMANDS.md`). The agent's Bash tool is denied `git push --no-verify` in its
+  plain form; your own terminal is not. The typed confirmation does not prove that a person
+  answered: an agent session can make a terminal of its own.
 - **Told at session start.** Each time an agent session starts (or resumes, clears,
   compacts or forks), you are shown a note if git here would not run CwF's hooks: no
   hooks path, an override, CwF's copies missing, differing or displaced, or hooks of

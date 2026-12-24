@@ -63,8 +63,11 @@ subtest 'parse_semver() - valid input returns numeric triple' => sub {
 };
 
 subtest 'parse_semver() - invalid inputs return empty list' => sub {
-    plan tests => 6;
+    plan tests => 9;
 
+    is_deeply([parse_semver("v1.0.0\n")],  [], 'trailing newline → ()');
+    is_deeply([parse_semver("v1.0.\x{0663}")], [], 'non-ASCII digit → ()');
+    is_deeply([parse_semver("x\nv1.0.0")], [], 'a second line → ()');
     is_deeply([parse_semver('')],          [], 'empty string → ()');
     is_deeply([parse_semver(undef)],       [], 'undef → ()');
     is_deeply([parse_semver('1.0.113')],   [], 'no v-prefix → ()');

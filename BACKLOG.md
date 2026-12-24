@@ -2200,6 +2200,7 @@ plausible one.
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 239 (diagnosing a CWF user's metaphor placement)
+### Security-Impact: Low
 
 `alignment-resolve` assigns `provenance: cwf` by **directory alone**
 (`.cwf/scripts/command-helpers/alignment-resolve:185`), while the contract that label
@@ -2820,6 +2821,7 @@ Identified in Task 239 g-testing-exec changeset review (security).
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
+### Security-Impact: Low
 
 Path B's lost redaction is recorded as a **context cost only**. It is also an FR4(c)
 injection-surface widening, and that half is missing from the record.
@@ -3069,6 +3071,7 @@ entry, which also records the one clause left unverified.
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 240
+### Security-Impact: Low
 
 `.cwf/docs/skills/security-review.md:141` gives the FR4(d) do-instead as: "any new env var
 feeding `chmod`/`rm`/`open` paths must canonicalise (`File::Spec->rel2abs`, deny `..`)
@@ -3137,6 +3140,7 @@ Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-pref
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 241 security re-run (2026-08-16), scoped adversarial code review
+### Security-Impact: Low
 
 The checked-in layer (`{repo}/.cwf/tool-check/<plugin>/settings.json`) travels via
 `git clone`, so its content is repo-authored and untrusted. Task 241 established a trust
@@ -3599,6 +3603,7 @@ never bound — is the constraint that item's fixer needs in hand, not a separat
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 243 implementation-exec (security + best-practice reviewers, independently)
+### Security-Impact: Low
 
 `.claude/settings.json` has an `allow` list and **no `deny` key at all**. The documented
 baseline for any project settings file is: allow build/test/lint, allow safe read-only git,
@@ -4103,6 +4108,7 @@ Identified in Task 250 g-testing-exec, from a changeset security-review finding.
 ### UID: PkWBZRPLGgHD2ZPCFa3u5w
 ### Task-Type: chore
 ### Priority: Medium
+### Security-Impact: Low
 
 Task 251 registered four of the review-contract docs in
 `.cwf/security/script-hashes.json` — `security-review.md`, `plan-review.md`,
@@ -4298,6 +4304,7 @@ at session start and are not live in the session that edits them), not a config 
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 251 f-implementation-exec pass 2
+### Security-Impact: Low
 
 FR5 delivers a preserved report verbatim into a fresh reviewer's prompt — the one place in
 CwF where model-generated text over an untrusted artefact is read as prompt input under an
@@ -4378,6 +4385,7 @@ mistake for a rule written about `.cwf/`.
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 252 f-implementation-exec (security changeset reviewer)
+### Security-Impact: Low
 
 Deleting an entry from `.cwf/security/script-hashes.json` is the one manifest edit whose
 successful outcome is **indistinguishable from suppressing a real integrity failure**.
@@ -4531,6 +4539,7 @@ the Task 252 retrospective.
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 253 requirements plan review (security lens); premise partly rejected by owner
+### Security-Impact: Low
 
 `.cwf/docs/tool-check-rules.md:71-75` calls the gitignore on `.cwf/tool-check/*/settings.local.json` "a security control, not tidiness": that layer honours `perl` rules, and keeping it out of git is what stops a committed `perl` rule executing on every cloner. But `pretooluse-bash-tool-check:104-115` assigns the trusted `project-local` provenance purely by filename, so the control rests entirely on the gitignore line holding.
 
@@ -4843,6 +4852,7 @@ The entry "plan-mechanical-check flags every conforming `path:line` citation as 
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 254 implementation-exec (security changeset review)
+### Security-Impact: Low
 
 `record_review_anchor` writes `HEAD` into any successor that is anchorless and non-terminal. That is correct for a pristine template stub — the case Task 254 fixed — but it also covers a successor whose **authored content is already committed** while its status is still `Backlog`/`In Progress`/`Blocked`. The anchor then starts that phase's own review window *after* its own committed markdown, and nothing reviews it.
 
@@ -4864,6 +4874,7 @@ Identified by the security changeset reviewer during Task 254's implementation-e
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 255 design review (robustness lens)
+### Security-Impact: Low
 
 `CWF::TaskState::_collect_review_states` infers the record shape solely from the presence of
 a `## Plan Review` heading. A plan-phase file (`b-`, `c-`, `d-`) that carries **no** such
@@ -4985,6 +4996,7 @@ Identified in Task 255's implementation-exec changeset review, and recorded in t
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 256 (implementation-exec robustness + security reviewers)
+### Security-Impact: Medium
 
 A trusted tool-check layer file that becomes foreign-owned or group-writable
 after it is seeded is still read, and its `perl` rules still reach
@@ -5122,6 +5134,7 @@ Found by the Task 256 testing-exec security reviewer.
 ### Priority: Medium
 ### Status: Follow-up from Task 256
 ### Identified in: Task 256 rollout robustness review
+### Security-Impact: Low
 
 `agent_scope_drift` / `print_drift` in
 `.cwf/scripts/command-helpers/tool-check-seed` read only the target layer file's
@@ -6210,6 +6223,7 @@ refactor changes no assertion, so any movement in the total is a defect in the c
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 262 implementation-exec security review; deferred as owner decision, recorded at retrospective
+### Security-Impact: Low
 
 Task 262 closed the containment hole at the **type-directory hop**: a `.cwf/templates/<type>/`
 entry must now be a symlink, and `classify_entry` refuses a target that is absolute or escapes
@@ -6396,6 +6410,7 @@ raised independently by the improvements and robustness lenses.
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 266 implementation plan review
+### Security-Impact: Low
 
 `validate_write_path_allowlist` and `CWF::Validate::Security::_check_path_allowlist` both
 match with `index($path, $prefix) == 0 || $path eq $prefix` — a **prefix** match — while
@@ -6819,6 +6834,7 @@ relying on the bad example and the corpus survey settled it.
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 267 implementation-exec changeset review, 2026-09-03
+### Security-Impact: Low
 
 Every file under `.claude/skills/` and the installed `.cwf-skills/` tree is absent from
 both `.cwf/security/script-hashes.json` and `.cwf/install-manifest.json`. Measured: **zero**
@@ -7067,6 +7083,7 @@ index field fits under it, so the defect cannot recur. Duplicates of this entry:
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 269 design round 2 (security plan reviewer); suppression measured by the author
+### Security-Impact: Low
 
 Every `git diff` invocation in `security-review-changeset` runs without
 `--no-ext-diff` / `--no-textconv`, and none can be hardened against
@@ -7337,6 +7354,7 @@ The first is the CwF-side fix and is the one that also retires the interim prose
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 270 implementation plan review; withdrawn from that task as untriggered
+### Security-Impact: Low
 
 `tool-check-seed seed-agent-scope` publishes the user-global layer with `link()`, so
 create-once is a filesystem property (EEXIST) rather than a window. That is deliberate and
@@ -7490,6 +7508,7 @@ Do not add all three. The reason to record this as one entry rather than three i
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 272 implementation-exec — the capture_git hoist closed the environment half of the original entry and could not close the flag half.
+### Security-Impact: Low
 
 `.cwf/scripts/command-helpers/security-review-changeset` uses `capture_git` and
 `capture_git_soft` for `diff`, `diff --numstat` and `diff-tree` — the artefact the
@@ -7810,6 +7829,7 @@ Identified by the security reviewer, Task 273 testing-exec round (finding 2, rai
 ### Task-Type: discovery
 ### Priority: High
 ### Identified in: Task 273 testing-exec changeset review (security)
+### Security-Impact: Low
 
 Task 273 added a run identity and a lifetime to the changeset-review run marker, and `security-review-classify` now reports `run-attribution: ledger-absent` when the `SubagentStart` launch-ledger hook has never run — which is the state of every installation that has not re-run `cwf-claude-settings-merge` since the hook shipped.
 
@@ -8346,6 +8366,7 @@ way.
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 275 design discussion 2026-09-09 (measured)
+### Security-Impact: Low
 
 Measured 2026-09-09 while evaluating whether a human-only waiver gate is buildable for the
 review-cap deferral (Task 275). Recorded here because it is a **general** property of the
@@ -8407,6 +8428,7 @@ sandbox, so caller discrimination is not available either.
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 275 design phase 2026-09-09 (measured)
+### Security-Impact: Low
 
 CwF's hooks live in `.cwf/scripts/hooks/`, inside the repo, so the Bash sandbox
 permits writing them. They are hash-tracked, so tampering is **detected** by
@@ -8453,6 +8475,7 @@ binds every adopter, which is why Task 275 excluded it and shipped detection onl
 ### Task-Type: discovery
 ### Priority: High
 ### Identified in: Task 275 changeset review round
+### Security-Impact: Low
 
 The disposition record — the one that says *no reviewer read this code* — is bound by a
 sha256 digest and verified on every transition. The records that claim a review **did**
@@ -8746,6 +8769,7 @@ copying it again.
 ### UID: K7AG8kh8N9IxIUHQeIwPUw
 ### Task-Type: bugfix
 ### Priority: Medium
+### Security-Impact: Low
 
 Since Task 275.2 the capture hook falls back to `$SCRATCH_BASE/changeset-review-capture.log`
 when `<root>/.cwf/changeset-review-capture.log` is unavailable or the append fails. One cause is
@@ -9126,6 +9150,7 @@ fixing" section).
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 277
+### Security-Impact: Low
 
 `run-attribution:` is reported in prose and acted on by nobody. The reconcile prints
 `ok | ledger-absent | ledger-unavailable`, the SKILL is told to "surface it to the user",
@@ -9452,6 +9477,7 @@ discounting from the cap is cap arithmetic and does not change what reviewers se
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 281 f-implementation-exec round-2 security review
+### Security-Impact: Low
 
 Since Task 281, a round's preserved `findings` copy in the task tree is the lens's authority:
 `classify_dir` takes the verdict from it and never reads scratch, and `review-report-preserve`
@@ -9481,6 +9507,7 @@ current scratch report in the helper's preserved-copy branch.
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 281 f-implementation-exec security review
+### Security-Impact: Low
 
 The review-capture hooks write each reviewer report to
 `<scratch>/<lens>-review-output-<phase>.out` with `atomic_write_text` by absolute path. The
@@ -9505,6 +9532,7 @@ re-resolved after a swap follows the swap, so the check passes. Compare identiti
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 281 f-implementation-exec round 3
+### Security-Impact: Low
 
 The unsandboxed capture hook reads `cwf-project.json` through `Versioning::read_config`, which opens by path without O_NONBLOCK or a regular-file check, so a sandbox-planted FIFO there stalls the hook. `read_context_block` bounds the line count but not each line's length, so one very long line is read whole. Route the config read through `read_regular` with a size cap, and cap the line length in `read_context_block`. Found by the Task 281 round-3 changeset review.
 
@@ -9568,6 +9596,7 @@ covers the same main/linked split in scratch paths (Task 258).
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 282 design D7; retrospective
+### Security-Impact: Low
 
 Skills compose Bash command lines from `{arguments}`. Today the guard at that boundary is
 prose the model applies: the preamble's task-num screen, and since Task 282 the
@@ -9840,6 +9869,7 @@ answer through `determined`.
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 289.4 (b- open owner decision; owner chose a separate task, bidi included)
+### Security-Impact: Low
 
 Four sites guard text that becomes a heading or a field line, and each rejects a different character set:
 
@@ -9891,6 +9921,7 @@ Identified by the Task 289 f- misalignment review (chunk A).
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 289 (f- security review)
+### Security-Impact: Low
 
 `CWF::TaskPath::diag_path` (TaskPath.pm:144) replaces C0 controls and DEL with `?` but passes C1 controls (U+0080–U+009F), so a directory name holding CSI (U+009B) can still drive a terminal through a diagnostic. This predates Task 289. The allowlist clamps (`TaskLayout::clamp_name` and its wrappers) do not have this gap; only the denylist in `diag_path` does.
 
@@ -9927,6 +9958,7 @@ the gap at source: run the round again over the post-fix tree before the checkpo
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 295
+### Security-Impact: Low
 
 Found in Task 295 (testing-exec review). `generate_slug` (`CWF/Common.pm:472`) only ever produces lowercase ASCII letters and digits joined by single hyphens, but the strict grammar that reads task directories back accepts any character in the slug: `$TASK_DIRNAME_RE` (`CWF/TaskPath.pm:105`) ends `-(.+)\z`. So a hand-made or merged directory such as `5-chore-a<ESC>b` parses as a valid task, and every message naming it depends on `diag_path` to stay safe.
 
@@ -9998,6 +10030,7 @@ Constraints, all required:
 ### Priority: Low
 ### Status: Follow-up from Task 131
 ### Identified in: Task 131 c-design-plan plan-review (security agent)
+### Security-Impact: Low
 
 `CWF::ArtefactHelpers::validate_write_path_allowlist` (`.cwf/lib/CWF/ArtefactHelpers.pm:213`) refuses absolute paths and `..` segments, then accepts any path whose text begins with an allowed prefix. It does not resolve symlinks, so a symlink inside the repo, under an allowed prefix, that points outside it passes the check, and the caller then reads or writes through it.
 
@@ -10152,6 +10185,7 @@ Either way, check the install manifest for the file and the skill.
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 300 implementation exec (Pass 3 security and robustness reviews)
+### Security-Impact: Low
 
 `cwf-check-tree-symlinks` is the guard `install.bash` runs, and INSTALL's manual methods now run, before laying down an upstream source tree. It has two gaps, both confirmed in the code.
 
@@ -10372,6 +10406,7 @@ what remains. The test then catches a drift between the doc copy and `ref_in_tas
 ### Task-Type: feature
 ### Priority: Low
 ### Identified in: Task 303.1 c- review round 5 (2026-10-14), owner decision
+### Security-Impact: Low
 
 Today, if `pretooluse-planning-write-guard` cannot load a CwF module (or dies before its decision), it exits 255 and Claude Code runs the tool: a library failure fails open, whatever the knob says. Task 303.1 kept that behaviour (owner decision at its c- review round 5); this entry records the alternative that was weighed.
 
@@ -10524,6 +10559,7 @@ A worktree per run isolates that, since `find_git_root()` returns the worktree r
 ### UID: D7sFlcGfCOzr_1hxHT7ytw
 ### Task-Type: bugfix
 ### Priority: High
+### Security-Impact: Low
 
 The round end tree recorded for 303.1.2's g- round (`46ca0d3bd407c0ebf0aa60fe5e074805597a5dcf`) holds 11 untracked root files: `.bashrc`, `.gitconfig`, `.mcp.json`, `.claude/hooks`, `.profile`, `.zshrc` and others. Here they are empty blobs because the sandbox bind-mounts them to `/dev/null`. Without the sandbox, their real content (an `.mcp.json` with tokens, say) would be written into a git object that the round record and keepalive refs keep reachable.
 
@@ -10660,6 +10696,7 @@ Raised by the Task 303 f- misalignment review; the owner chose the backlog.
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: 303.5
+### Security-Impact: Low
 
 Run from a linked worktree, `security-review-changeset` (and so the closure gate's `--probe`) resolves `$task_dir` to the main checkout's `implementation-guide/<task>/`, not the worktree's. Phase files and review rounds present only in the worktree are invisible: in Task 303.5's d- Step 5 dry run, stash 59e60f39 applied in a worktree gave `end-unusable record-absent` under both old and new code. A gate run in a worktree judges another checkout's records.
 
@@ -10695,26 +10732,6 @@ Each decision that is taken becomes its own task.
 Task 312: this entry's evidence feeds subtask 312.3 (finding resolution); the decisions stay here.
 
 Task 312.3: delivers the cheap decline — `declined`, with a reason naming an objective, settles a finding in any round without a fix round or the owner (security findings excepted) — and the step-back line required from a phase's second round. The round limit, lens grading and the remaining Task 304 recommendations stay here.
-
-## Task: Agent backlog flag settles a security finding below the round limit
-
-### UID: w49DCgJXhahuKeL0PGfwTg
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 305 requirements review (b-requirements-plan.md)
-
-Below the review-round limit, `cwf-record-finding-resolution --resolution=backlog` lets the agent settle a security finding alone: the closure gate clears a `backlog` flag on the entry's UID, and BACKLOG.md is agent-written. Task 305 closes this at the limit only (its FR4b), as its request was worded; the owner kept that scope at Task 305's requirements review.
-
-Decide whether a security finding should need an owner act to settle at every round, not only at the limit.
-
-### A second route, found in Task 338's testing review
-Below the limit, one `backlog` flag also settles a reviewer whose finding count cannot be read, however many findings its report holds:
-
-- `cwf-record-finding-resolution` refuses only `declined` for such a reviewer.
-- `finding_resolution_refusal` looks at the count only when a flag in the round is `declined`.
-- `verdict_detail` drops the reviewer's `security:` list when the count cannot be read, so a finding the reviewer marked as security is not known to be one.
-
-The simplest fix is for `finding_resolution_refusal` to refuse a round with an unreadable count, as it already does when a flag is `declined`. It fails safe at the round limit.
 
 ## Task: Share the v2.2 round test fixture
 
@@ -10844,6 +10861,7 @@ Normalising a legacy-format backlog after a v2.0.308 upgrade left runs of three 
 ### UID: FhA-TaKPDbj_j3nTXIXZsQ
 ### Task-Type: bugfix
 ### Priority: Medium
+### Security-Impact: Low
 
 Found while vetting the new hooks in a v2.0.308 upgrade. When enabled (`tool-check.payload-capture: true`), `pretooluse-payload-capture` writes every Bash payload in plaintext to `${TMPDIR:-/tmp}/<root>-tool-check/`. That is outside the EUID-derived per-user scratch base the other hooks use, and payloads can hold inline secrets. It is opt-in and unregistered by default, so it is inert unless switched on. Move the sink under the per-user scratch base (mode 0700), and say in the hook's docs that the capture holds command text verbatim.
 
@@ -10860,6 +10878,7 @@ Reported from a v2.0.308 upgrade task: `review_record_masked` collapses runs of 
 ### UID: cIupsFKJvVTk-2MDWS7Fmw
 ### Task-Type: feature
 ### Priority: High
+### Security-Impact: Low
 
 Task 309 sets aside, from changeset review and the cap, a file at a CwF-owned path whose path, type, mode and content equal the release commit named by `.cwf/version`'s `cwf_sha`. The owner chose that reference (Task 309 b-, 2026-11-16) with its residual stated: an agent with Bash can create a local commit holding a planted file and point `.cwf/version` at it, and the planted file is then set aside. The `.cwf/version` change is reviewed, but a reviewer cannot tell a forged commit from the real one.
 
@@ -10895,39 +10914,22 @@ silent `docs` default). Moving them onto `project_config` changes which file tho
 read, so it was left out of a bugfix. Decide whether the multi-path search is still
 wanted; if not, converge them and drop the fallbacks.
 
-## Task: versioning.last_released and CWF::Common::parse_semver accept a trailing newline and non-ASCII digits
-
-### UID: 1mFZm_cVsQODXNaRR3jB0Q
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 311
-
-Task 311 tightened `versioning.major_minor` to `\Av[0-9]+\.[0-9]+\z`. The validate check of
-`versioning.last_released` (`CWF::Validate::Config`) and `CWF::Common::parse_semver` still
-use `^...$` with `\d`, so `"v1.0.1\n"` and Arabic-Indic digits pass. Tighten both the same
-way, checking parse_semver's other callers first.
-
-## Task: CWF::IO: display() misses U+061C and zero-width format characters, and write_bytes's temp-file croak is raw
+## Task: CWF::IO: write_bytes's temp-file croak is raw
 
 ### UID: ER1Bz0m5jWCCC0ZgkHLafw
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 311
 
-Two gaps in CWF::IO found by Task 311's f- review round 3. Neither is reachable through
-Task 311's code paths today; both affect every caller.
+Found by Task 311's f- review round 3. It is not reachable through Task 311's code paths
+today; it affects every caller.
 
-- `display()` (`.cwf/lib/CWF/IO.pm:84`) escapes `\p{Cc}`, the line and paragraph separators
-  and some bidi controls, but not U+061C ARABIC LETTER MARK or the other `\p{Cf}` invisible
-  format characters (U+200B–200D, U+2060–2064, U+FEFF), although its header promises "bidi
-  controls". `CWF::Common::$INVISIBLE_OR_UNASSIGNED` already names this class. Widen
-  `$DISPLAY_ESCAPE` to `\p{Bidi_Control}`/`\p{Cf}`, check its ~20 callers' tests, and refresh
-  the IO.pm hash. Task 311's review-capture warn handler escapes all non-ASCII inline
-  meanwhile.
-- `write_bytes`'s `File::Temp->new` (`.cwf/lib/CWF/IO.pm:424`) croaks with the raw absolute
+- `write_bytes`'s `File::Temp->new` (`.cwf/lib/CWF/IO.pm`) croaks with the raw absolute
   temp-template path and Carp's "at FILE line N." tail; every other failure in that routine
   dies with `cannot ... for $shown: $e\n`. Wrap it the same way. `cwf-version-seed` then no
   longer needs its own tail-strip and display() of `$@`.
+
+Task 340 did this entry's other half: `display()` now escapes every invisible format character.
 
 ## Task: Make the security exception in the raised flag rule unambiguous
 
@@ -11046,6 +11048,7 @@ Expected: refuse with a message naming the missing repository, and a non-zero ex
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 313 g- changeset review (security-1, both rounds)
+### Security-Impact: Medium
 
 `migrate-v2.1-to-v2.2` reads the tree's state at line ~672 with
 `CWF::Common::status_records({ chdir => $top }, ['--no-replace-objects'], ...)`
@@ -11103,6 +11106,7 @@ Evidence: Task 315 f- § "Candidates for a composability layer" and § "Glue, ad
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 316 retrospective (j-retrospective.md)
+### Security-Impact: Medium
 
 Split from "Normalise absolute paths when preserving a review report", whose path half Task 316 shipped.
 

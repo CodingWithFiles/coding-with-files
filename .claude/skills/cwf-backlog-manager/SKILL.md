@@ -43,8 +43,8 @@ Show active BACKLOG entries grouped by priority. Default: top 20 (no priority ba
 .cwf/scripts/command-helpers/backlog-manager list
 ```
 
-### `add (--title=TITLE | --title-file=PATH) --task-type=TYPE --priority=PRI (--body=TEXT | --body-file=PATH) [--status[-file]=…] [--identified-in[-file]=…] [--allow-duplicate-title]`
-Append a new active entry to `BACKLOG.md`, with a UID minted from its title. `--task-type` ∈ feature|bugfix|hotfix|chore|discovery; `--priority` ∈ Very High|High|Medium|Low|Very Low. A title already used by a BACKLOG entry or a retired block is refused unless `--allow-duplicate-title` is given.
+### `add (--title=TITLE | --title-file=PATH) --task-type=TYPE --priority=PRI (--body=TEXT | --body-file=PATH) [--security-impact=LEVEL] [--status[-file]=…] [--identified-in[-file]=…] [--allow-duplicate-title]`
+Append a new active entry to `BACKLOG.md`, with a UID minted from its title. `--task-type` ∈ feature|bugfix|hotfix|chore|discovery; `--priority` ∈ Very High|High|Medium|Low|Very Low. `--security-impact` ∈ Low|Medium|High, for a known security issue only ([security impact](../../../.cwf/docs/glossary.md#security-impact)); Medium and High hold back a release. A title already used by a BACKLOG entry or a retired block is refused unless `--allow-duplicate-title` is given.
 
 The entry is built by parsing the text it will be written as. A body `### Name` line starts a subsection; blank-line placement is canonicalised. A body line that would read back as a heading, as metadata or as a UID, or a value with outer space, is refused, naming the option or body line.
 
@@ -59,7 +59,7 @@ A title of `Test $(date)` in `title.txt` is stored as that literal string: the f
 
 ### `modify (--uid=UID | --id=SLUG | --exact-title-file=PATH) [changes…]`
 Edit an existing entry in place; it keeps its position and its UID. Changes, any combination, all applied or none:
-- `--task-type=TYPE`, `--priority=PRI`, `--status-file=PATH`, `--identified-in-file=PATH`: set the field, or add it if absent;
+- `--task-type=TYPE`, `--priority=PRI`, `--security-impact=LEVEL`, `--status-file=PATH`, `--identified-in-file=PATH`: set the field, or add it if absent;
 - `--title-file=PATH`: rename (a used title needs `--allow-duplicate-title`);
 - `--append-body-file=PATH`: add text at the end of the entry (a `### Name` line starts a subsection);
 - `--body-file=PATH --confirm`: replace the whole body, subsections included. Read the entry, edit it, write it back.
@@ -89,8 +89,8 @@ Convert legacy Task-131 format (`**Field**:` paragraph metadata + `^---$` separa
 .cwf/scripts/command-helpers/backlog-manager normalise
 ```
 
-### `retire (--uid=UID | --id=SLUG | --exact-title-file=PATH) --task=N [--note-file=PATH] [--allow-duplicate-title]`
-Move a BACKLOG entry to CHANGELOG. The entry is appended as a `#### <title>` block, carrying its UID, under the implementing task's `### Retired Backlog Items` subsection (the subsection is created if absent). Two-file atomic write; safe to re-run on crash. A UID already retired is reported and exits 0. `--allow-duplicate-title` retires a second, different entry whose title a block under the task already has; the refusal says when to use it.
+### `retire (--uid=UID | --id=SLUG | --exact-title-file=PATH) --task=N [--fixed | --not-fixed] [--note-file=PATH] [--allow-duplicate-title]`
+Move a BACKLOG entry to CHANGELOG. An entry with a `### Security-Impact:` needs `--fixed`, or `--not-fixed` with a note that says why; any other entry takes neither. The entry is appended as a `#### <title>` block, carrying its UID, under the implementing task's `### Retired Backlog Items` subsection (the subsection is created if absent). Two-file atomic write; safe to re-run on crash. A UID already retired is reported and exits 0. `--allow-duplicate-title` retires a second, different entry whose title a block under the task already has; the refusal says when to use it.
 
 ```bash
 .cwf/scripts/command-helpers/backlog-manager retire \

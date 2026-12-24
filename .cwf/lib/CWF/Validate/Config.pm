@@ -16,6 +16,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use CWF::Common qw(parse_semver);
 use CWF::IO qw(is_content_fault read_json);
 use CWF::WorkflowFiles::V21 qw(supported_types);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
@@ -190,11 +191,11 @@ sub _validate_versioning_block {
         );
     }
     return @viol unless ref $v eq 'HASH';
-    if (exists $v->{last_released} && (!defined $v->{last_released} || ref $v->{last_released} || $v->{last_released} !~ /^v\d+\.\d+\.\d+$/)) {
+    if (exists $v->{last_released} && (ref $v->{last_released} || !(() = parse_semver($v->{last_released})))) {
         push @viol, _violation(
             $file, 'versioning.last_released',
             _scalar_repr($v->{last_released}),
-            'string matching /^v\d+\.\d+\.\d+$/ (e.g. "v1.0.113")',
+            'string matching /\Av[0-9]+\.[0-9]+\.[0-9]+\z/ (e.g. "v1.0.113")',
             'Set versioning.last_released to a value like "v1.0.113" in ' . $file,
         );
     }

@@ -33,6 +33,13 @@ our @EXPORT_OK = qw(
 # A character that can break a line for some reader. CWF::Common re-exports it.
 our $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
 
+# A character a reader cannot see, that reorders the text around it, or that has
+# no meaning yet. For DECODED characters only: on raw UTF-8 bytes it misses every
+# character it exists to refuse. \p{Cn} follows Perl's Unicode version, so a
+# character assigned later is refused here until then: it fails closed.
+# CWF::Common re-exports it.
+our $INVISIBLE_OR_UNASSIGNED = qr/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Co}\p{Cn}]/;
+
 # --- Channels ---------------------------------------------------------------
 
 # init_script() — the first call of every script, after its `use` lines.
@@ -82,19 +89,17 @@ sub encode_text {
 # display($value) -> characters safe to print for a person.
 #
 # Bytes are decoded with substitution (a value only shown never decides
-# anything); characters are taken as they are. Then every control (C0, DEL,
-# C1), the line and paragraph separators and the bidi controls are escaped as
-# \x{..}, so an attacker-chosen name cannot inject terminal escapes or reorder
-# what a reviewer sees. Other non-ASCII stays readable. Never written to a file.
-my $DISPLAY_ESCAPE = qr/[\p{Cc}\x{2028}\x{2029}\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/;
-
+# anything); characters are taken as they are. Then everything in $LINE_BREAKING
+# and $INVISIBLE_OR_UNASSIGNED is escaped as \x{..}, so an attacker-chosen name
+# cannot inject terminal escapes, or hide or reorder what a reviewer sees. Other
+# non-ASCII stays readable.
 sub display {
     my ($value) = @_;
     return '(undef)' unless defined $value;
     my $chars = utf8::is_utf8($value)
               ? $value
               : Encode::decode('UTF-8', $value, Encode::FB_DEFAULT() | Encode::LEAVE_SRC());
-    $chars =~ s/($DISPLAY_ESCAPE)/sprintf('\\x{%x}', ord $1)/ge;
+    $chars =~ s/($LINE_BREAKING|$INVISIBLE_OR_UNASSIGNED)/sprintf('\\x{%x}', ord $1)/ge;
     return $chars;
 }
 

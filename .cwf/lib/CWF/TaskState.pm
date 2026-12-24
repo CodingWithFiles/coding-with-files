@@ -60,6 +60,8 @@ our @EXPORT_OK = qw(
     resolves_findings
     stem_round
     backlog_uids
+    deferred_security_flags
+    rate_text
     resolutions_path
     known_to_git
     record_in_git
@@ -2663,12 +2665,16 @@ Every C<findings> lens needs at least one flag in the round's C<resolutions>
 record, and every flag must be C<backlog> with its UID in C<BACKLOG.md>. The one
 route, decided here: C<flag> (some C<findings> lens has no flag yet), C<owner> (a
 C<raised> flag, or an open flag that is not C<applied>), C<fix> (every open flag
-is C<applied>). A round holding a C<declined> (or legacy C<dropped>) flag is
-judged per finding instead: every finding of C<round_labels> flagged, each
+is C<applied>). A round holding a C<declined> (or legacy C<dropped>) or C<backlog>
+flag is judged per finding instead: every finding of C<round_labels> flagged, each
 C<declined> (never a security finding) or C<backlog> with its entry, else
 C<owner> (an unmapped flag, C<raised>, a missing entry, a declined security
-finding), C<flag> or C<fix>, in that order; an uncounted lens is C<fix> when any
-flag is C<applied>, else C<owner>. A verified Waived owner record naming the round clears both
+finding), C<flag>, C<rate> (a security finding whose entry has no security impact;
+the detail's C<uids> name the entries) or C<fix>, in that order; an uncounted lens
+is C<fix> when any flag is C<applied>, else C<owner>. C<past =E<gt> 1> is for a phase
+that closed earlier, which stays closed under the rule before Task 340: a
+C<backlog> flag does not select the per-finding route, and C<rate> is never answered.
+A verified Waived owner record naming the round clears both
 classes. No round, or a latest round with no usable record, is the empty list:
 the other clauses govern those. A C<resolutions> record that is present but does
 not verify B<dies> naming its cause, as does an owner record that cannot be read.
@@ -2709,12 +2715,13 @@ sub finding_resolution_refusal {
     my @flags = $res ? @{ $res->{flags} } : ();
     my $uids  = grep({ $_->{resolution} eq 'backlog' } @flags) ? backlog_uids($file_path, $o{commit}) : {};
 
-    # A round holding a decline is settled finding by finding (Task 312.3, c- DD4):
-    # one decline must not close a lens with other findings open. A round with
-    # none is judged per lens, as before, so older verdicts stand.
-    if (grep { _is_declined_resolution($_->{resolution}) } @flags) {
-        my $route = _declined_round_route($rec, $res, \@flags, $uids);
-        return defined $route ? (REFUSAL_FINDING_UNRESOLVED, {route => $route}) : ();
+    # A round holding a decline (Task 312.3, c- DD4) or a deferral (Task 340) is
+    # settled finding by finding: one such flag must not close a lens with other
+    # findings open. A round with neither is judged per lens.
+    if (grep { _is_declined_resolution($_->{resolution})
+               || !$o{past} && $_->{resolution} eq 'backlog' } @flags) {
+        my ($route, $unrated) = _per_finding_route($rec, $res, \@flags, $uids, $o{past});
+        return defined $route ? (REFUSAL_FINDING_UNRESOLVED, {route => $route, uids => $unrated}) : ();
     }
 
     my ($unflagged, @open);
@@ -2746,13 +2753,41 @@ sub _sealed_round {
     return $rec;
 }
 
-# The route for a below-limit round holding a decline, or undef when every
-# finding is settled. Owner first (fail closed), then flag, then fix: flagging
+# The backlog flags on security findings of one round (Task 340), as
+# [name, uid]: `<lens>-<n>`, or the lens alone when its report cannot be counted,
+# so that the flag matches no finding. Such a flag counts by its lens or by the
+# author's designation.
+sub deferred_security_flags {
+    my ($rec, $res) = @_;
+    my ($label) = round_labels($rec);
+    my @out;
+    for my $f (grep { $_->{resolution} eq 'backlog' } @{ $res->{flags} }) {
+        my $k = "$f->{lens} $f->{finding}";
+        my $l = $label->{$k};
+        next unless $l ? is_security_finding(@$l, $rec, $res)
+                       : $f->{lens} eq 'security' || $res->{security}{$k};
+        push @out, [$l ? "$l->[0]-$l->[1]" : $f->{lens}, $f->{uid}];
+    }
+    return @out;
+}
+
+# What the author does about route `rate`, for control, the closing gate and the
+# recorder alike.
+sub rate_text {
+    my (@uids) = @_;
+    return 'a deferred security finding needs a backlog entry with a security impact: run '
+         . join(' and ', map { ".cwf/scripts/command-helpers/backlog-manager modify --uid=$_"
+                               . ' --security-impact=LEVEL' } @uids)
+         . ', where LEVEL is Low, Medium or High (.cwf/docs/glossary.md#security-impact)';
+}
+
+# The route for a below-limit round settled finding by finding, or () when every
+# finding is settled. Owner first (fail closed), then flag, rate and fix: flagging
 # cannot clear an owner condition, so the author is not sent to flag first. A
 # lens whose count cannot be read takes another round when an applied flag gives
-# that round something to review.
-sub _declined_round_route {
-    my ($rec, $res, $flags, $uids) = @_;
+# that round something to review. `rate` comes with the UIDs to rate; $past skips it.
+sub _per_finding_route {
+    my ($rec, $res, $flags, $uids, $past) = @_;
     my ($label, $uncounted) = round_labels($rec);
     my %uncounted = map { $_ => 1 } @$uncounted;
     my %flagged;
@@ -2763,6 +2798,11 @@ sub _declined_round_route {
         $flagged{"$f->{lens} $f->{finding}"} = $f->{resolution};
     }
     return 'flag' if grep { !exists $flagged{$_} } keys %$label;
+    unless ($past) {
+        my %unrated = map { $_->[1] => 1 } grep { !defined(($uids->{ $_->[1] } // {})->{impact}) }
+                      deferred_security_flags($rec, { %$res, flags => $flags });
+        return ('rate', [sort keys %unrated]) if %unrated;
+    }
     return 'fix'  if grep { $_->{resolution} eq 'applied' } @$flags;
     return @$uncounted ? 'owner' : ();
 }
@@ -2865,9 +2905,9 @@ sub phase_review_audit {
     return (\@rounds, undef, $limit);
 }
 
-# The UIDs of BACKLOG.md's entries, at the root of the wf file's own working
-# tree (not the process's cwd). Dies when there is none: a flag's entry that
-# cannot be looked up is not resolved.
+# The UIDs of BACKLOG.md's entries, each with { impact } (undef: no security
+# issue), at the root of the wf file's own working tree (not the process's cwd).
+# Dies when there is none: a flag's entry that cannot be looked up is not resolved.
 #
 # Exported as backlog_uids: cwf-record-finding-resolution checks a flag's UID
 # against the same file, found the same way, as the gate that reads it.
@@ -2893,7 +2933,9 @@ sub backlog_uids {
     };
     die 'BACKLOG.md cannot be read (' . one_line($@) . ")\n" unless $tree;
     die "BACKLOG.md does not parse (" . scalar(@$errs) . " error(s))\n" if @$errs;
-    return { map { $_ => 1 } CWF::Backlog::valid_uids($tree) };
+    return { map { my $uid = CWF::Backlog::valid_uid($_);
+                   defined $uid ? ($uid => { impact => CWF::Backlog::entry_impact($_) }) : () }
+             @{ $tree->{entries} } };
 }
 
 # Whether $abs, a path below $task_dir, is known to git — 'index', 'HEAD' or 0
@@ -3056,6 +3098,8 @@ C<third_round_refusal>'s answer (or dies).
 
 =item * route C<flag> → C<continue> / record a flag for each finding
 
+=item * route C<rate> → C<continue> / C<rate_text>
+
 =item * route C<fix> → C<continue> / fix round, when another round may open, with
 C<limit_decision>'s reason when it gave one, or record a flag when it names a finding
 with none; otherwise C<ask-user> / owner-choice naming the stop or the failed count
@@ -3101,6 +3145,7 @@ sub owner_question {
     return ['continue', 'record a flag for each finding (cwf-record-finding-resolution)'
                       . ($open->{labels} ? '; still to flag: ' . _one_cause(join ', ', @{ $open->{labels} }) : '')]
         if $route eq 'flag';
+    return ['continue', rate_text(@{ $detail->{uids} })] if $route eq 'rate';
     if ($route eq 'fix') {
         my ($stop, $sd) = eval { $third->() };
         $stop = 'count-failed' if $@;

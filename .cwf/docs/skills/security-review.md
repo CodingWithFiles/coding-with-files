@@ -715,7 +715,9 @@ one reads more into them:
   naming `posttooluse-owner-tap`, the hook that runs a command on the owner's Yes,
   since an agent that started it could make the answer up. The transcript rule also
   stops a model reading a transcript through Bash; the Read tool and CwF's own
-  helpers still read it. Task 322 adds one more with the same limits: a call
+  helpers still read it. Task 340 adds one: `git push --no-verify`, which would skip
+  the [release check](../glossary.md#release-check). Its limit is the same: it stops
+  the plain form, not a push made another way. Task 322 adds one more with the same limits: a call
   naming a phase-level review run record as written,
   `<family>-reviews/<phase>/{migrated,blank}`. The file
   tools get the matching Edit denies (`CWF::Privacy::run_record_denies`),

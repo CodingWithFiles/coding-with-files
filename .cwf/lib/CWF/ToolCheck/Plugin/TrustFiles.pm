@@ -9,7 +9,8 @@ package CWF::ToolCheck::Plugin::TrustFiles;
 # whose seals were broken: an acknowledgement only the owner may give. Task 319
 # adds the session transcripts (~/.claude/projects).
 # Task 322 adds the review run records (migrated, discarded, blank), Task 324 the
-# waiver seal, and Task 339 the hook that runs a command on the owner's Yes.
+# waiver seal, Task 339 the hook that runs a command on the owner's Yes, and Task
+# 340 `git push --no-verify`, which skips the release check.
 # Any Bash call may ask for the sandbox to be bypassed, which a classifier can
 # approve, so the sandbox alone does not keep a session out of these files.
 #
@@ -105,6 +106,28 @@ use constant TAP_REASON =>
   . 'starts it, after the owner has answered. To work on the file, name its directory instead, or use '
   . 'the Read and Edit tools. If the name only appears in text, reword it or pass the text in a file.';
 
+# Task 340: whether a command has a `git push` that skips the release check. One
+# walk over its words, not a pattern, so that a long command stays cheap. Git
+# takes a shortened long option, so --no-veri counts too.
+sub _skips_release_check {
+    my ($cmd) = @_;
+    for my $one (split /[;|\n]|(?<!>)&(?!>)/, $cmd) {
+        my $at = '';    # '', 'git', 'option' (the next word may be its value) or 'push'
+        for my $w (split /[\s()`]+/, $one) {
+            if ($at eq 'push') { return 1 if $w =~ /\A--no-veri(?:f|fy)?\z/ }
+            elsif ($at && $w eq 'push') { $at = 'push' }
+            elsif ($at && $w =~ /\A-/)  { $at = 'option' }
+            elsif ($w =~ m{(?:\A|/)git\z}) { $at = 'git' }
+            else { $at = $at eq 'option' ? 'git' : '' }
+        }
+    }
+    return 0;
+}
+use constant PUSH_REASON =>
+    'git push --no-verify skips the release check (.cwf/docs/glossary.md#release-check), which only the '
+  . 'owner may do, in their own terminal. Push without the flag; if a hook refuses, report what it said. '
+  . 'If the text only appears in a message, reword it or pass it in a file.';
+
 # Task 322 (D6): the phase-level run records of the review layout, each sealed
 # only by an unkeyed digest. A copy of CWF::TaskState::run_record_names(), kept in
 # step by t/trust-files.t: a hook on every Bash call does not load TaskState.
@@ -154,6 +177,10 @@ sub verdict {
         return verdict_deny(PLUGIN_ID, TAP_REASON, 'plugin') if $c =~ $TAP_RE;
         return verdict_deny(PLUGIN_ID, RUN_RECORD_REASON, 'plugin') if $c =~ $RUN_RECORD_RE;
     }
+    # The shell joins a continued line before it reads quotes.
+    my $joined = $cmd =~ s/\\\n//gr;
+    return verdict_deny(PLUGIN_ID, PUSH_REASON, 'plugin')
+        if _skips_release_check($joined) || _skips_release_check(_unquoted($joined));
     return verdict_abstain(PLUGIN_ID);
 }
 

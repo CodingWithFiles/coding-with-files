@@ -66,7 +66,7 @@ moves a task's phase files to v2.2 (CwF's `INSTALL.md`, "Format v2.2: migrating 
 
 `major_minor` must match `\Av[0-9]+\.[0-9]+\z` (ASCII digits, nothing after them), and
 the version helpers apply the same rule. `last_released` must match
-`/^v\d+\.\d+\.\d+$/`. The schema validator
+`\Av[0-9]+\.[0-9]+\.[0-9]+\z`. The schema validator
 (`.cwf/lib/CWF/Validate/Config.pm`) enforces both — `cwf-manage validate`
 catches malformed entries.
 
@@ -124,6 +124,13 @@ subtask retrospective flowing without a version bump or tag. Malformed
 values (e.g. `3.`, `..`) still error. The guard is enforced in the scripts
 (via `CWF::Versioning::is_subtask_num`), not in skill prose, so it holds
 regardless of how the retrospective is driven.
+
+## Publishing a Release
+
+A release is published when its `v{major}.{minor}.{patch}` tag is pushed. CwF's
+`pre-push` hook then runs the [release check](../glossary.md#release-check), which refuses
+a release with a known security issue of medium or high impact. A tag with another form of
+name is not checked; run `cwf-release-check --release=<rev> --last=<rev>` by hand for one.
 
 ## JSON Formatting
 

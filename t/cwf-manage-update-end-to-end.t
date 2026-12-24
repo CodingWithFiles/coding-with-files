@@ -186,12 +186,37 @@ subtest 'FR2/FR3/FR5: cross-version-gap update runs target laydown' => sub {
     is($irc, 0, 'install v0.0.1 succeeds') or diag $iout;
     is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'installed marker is v0.0.1');
 
+    # Task 340: the pre-push part and the denied push, in a fresh install and in one
+    # updated from a version that had no such part.
+    my $release_check = sub {
+        my ($when) = @_;
+        for my $f (['pre-push', 'hook-stub'], ['pre-push.d/17-cwf-release', 'pre-push.d/17-cwf-release']) {
+            is(read_file("$consumer/.githooks/$f->[0]"), read_file("$REPO_ROOT/.cwf/templates/install/githooks/$f->[1]"),
+               "$when: .githooks/$f->[0]");
+            ok(-x "$consumer/.githooks/$f->[0]", '...executable');
+        }
+        my (undef, $said) = CWFTest::Fixtures::run_cmd({ chdir => $consumer,
+            stdin => JSON::PP->new->encode({ hook_event_name => 'PreToolUse', tool_name => 'Bash', session_id => $when,
+                                             tool_input => { command => 'git push --no-verify origin v1.0.0' } }) },
+            "$consumer/.cwf/scripts/hooks/pretooluse-bash-tool-check");
+        like($said, qr/"permissionDecision":"deny"/, "$when: the agent's git push --no-verify is denied");
+    };
+    # What /cwf-init runs after install.bash.
+    my ($arc, $aout) = run(cmd => ["$consumer/.cwf/scripts/command-helpers/cwf-apply-artefacts", $consumer, $consumer,
+                                   '--bootstrap-init'], dir => $consumer);
+    is($arc, 0, 'initialised') or diag $aout;
+    $release_check->('fresh');
+    git_ok($consumer, 'add', '-A');
+    git_ok($consumer, 'rm', '-rqf', '.githooks/pre-push', '.githooks/pre-push.d');
+    git_ok($consumer, 'commit', '-q', '--no-verify', '-m', 'as before the pre-push part');
+
     # Update across a gap (v0.0.1 -> v0.0.3): the target version's laydown runs.
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.3');
     is($urc, 0, 'update v0.0.1 -> v0.0.3 succeeds') or diag $uout;
     unlike($uout, qr/conflict|CONFLICT/, 'no conflict markers in update output');
     is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.3\n",
        'marker now v0.0.3 — target version laydown ran (FR2)');
+    $release_check->('updated');
 
     # Exact laydown sets perms to recorded; recorded == ceiling, so the
     # ceiling check passes. Guards exact-mode from drifting above the ceiling.

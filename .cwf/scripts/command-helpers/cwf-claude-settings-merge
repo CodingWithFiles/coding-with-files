@@ -137,6 +137,7 @@ my $HELPER_DIR = '.cwf/scripts/command-helpers';
 my %NO_AGENT_GRANT = map { $_ => 1 } (
     '.cwf/scripts/command-helpers/cwf-git-hook-dispatch',
     '.cwf/scripts/command-helpers/cwf-commit-closure-check',
+    '.cwf/scripts/command-helpers/cwf-release-check',    # reaches the remote with the owner's credentials
     '.cwf/scripts/command-helpers/cwf-privgrep',
     '.cwf/scripts/command-helpers/cwf-privacy-accept',
     '.cwf/scripts/command-helpers/cwf-review-round-discard',

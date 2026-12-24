@@ -120,13 +120,15 @@ sub find_squash_of {
     return ($top, $sha, $why);
 }
 
-# Verifies task $num's squash; ($top, $sha) when already found.
+# Verifies task $num's squash; ($top, $sha) when already found, which is the
+# current task's: another task's closed earlier, so it is judged as past.
 sub verify_squash_of {
     my ($num, $top, $sha) = @_;
+    my $past = !defined $sha;
     my $why;
     ($top, $sha, $why) = find_squash_of($num) unless defined $sha;
     if (defined $sha) {
-        eval { $why = CWF::Seal::verify_squash($top, $sha); 1 }
+        eval { $why = CWF::Seal::verify_squash($top, $sha, undef, past => $past); 1 }
             or $why = 'the history cannot be read: ' . (($@ || 'unknown error') =~ s/\s+\z//r);
     }
     if (defined $why) {

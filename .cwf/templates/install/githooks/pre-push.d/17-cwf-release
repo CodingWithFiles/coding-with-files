@@ -1,0 +1,5 @@
+#!/bin/sh
+# CwF's pre-push part: the release check (Task 340). A pushed tag named
+# v<n>.<n>.<n> is refused while its backlog has a security issue of medium or high
+# impact; the owner confirms what else there is to know. Other pushes pass.
+exec "${0%/*}/../../.cwf/scripts/command-helpers/cwf-release-check" --pre-push -- "$@"

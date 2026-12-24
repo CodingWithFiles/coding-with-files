@@ -884,7 +884,7 @@ line has no weight, and re-running it once the line is written replaces the flag
 task), the line is the *why* of the flag `cwf-record-finding-resolution` records for
 the same label, and the closure gate reads the flag: `applied` (to be fixed when `control`
 says), `declined` (weighed and not worth fixing), `backlog <UID>` (clearly out of
-scope; the entry is created first) or `raised` (an important, truly ambivalent finding,
+scope; the entry is created first, with `--security-impact` for a security finding) or `raised` (an important, truly ambivalent finding,
 or the security exception; the [flag](../glossary.md#flag) entry is the one
 statement of when to raise). Weigh each finding first ([Weighing a finding](#weighing-a-finding)).
 Records written before Task 312.3 may say `dropped`; it is read as `declined` and is no
@@ -948,7 +948,9 @@ What a finding may resolve to:
   `declined` on cost.
 - An **important** finding of another objective is weighed on its gain and cost.
 - A **security** finding is never `declined`, never down-graded and never settled by a
-  written decision: fix it or raise it. A **privacy** finding is the owner's judgement.
+  written decision: fix it, raise it, or below the round limit flag it `backlog` with an
+  entry that records its [security impact](../glossary.md#security-impact); a Medium or
+  High one then holds back a release. A **privacy** finding is the owner's judgement.
 
 `declined` is also for a finding that is wrong about the code, or loses to a
 conflicting finding of another lens (name it). Each resolution is one Author Response

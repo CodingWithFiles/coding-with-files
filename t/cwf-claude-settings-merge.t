@@ -1654,12 +1654,13 @@ subtest 'TC-4.24: owner routes unseeded; the judgement helper seeded' => sub {
 # closure check; no agent needs to. A grant would let an agent run any hook's
 # parts, project-authored ones included, unprompted.
 subtest 'TC-NO-GRANT: the helpers only git hooks run are not granted' => sub {
-    plan tests => 4;
+    plan tests => 5;
 
     my $path = '.cwf/scripts/command-helpers/cwf-git-hook-dispatch';
     my $tmp  = build_fixture(manifest => {
         'cwf-git-hook-dispatch' => mk_entry($path),
         'cwf-commit-closure-check' => mk_entry('.cwf/scripts/command-helpers/cwf-commit-closure-check'),
+        'cwf-release-check' => mk_entry('.cwf/scripts/command-helpers/cwf-release-check'),
         'a-helper' => mk_entry('.cwf/scripts/command-helpers/a-helper'),
     });
     my ($exit) = run_helper($tmp);
@@ -1668,6 +1669,7 @@ subtest 'TC-NO-GRANT: the helpers only git hooks run are not granted' => sub {
     my @allow = @{ read_settings($tmp)->{permissions}{allow} };
     ok(!(grep { index($_, $path) >= 0 } @allow), 'no grant names the dispatcher');
     ok(!(grep { /cwf-commit-closure-check/ } @allow), 'no grant names the closure check');
+    ok(!(grep { /cwf-release-check/ } @allow), 'no grant names the release check, which uses the owner\'s credentials');
     ok((grep { $_ eq 'Bash(.cwf/scripts/command-helpers/a-helper:*)' } @allow),
        'another helper is still granted');
 };

@@ -36,12 +36,12 @@ use CWF::Backlog qw(
     add_entry delete_entry
     find_all_entries_by_slug find_all_entries_by_title
     find_changelog_entry_by_task_num duplicate_task_message
-    append_retired_block_tree
+    append_retired_block_tree entry_impact retired_impact_line
     bootstrap_changelog_entry resolve_task_title_from_dir
     mint_uid uid_index retired_blocks uid_nodes valid_uid
     serialize_entry_body ensure_subsection
     trim_blank_lines
-    $VALID_PRIORITIES $UID_RE $UID_COMMENT_RE
+    $VALID_PRIORITIES $UID_RE $UID_COMMENT_RE $IMPACT_COMMENT_RE %IMPACT_RANK
 );
 use CWF::MarkdownParser qw(fence_map);
 use CWF::IO qw(decode_text encode_text init_script);
@@ -137,12 +137,13 @@ my %FREE_TEXT_KEYS = (
 my %OPTIONS = (
     validate  => { all => 'flag', strict => 'flag' },
     list      => { 'all-items' => 'flag' },
-    add       => { 'task-type' => 'value', priority => 'value', 'allow-duplicate-title' => 'flag' },
-    modify    => { id => 'value', uid => 'value', 'task-type' => 'value', priority => 'value',
-                   'allow-duplicate-title' => 'flag', confirm => 'flag' },
-    delete    => { id => 'value', uid => 'value', confirm => 'flag' },
-    retire    => { id => 'value', uid => 'value', task => 'value',
+    add       => { 'task-type' => 'value', priority => 'value', 'security-impact' => 'value',
                    'allow-duplicate-title' => 'flag' },
+    modify    => { id => 'value', uid => 'value', 'task-type' => 'value', priority => 'value',
+                   'security-impact' => 'value', 'allow-duplicate-title' => 'flag', confirm => 'flag' },
+    delete    => { id => 'value', uid => 'value', confirm => 'flag' },
+    retire    => { id => 'value', uid => 'value', task => 'value', fixed => 'flag',
+                   'not-fixed' => 'flag', 'allow-duplicate-title' => 'flag' },
     changelog => { task => 'value' },
     normalise => { 'dry-run' => 'flag' },
 );
@@ -272,6 +273,7 @@ sub usage_add {
     return <<'END';
 Usage: backlog-manager add (--title=TITLE | --title-file=PATH)
                            --task-type=TYPE --priority=PRI
+                           [--security-impact=LEVEL]
                            (--body=TEXT | --body-file=PATH)
                            [--status=TEXT | --status-file=PATH]
                            [--identified-in=TEXT | --identified-in-file=PATH]
@@ -284,6 +286,9 @@ Usage: backlog-manager add (--title=TITLE | --title-file=PATH)
   `### Name` line starts a subsection.
   --task-type:    feature|bugfix|hotfix|chore|discovery
   --priority:     Very High|High|Medium|Low|Very Low
+  --security-impact:
+                  Low|Medium|High; makes the entry a security issue. The levels
+                  are in .cwf/docs/glossary.md, "security impact".
   --allow-duplicate-title:
                   accept a title already used by a BACKLOG entry or a retired
                   block; the UID then takes the next free suffix (-2, -3, ...).
@@ -298,6 +303,7 @@ sub usage_modify {
 Usage: backlog-manager modify (--uid=UID | --id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
                               [--title=TITLE | --title-file=PATH] [--allow-duplicate-title]
                               [--task-type=TYPE] [--priority=PRI]
+                              [--security-impact=LEVEL]
                               [--status=TEXT | --status-file=PATH]
                               [--identified-in=TEXT | --identified-in-file=PATH]
                               [--append-body=TEXT | --append-body-file=PATH |
@@ -311,9 +317,10 @@ Usage: backlog-manager modify (--uid=UID | --id=SLUG | --exact-title=TITLE | --e
   --uid:          select by UID; prefer it to --id, which changes with the title.
   --title:        rename; a title already used in BACKLOG or by a retired block
                   is refused unless --allow-duplicate-title is given.
-  --task-type, --priority, --status, --identified-in:
+  --task-type, --priority, --security-impact, --status, --identified-in:
                   set the field, or add it when the entry has none; the values
-                  are checked as `add` checks them.
+                  are checked as `add` checks them. No option takes a security
+                  impact off: retire the entry with --not-fixed instead.
   --append-body:  add text at the end of the entry; a `### Name` line starts a
                   subsection.
   --body:         replace the whole body, subsections included; requires
@@ -357,7 +364,8 @@ END
 sub usage_retire {
     return <<'END';
 Usage: backlog-manager retire (--uid=UID | --id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
-                              --task=N [--note=TEXT | --note-file=PATH]
+                              --task=N [--fixed | --not-fixed]
+                              [--note=TEXT | --note-file=PATH]
                               [--allow-duplicate-title]
 
   Move an entry from BACKLOG to CHANGELOG. Deletes the BACKLOG entry and
@@ -366,6 +374,10 @@ Usage: backlog-manager retire (--uid=UID | --id=SLUG | --exact-title=TITLE | --e
   Items` subsection. The subsection is created if absent. An entry with no UID
   is given one. Optional --note adds an HTML-comment annotation recording any
   implementation deviation from the original BACKLOG entry.
+
+  An entry with a security impact needs --fixed or --not-fixed, and the block
+  keeps both. --not-fixed is for a duplicate, or for one that turned out to be
+  no security issue; it needs --note, which gives the reason.
 
   N is a task number such as 131 or 275.3, with no leading zeros. A missing
   CHANGELOG entry is created for a top-level task only; for a subtask, write
@@ -517,6 +529,19 @@ sub check_priority {
            . "' (must be Very High|High|Medium|Low|Very Low)") unless $v =~ $VALID_PRIORITIES;
 }
 
+sub check_security_impact {
+    my ($v) = @_;
+    die_user("invalid --security-impact '" . printable($v) . "' (must be Low|Medium|High)")
+        unless $IMPACT_RANK{$v};
+}
+
+# A security issue is followed from release to release by its UID.
+sub need_uid_for_impact {
+    my ($uid) = @_;
+    die_user('an entry with a security impact needs a UID; run `backlog-manager normalise` first')
+        unless defined $uid;
+}
+
 # BACKLOG for writing and CHANGELOG for reading: the UID index and the retired
 # lookups need both. A CHANGELOG that does not exist is an empty one.
 sub read_both {
@@ -556,6 +581,7 @@ sub cmd_add {
     die_user("must provide --body or --body-file") unless defined $opts{body};
     check_task_type($opts{'task-type'});
     check_priority($opts{priority});
+    check_security_impact($opts{'security-impact'}) if defined $opts{'security-impact'};
 
     my ($bl_path, $tree, $cl_tree) = read_both();
     refuse_duplicate_title($opts{title}, $tree, $cl_tree, \%opts);
@@ -563,6 +589,8 @@ sub cmd_add {
 
     my @metadata = (['UID', $uid, 'UID'], ['Task-Type', $opts{'task-type'}, '--task-type'],
                     ['Priority', $opts{priority}, '--priority']);
+    push @metadata, ['Security-Impact', $opts{'security-impact'}, '--security-impact']
+        if defined $opts{'security-impact'};
     push @metadata, ['Status', $opts{status}, '--status'] if defined $opts{status};
     push @metadata, ['Identified in', $opts{'identified-in'}, '--identified-in']
         if defined $opts{'identified-in'};
@@ -677,7 +705,7 @@ sub build_entry {
 #
 #   cl_tree        the CHANGELOG, for a --uid that names a retired block
 #   allow_missing  return () on a miss instead of dying
-#   retire         a --uid retired already is done: return (undef, undef, $task_num)
+#   retire         a --uid retired already is done: return (undef, undef, $block)
 #
 # Every echoed value goes through printable; a --uid that is not a UID is not
 # echoed at all.
@@ -698,7 +726,7 @@ sub resolve_entry {
         if (!@hits) {
             my ($b) = grep { ($_->{uid} // '') eq $opts->{uid} } @{ retired_blocks($args{cl_tree}) };
             if ($b) {
-                return (undef, undef, $b->{entry}{task_num}) if $args{retire};
+                return (undef, undef, $b) if $args{retire};
                 die_user("$what was retired under Task $b->{entry}{task_num}; it is no longer"
                        . " in BACKLOG");
             }
@@ -747,21 +775,23 @@ sub entry_uid {
 sub entry_bytes { return serialize_tree({ intro => [], entries => [$_[0]] }) }
 
 my %MODIFY_FIELDS = ('task-type' => 'Task-Type', priority => 'Priority',
-                     status => 'Status', 'identified-in' => 'Identified in');
+                     'security-impact' => 'Security-Impact', status => 'Status',
+                     'identified-in' => 'Identified in');
 
 sub cmd_modify {
     my %opts = @_;
     if ($opts{help}) { print usage_modify(); return 0; }
 
     my @changes = grep { defined $opts{$_} } (keys %MODIFY_FIELDS, qw(title body append-body));
-    die_user('nothing to change: give --title, --task-type, --priority, --status,'
-           . ' --identified-in, --append-body or --body') unless @changes;
+    die_user('nothing to change: give --title, --task-type, --priority, --security-impact,'
+           . ' --status, --identified-in, --append-body or --body') unless @changes;
     die_user('give --append-body or --body, not both')
         if defined $opts{body} && defined $opts{'append-body'};
     die_user('--body replaces the whole body; add --confirm to do that')
         if defined $opts{body} && !$opts{confirm};
     check_task_type($opts{'task-type'}) if defined $opts{'task-type'};
     check_priority($opts{priority})     if defined $opts{priority};
+    check_security_impact($opts{'security-impact'}) if defined $opts{'security-impact'};
 
     my ($bl_path, $tree, $cl_tree) = read_both();
     my ($target, $idx) = resolve_entry($tree, \%opts, cl_tree => $cl_tree);
@@ -769,6 +799,7 @@ sub cmd_modify {
     die_user('--allow-duplicate-title needs an entry with a UID, since its title is its only'
            . ' identity; run `backlog-manager normalise` first')
         if $opts{'allow-duplicate-title'} && !defined $uid;
+    need_uid_for_impact($uid) if defined $opts{'security-impact'} || defined entry_impact($target);
 
     my $title = $opts{title} // $target->{title};
     refuse_duplicate_title($title, $tree, $cl_tree, \%opts, $target) if $title ne $target->{title};
@@ -781,7 +812,7 @@ sub cmd_modify {
     } @{ $target->{metadata} };
     push @metadata, map { [$MODIFY_FIELDS{$_}, $opts{$_}, "--$_"] }
                     grep { defined $opts{$_} && $set{ $MODIFY_FIELDS{$_} } }
-                    qw(task-type priority status identified-in);
+                    qw(task-type priority security-impact status identified-in);
 
     my @body = defined $opts{body} ? (['--body', $opts{body}])
              : (['body', serialize_entry_body($target)],
@@ -854,7 +885,10 @@ sub cmd_retire {
         die_user("--note must not contain '-->'")       if $note =~ /-->/;
         # FR8a: a UID comes only from the mint.
         die_user("--note must not contain a UID comment") if $note =~ $UID_COMMENT_RE;
+        die_user("--note must not contain a Security-Impact comment") if $note =~ $IMPACT_COMMENT_RE;
     }
+    die_user('give --fixed or --not-fixed, not both') if $opts{fixed} && $opts{'not-fixed'};
+    my $outcome = $opts{fixed} ? 'fixed' : $opts{'not-fixed'} ? 'not fixed' : undef;
 
     my ($bl_path, $cl_path) = repo_paths();
 
@@ -872,10 +906,11 @@ sub cmd_retire {
     my ($cl_tree, $cl_errs) = parse_changelog_tree($cl_path);
     assert_structure($cl_errs, $cl_tree, $cl_path);
 
-    my ($target, $idx, $retired_under) = resolve_entry($bl_tree, \%opts, cl_tree => $cl_tree,
-                                                       allow_missing => 1, retire => 1);
-    if (defined $retired_under) {
-        info("uid=$opts{uid} is already retired under Task $retired_under; nothing to do");
+    my ($target, $idx, $done) = resolve_entry($bl_tree, \%opts, cl_tree => $cl_tree,
+                                              allow_missing => 1, retire => 1);
+    if ($done) {
+        refuse_other_outcome($done, $outcome);
+        info("uid=$opts{uid} is already retired under Task $done->{entry}{task_num}; nothing to do");
         return 0;
     }
     if (!defined $target) {
@@ -887,19 +922,39 @@ sub cmd_retire {
         return 0;
     }
 
-    my $title = $target->{title};
-    my $uid   = entry_uid($target);
+    my $title  = $target->{title};
+    my $uid    = entry_uid($target);
+    my $impact = entry_impact($target);
+    need_uid_for_impact($uid) if defined $impact;
 
     my ($cl_entry) = changelog_entry_for_task($cl_tree, $task);
-    my $need_cl_write = !retired_block_present(bl_tree => $bl_tree, cl_tree => $cl_tree,
+    my $block = retired_block_present(bl_tree => $bl_tree, cl_tree => $cl_tree,
         target => $target, task => $task, allow_dup => $opts{'allow-duplicate-title'});
+    my $need_cl_write = !$block;
     if ($need_cl_write) {
+        if (defined $impact) {
+            die_user("this entry has a security impact ($impact): give --fixed, or --not-fixed with"
+                   . ' --note for the reason') unless defined $outcome;
+            die_user('--not-fixed needs --note, which gives the reason')
+                if $outcome eq 'not fixed' && !defined $note;
+        }
+        elsif (defined $outcome) {
+            die_user('--fixed and --not-fixed are for an entry with a security impact; this one has none');
+        }
         # Minted after the check: a run that minted, wrote CHANGELOG and stopped
         # is found on re-run by its exact title, not given a second UID.
         $uid //= mint_uid($title, taken_uids($bl_tree, $cl_tree));
-        append_retired_block_tree($cl_entry, $title, retire_body($target), $note, $uid);
+        append_retired_block_tree($cl_entry, $title, retire_body($target), $note, $uid,
+            defined $impact ? retired_impact_line($impact, $outcome) : ());
     }
     else {
+        # The entry was rated after an earlier retire wrote this block and stopped.
+        die_user("the block under Task $task has no security impact and the entry has one; add `"
+               . retired_impact_line($impact, $outcome // 'fixed') . '` directly under the UID line'
+               . " at CHANGELOG.md:" . ($block->{line} + $block->{uid_idx} - $block->{line_idx})
+               . (defined $outcome ? '' : ', or the same with `not fixed`') . ', then re-run')
+            if defined $impact && !defined $block->{impact};
+        refuse_other_outcome($block, $outcome);
         info(sprintf("'%s' already present under Task %s; skipping CHANGELOG write",
             printable($title), $task));
     }
@@ -912,6 +967,17 @@ sub cmd_retire {
     write_tree($cl_path, $cl_tree) if $need_cl_write;
     write_tree($bl_path, $bl_tree);
     return 0;
+}
+
+# A block already written keeps the outcome it records.
+sub refuse_other_outcome {
+    my ($block, $outcome) = @_;
+    return if !defined $outcome || $outcome eq ($block->{outcome} // '');
+    die_user("already retired under Task $block->{entry}{task_num} "
+           . (defined $block->{outcome} ? "as $block->{outcome}" : 'with no security impact')
+           . ', which stands; re-run without --fixed or --not-fixed'
+           . (defined $block->{outcome} ? '' : ". If it was a security issue, add the line\n"
+              . '    ' . retired_impact_line('LEVEL', $outcome) . "\ndirectly below its UID line in CHANGELOG.md"));
 }
 
 # The entry's body as its retired block holds it. `#####`, not `###`: the block
@@ -944,8 +1010,8 @@ sub block_holds_entry {
     return join('', @want) eq join('', @got);
 }
 
-# Whether $target's block is already under the task: the crash-recovery case,
-# where a retire wrote CHANGELOG and stopped. Dies on a state where appending
+# $target's block when it is already under the task, else 0: the crash-recovery
+# case, where a retire wrote CHANGELOG and stopped. Dies on a state where appending
 # would lose a record or write a second block for one entry, and on one where
 # skipping would delete an entry that has no record.
 sub retired_block_present {
@@ -964,7 +1030,8 @@ sub retired_block_present {
                . "'; run `backlog-manager normalise` to give them UIDs, then retire by --uid")
             if $same > 1;
         return 0 unless @here;
-        return 1 if grep { block_holds_entry($_, $target) } @here;
+        my ($held) = grep { block_holds_entry($_, $target) } @here;
+        return $held if $held;
         return 0 if $a{allow_dup};
         die_user("a block titled '" . printable($title) . "' is already under Task $task with"
                . " a different body, so it is a different entry: rename this one with"
@@ -978,7 +1045,8 @@ sub retired_block_present {
                . " retired once");
     }
     if (@mine) {
-        return 1 if grep { $_->{title} eq $title } @mine;
+        my ($same) = grep { $_->{title} eq $title } @mine;
+        return $same if $same;
         die_user("a block under Task $task holds UID $uid with a different title; a"
                . " duplicated UID must never cost an entry its record: correct it by hand");
     }

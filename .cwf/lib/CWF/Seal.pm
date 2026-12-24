@@ -540,7 +540,7 @@ sub start_of {
     }
     $refuse->($cand_why) unless defined $cand;
     if (!defined $parent) {
-        my $why = verify_squash($ctx->{root}, $cand, $level);
+        my $why = verify_squash($ctx->{root}, $cand, $level, past => 1);
         $refuse->("the previous task's squash $cand does not verify: $why", unverified => 1) if defined $why;
     }
     return $cand;
@@ -661,10 +661,10 @@ sub _checkpoints_branches {
         _git($root, 'for-each-ref', '--format=%(refname)', 'refs/heads/');
 }
 
-# verify_squash($root, $sha, $level) -> undef when $sha is a verified closure of
-# the previous task, else the cause (c- D2 steps 1-6).
+# verify_squash($root, $sha, $level, past => 1) -> undef when $sha is a verified
+# closure of the previous task, else the cause (c- D2 steps 1-6). past: as closure's.
 sub verify_squash {
-    my ($root, $sha, $level) = @_;
+    my ($root, $sha, $level, %o) = @_;
     $level //= level($root);
     my ($num, $rel) = _squash_mark($root, $sha);
     return "it looks like a squash commit but is not one ($rel)" unless defined $num;
@@ -684,19 +684,19 @@ sub verify_squash {
     chomp(my $parent = _git($root, 'rev-parse', "$sha^"));
     # Any failure reading the tip is this squash's cause, so the start refuses with a route.
     my $cause;
-    return $cause if eval { $cause = _verify_tip($root, $rel, $tip, $parent, $level); 1 };
+    return $cause if eval { $cause = _verify_tip($root, $rel, $tip, $parent, $level, %o); 1 };
     my $e = $@ || 'unknown error';
     return 'its checkpoints branch cannot be read: ' . (is_refusal($e) ? $e->message : $e =~ s/\s+\z//r);
 }
 
 # Steps 5 and 6: the tip's seals start at the squash's parent and close there.
 sub _verify_tip {
-    my ($root, $rel, $tip, $parent, $level) = @_;
+    my ($root, $rel, $tip, $parent, $level, %o) = @_;
     my $ctx = task_context_at($root, $rel, $tip, $parent);
     my ($rec) = _recorded_start($ctx, $level);
     return 'its checkpoints branch has no seal (made before seals)' unless defined $rec;
     return "its checkpoints branch starts at $rec, not at the squash's parent" unless $rec eq $parent;
-    my ($cause) = closure(undef, 'j', squash => 1, ctx => $ctx, end => $tip, level => $level);
+    my ($cause) = closure(undef, 'j', squash => 1, ctx => $ctx, end => $tip, level => $level, %o);
     return defined $cause ? "its checkpoints branch does not close: $cause" : undef;
 }
 
@@ -822,7 +822,7 @@ sub phase_close_state {
         $reopened //= $sha if $own{$sha};
         next if (CWF::TaskLayout::checkpoint_stem($num, $subject) // '') ne $stem;
         return (undef, 'a later review or waiver (' . substr($reopened, 0, 7) . ') reopened it') if $reopened;
-        my ($cause) = $chain ? commit_closed_refusal($task, $letter, $sha, $ctx) : ();
+        my ($cause) = $chain ? commit_closed_refusal($task, $letter, $sha, $ctx, past => 1) : ();
         return defined $cause ? (undef, $cause) : ($sha, undef);
     }
     return (undef, undef);
@@ -833,14 +833,15 @@ sub phase_close_state {
 # 333): the work as $sha holds it, the records as they stand on disk. $ctx is
 # the caller's HEAD context; its start is filled in when absent. The one
 # judgement of the commit hook (on the commit about to be made) and of the
-# closed reading, so the two agree.
+# closed reading, so the two agree, but for past => 1, which only the closed
+# reading passes (closure's).
 sub commit_closed_refusal {
-    my ($task, $letter, $sha, $ctx) = @_;
+    my ($task, $letter, $sha, $ctx, %o) = @_;
     my @r = eval {
         $ctx->{baseline} //= start_of($ctx);
         my $at = task_context_at($ctx->{root}, $ctx->{rel}, $sha, $ctx->{baseline},
                                  map { $_ => $ctx->{$_} } qw(lower rootless));
-        closure($task, $letter, ctx => $at, end => $sha, findings => 1);
+        closure($task, $letter, ctx => $at, end => $sha, findings => 1, %o);
     };
     if (my $e = $@) {
         die $e unless is_refusal($e);
@@ -929,7 +930,10 @@ sub _untracked_refusal {
 # ($cause, $route). At HEAD by default; with end => $sha, the chain as committed
 # at $sha, no working tree read and no finding checks (D1) unless findings => 1
 # asks for them, on the records as they stand on disk (Task 333, owner); ctx and
-# findings are accepted only with end. A start Refusal is returned as (message, route); any other
+# findings are accepted only with end. past => 1 is for a closure that was made
+# earlier: it is judged without the rules of Task 340 (deferred_refusal, and
+# finding_resolution_refusal's), so what was closed stays closed. A caller that
+# forgets it is refused, not let through. A start Refusal is returned as (message, route); any other
 # failure dies (callers refuse).
 sub closure {
     my ($task, $letter, %o) = @_;
@@ -954,6 +958,9 @@ sub _closure {
     my $level = $o{level} // level($ctx->{root});
     my ($tip, $seal, undef, $recs) = tip($ctx, $chain, $level);
     my $waive = waive_line($ctx->{num}, $letter, CWF::Common::head_commit($ctx->{root}));
+    my $is_j = $o{squash} || $letter eq 'j';
+    # Before the changed files, so that no waiver clears it.
+    if ($is_j && !$o{past} && (my @r = deferred_refusal($ctx, $at))) { return @r }
     # Only this phase's own review seal: another phase's tip resolved its
     # findings at its own closure. The squash asks for j, the last phase, so a
     # j round's findings hold it too. Not at a commit by default: the phase files
@@ -982,7 +989,11 @@ sub _closure {
                 'record a flag for each finding (cwf-record-finding-resolution)')
             if $ans eq 'flags-pending';
         my @r = $ans eq 'agent-close' ? ()
-              : CWF::TaskState::finding_resolution_refusal($wf, $letter, seal => $seal, root => $ctx->{root}, @as_of);
+              : CWF::TaskState::finding_resolution_refusal($wf, $letter, seal => $seal, root => $ctx->{root},
+                                                           past => $o{past}, @as_of);
+        return ('a security finding was deferred to a backlog entry with no security impact',
+                CWF::TaskState::rate_text(@{ $r[1]{uids} }) . (defined $at ? ', and stage BACKLOG.md' : ''))
+            if @r && ref $r[1] && ($r[1]{route} // '') eq 'rate';
         my $fix = ref $r[1] && ($r[1]{route} // '') eq 'fix' && !($d && $d->{labels});    # as owner_question
         return ("the last round has unresolved findings ($r[0]"
                 . (ref $r[1] && $r[1]{route} ? ", route $r[1]{route}" : '')
@@ -991,7 +1002,6 @@ sub _closure {
                               : 'record a flag for each finding (cwf-record-finding-resolution)')
                 . ", or the owner waives: $waive") if @r;
     }
-    my $is_j = $o{squash} || $letter eq 'j';
     my $j_tip = $is_j && $seal && $seal->{phase} eq 'j';
     my ($changed, $untracked);
     my $since = sub {
@@ -1028,6 +1038,94 @@ sub _closure {
             . " (Step 9a)\"), or the owner runs: $waive") if $is_j && !$j_tip;
     return ($cause, submodule_advice($ctx->{root}, @$changed)
             . "commit it (cwf-seal work) and run a review round, or the owner runs: $waive");
+}
+
+# deferred_refusal($ctx, $at) -> () when every security finding the task deferred,
+# in any round of any phase, its subtasks' included, still has its entry as a
+# security issue, or a retired block that says whether it was fixed; else
+# ($cause, $route) (Task 340). Judged at commit $at, or on disk when undef.
+#
+# The rounds come from history, not from what is left: a flag record any commit of
+# the task held must still be there and verify.
+sub deferred_refusal {
+    my ($ctx, $at) = @_;
+    my ($root, $rel) = @$ctx{qw(root rel)};
+    require CWF::TaskState;
+    require CWF::IO;
+    my $read = sub {    # ($octets) or (undef, $why)
+        my ($path) = @_;
+        return CWF::IO::read_bytes("$root/$path") unless defined $at;
+        return (blob_at($root, $at, $path), 'absent');
+    };
+    my %paths = map { $_ => 1 } grep { m{/(?:changeset|plan)-reviews/} } map { s/\A\n+//r }
+        split /\0/, _git($root, 'log', '-z', '--name-only', '--format=', '--full-history',
+                         '--diff-merges=separate', '--no-renames', '--diff-filter=AM',
+                         $ctx->{rootless} ? $ctx->{end} : "$ctx->{lower}..$ctx->{end}",
+                         '--', ":(top,glob)$rel/**/resolutions");
+    my (@deferred, %version, @absent, %seen);
+    for my $path (sort keys %paths) {
+        my $broken = sub {
+            return ('the record of a review round\'s flags ' . $_[0] . ' (' . CWF::Common::printable($path) . ')',
+                    'restore it and its round file from git, then try again');
+        };
+        my ($task_rel, $family, $phase, $key) =
+            $path =~ m{\A(.+)/(changeset|plan)-reviews/([a-z-]+)/($CWF::Common::RUN_KEY_ATOM)/resolutions\z}s
+            or return $broken->('is not in a round\'s directory');
+        # The identity, as CWF::Privacy::_recorded_bound takes it from a path.
+        my ($num)   = CWF::TaskPath::parse_dirname((split m{/}, $task_rel)[-1]);
+        my $letter  = CWF::TaskState::round_phase_letter($family, $phase);
+        return $broken->('names no task or phase') unless defined $num && defined $letter;
+        # What a round is known by when its subtask's directory is renamed: a record gone
+        # from the old path is judged at the new one, and refused below if there is none.
+        my $round = "$num $family $phase $key";
+        my %octets;
+        for my $name (qw(resolutions round)) {
+            my ($o, $why) = $read->($path =~ s{resolutions\z}{$name}r);
+            my $refuse = sub { $broken->("cannot be used: $name is " . ($why // 'unreadable')) };
+            if (!defined $o && $name eq 'resolutions' && ($why // '') eq 'absent') {
+                push @absent, [$round, $refuse];
+                last;
+            }
+            return $refuse->() unless defined $o;
+            $octets{$name} = $o;
+        }
+        next unless defined $octets{resolutions};
+        $seen{$round} = 1;
+        my ($res, $why) = CWF::TaskState::resolutions_parse($octets{resolutions}, num => $num,
+                                                            letter => $letter, key => $key);
+        return $broken->("does not verify ($why)") unless $res;
+        next unless grep { $_->{resolution} eq 'backlog' } @{ $res->{flags} };
+        $version{$task_rel} //= do {
+            my ($plan) = $read->("$task_rel/a-task-plan.md");
+            require CWF::WorkflowFiles;
+            defined $plan && CWF::WorkflowFiles::template_version_of_text($plan) || '2.1';
+        };
+        (my $rec, $why) = CWF::TaskState::round_record_parse($octets{round}, family => $family, num => $num,
+            letter => $letter, key => $key, version => $version{$task_rel});
+        return $broken->("has a round file that does not verify ($why)") unless $rec;
+        push @deferred, map { ["$_->[0] of $task_rel/$family-reviews/$phase/$key", $_->[1]] }
+                        CWF::TaskState::deferred_security_flags($rec, $res);
+    }
+    for my $gone (@absent) { return $gone->[1]->() unless $seen{ $gone->[0] } }
+    return () unless @deferred;
+
+    require CWF::Backlog;
+    my %settled;
+    for my $f (['BACKLOG.md', \&CWF::Backlog::security_issues], ['CHANGELOG.md', \&CWF::Backlog::retired_issues]) {
+        my ($octets, $why) = $read->($f->[0]);
+        die "$f->[0] cannot be read ($why)\n" if !defined $octets && $why ne 'absent';
+        (my $issues, $why) = $f->[1]->($octets // '');
+        return ("$f->[0] records a security impact and cannot be read: " . CWF::Common::printable($why),
+                'run backlog-manager validate --all and correct it') unless $issues;
+        $settled{$_} = 1 for keys %$issues;
+    }
+    my @open = grep { !$settled{ $_->[1] } } @deferred or return ();
+    return ('a deferred security finding has no security issue in the backlog, and none retired: '
+            . join('; ', map { CWF::Common::printable($_->[0]) . ", UID $_->[1]" } @open),
+            'restore the entry if it was deleted, and rate it (backlog-manager modify --uid=UID'
+            . ' --security-impact=LEVEL), or retire it with --fixed or --not-fixed; one already retired'
+            . ' without an impact needs the line ' . CWF::Backlog::retired_impact_line('LEVEL', 'fixed') . ' (or not fixed)'
+            . ' directly below its UID line in CHANGELOG.md; then commit BACKLOG.md and CHANGELOG.md');
 }
 
 # Whether $path is $letter's own phase file and, in the working tree and the

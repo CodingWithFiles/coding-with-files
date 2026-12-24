@@ -34,7 +34,7 @@ use CWF::Common qw(find_git_root);
 use CWF::TaskPath qw(resolve_num);
 use CWF::TaskState qw(phase_round_records round_family resolves_findings compose_resolutions
                       resolutions_read resolutions_path finding_key backlog_uids known_to_git
-                      at_limit is_security_finding round_phase review_wf_file
+                      at_limit is_security_finding round_phase review_wf_file rate_text
                       round_labels counted_rounds);
 use CWF::ReportPreserve qw(author_response_line judged_weight);
 use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
@@ -120,8 +120,9 @@ refuse("lens $lens is not a launched lens of round $key")
 my $res_path = resolutions_path($task_dir, $letter, $key);
 
 # The UIDs the closure gate will look the flag up in, found the same way.
+my $uids;
 if (defined $uid) {
-    my $uids = eval { backlog_uids($res_path) };
+    $uids = eval { backlog_uids($res_path) };
     refuse('cannot look up the UID: ' . one_line($@)) unless $uids;
     refuse("no BACKLOG.md entry has UID $uid; create the entry first") unless $uids->{$uid};
 }
@@ -160,21 +161,26 @@ my $weight_why;
 if (defined $res) {
     # The label names a finding of the round (Task 312.3, c- DD3), so a typo is
     # refused now rather than routed to the owner at closure. A lens whose count
-    # cannot be read refuses `declined` only.
+    # cannot be read refuses `declined` and `backlog`: neither says which finding
+    # it settles.
     my ($labels, $uncounted) = round_labels($rec);
     # A lens that reported no findings has none to resolve: a flag there could
     # only be a typo, and a gate would read it as naming no finding.
     refuse("lens $lens reported '$rec->{lenses}{$lens}' in round $key, not findings: it has "
          . 'no finding to resolve') unless $rec->{lenses}{$lens} eq 'findings';
     if (grep { $_ eq $lens } @$uncounted) {
-        refuse("lens $lens of round $key records no readable finding count; declined is "
-             . 'refused. Flag applied, backlog or raised, or put this to the owner')
-            if $res eq 'declined';
+        refuse("lens $lens of round $key records no readable finding count; $res is "
+             . 'refused. Flag applied or raised, or put this to the owner')
+            if $res eq 'declined' || $res eq 'backlog';
     }
     elsif (!$labels->{"$lens $finding"}) {
         my $count = $rec->{lens_detail}{$lens}{count};
         refuse("$opt{finding} is not a finding of round $key: the $lens report has $count");
     }
+
+    # Said sooner; the closing gate is what enforces it (Task 340).
+    refuse("$opt{finding} is a security finding: " . rate_text($uid))
+        if $res eq 'backlog' && $sec && !defined $uids->{$uid}{impact};
 
     my $wf_path = sub {
         my ($wf, $wwhy) = review_wf_file($task_dir, family => $family,
@@ -353,6 +359,8 @@ review step) reviews it.
 
 =item B<backlog> — it does not, and is clearly out of scope. Create the
 C<BACKLOG.md> entry first and pass its UID; C<BACKLOG.md> is staged with the flag.
+It settles only the finding it names. For a security finding the entry needs a
+security impact (C<.cwf/docs/glossary.md#flag>), or the flag is refused.
 
 =item B<raised> — an important, truly ambivalent finding, or the security
 exception; the glossary's C<flag> entry (C<.cwf/docs/glossary.md#flag>)
@@ -369,7 +377,7 @@ spelling, is refused; records holding it are still read as C<declined>.
 =back
 
 The label must be one of the round's findings: C<< <n> >> within the lens's
-recorded count. A lens whose count cannot be read refuses C<declined> only.
+recorded count. A lens whose count cannot be read refuses C<declined> and C<backlog>.
 
 From the phase's second counted round on, C<applied>, C<declined> and C<backlog>
 need one C<< - step-back: yes|no — <text> >> line in the Author Response block of

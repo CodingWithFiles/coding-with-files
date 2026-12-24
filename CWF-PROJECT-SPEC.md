@@ -50,7 +50,7 @@ file as "nothing to check", not an error.
   (`cwf-version-seed`).
 - **`major_minor`** (required): string matching `\Av[0-9]+\.[0-9]+\z` (ASCII digits, no
   trailing newline), e.g. `"v1.1"`.
-- **`last_released`** (optional): string matching `/^v\d+\.\d+\.\d+$/`, e.g. `"v1.1.232"`;
+- **`last_released`** (optional): string matching `/\Av[0-9]+\.[0-9]+\.[0-9]+\z/`, e.g. `"v1.1.232"`;
   validated only if present.
 - **`main_branch`** (optional): string, the trunk's branch name. Absent ⇒ `"main"`. Read
   by `CWF::Versioning::main_branch`, which refuses a non-string value; `cwf-manage
@@ -170,6 +170,6 @@ The smallest config that passes `cwf-manage validate`:
 1. **Required**: `supported-task-types` (exact canonical set), and
    `versioning.major_minor` (`\Av[0-9]+\.[0-9]+\z`).
 2. **Optional, validated when present**: `versioning.last_released`
-   (`/^v\d+\.\d+\.\d+$/`), `phase_config` (per-phase boolean flags),
+   (`/\Av[0-9]+\.[0-9]+\.[0-9]+\z/`), `phase_config` (per-phase boolean flags),
    `sandbox` (boolean switches, string deny-list, `planning-write-guard` enum).
 3. **Everything else** is pass-through: read by helpers, not checked here.

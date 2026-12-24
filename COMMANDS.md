@@ -111,6 +111,19 @@ installed CWF version:
 | `source-record <source>` | **Installer-internal.** Print the form of a source `.cwf/version` records: the home directory written as `~` |
 | `help` | Show usage |
 
+## Release check (`cwf-release-check`)
+
+`.cwf/scripts/command-helpers/cwf-release-check` says whether a release may be published:
+see the glossary's [release check](.cwf/docs/glossary.md#release-check). The `pre-push`
+hook runs it for each `v<n>.<n>.<n>` tag you push. By hand, in your own terminal:
+
+| Command | Purpose |
+|---------|---------|
+| `--release=<rev>` | Check a tag or commit before you push it. `--remote=<name>` when there is more than one remote |
+| `--release=<rev> --last=<rev>` | The same, naming the last release yourself: for projects whose releases have another form of name |
+
+It exits 0 when the release may be published, 1 when it is refused, 2 for wrong arguments.
+
 ## Review seals (`cwf-seal`)
 
 `cwf-seal` is a script, run as `.cwf/scripts/command-helpers/cwf-seal <command>`. Phase

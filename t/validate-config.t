@@ -240,11 +240,18 @@ subtest 'TC-X3 versioning.major_minor malformed → violation' => sub {
 };
 
 subtest 'TC-X4 versioning.last_released valid vs malformed' => sub {
-    plan tests => 3;
+    plan tests => 6;
     my $cfg = base_cfg();
     $cfg->{versioning} = { major_minor => 'v1.0', last_released => 'v1.0.113' };
     my @v = validate_config_hash($cfg, '/fake/cwf-project.json');
     is(scalar @v, 0, 'v1.0.113 accepted');
+    $cfg->{versioning}{last_released} = 'v1.0.0';
+    is(scalar(@v = validate_config_hash($cfg, '/fake/cwf-project.json')), 0, 'v1.0.0 accepted');
+    for my $bad (["v1.0.113\n", 'a trailing newline'], ["v1.0.\x{0663}", 'a non-ASCII digit']) {
+        $cfg->{versioning}{last_released} = $bad->[0];
+        @v = validate_config_hash($cfg, '/fake/cwf-project.json');
+        ok((grep { $_->{field} eq 'versioning.last_released' } @v), "$bad->[1] → violation");
+    }
 
     $cfg->{versioning}{last_released} = '1.0.113';
     @v = validate_config_hash($cfg, '/fake/cwf-project.json');

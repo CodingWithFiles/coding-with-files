@@ -62,7 +62,7 @@ use Exporter 'import';
 use File::Basename qw(basename);
 use Digest::SHA qw(sha256_hex);
 use CWF::SecurityReview qw(classify_text holds_verdict_fence overwrite_licensed);
-use CWF::IO qw(decode_text encode_text read_bytes write_bytes with_flock);
+use CWF::IO qw(decode_text display encode_text read_bytes write_bytes with_flock);
 use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic append_record
                    read_run_marker run_ledger_path read_ledger_entry
@@ -571,7 +571,7 @@ sub _move_aside {
 my %ANNOUNCED;
 sub _announce_warning {
     (my $w = join '', @_) =~ s/\n\z//;
-    $w =~ s/([^\x20-\x7e])/sprintf('\\x{%x}', ord $1)/ge;
+    $w = display($w);
     warn_nonwrite($w) unless $ANNOUNCED{$w}++;
 }
 
@@ -592,11 +592,8 @@ sub _preserve_at_capture {
     eval {
         # A config warning from the preserve path (Task 311: an unusable config,
         # a rejected base-path) must reach the session, not only the log: one
-        # line each, escaped HERE so its safety does not rest on the caller:
-        # every character outside printable ASCII. Not display(), whose set
-        # misses U+061C and the zero-width format characters; not printable(),
-        # which also escapes ' and \ and so would escape a caller's
-        # already-escaped value a second time.
+        # line each. Not printable(), which also escapes ' and \ and so would
+        # escape a caller's already-escaped value a second time.
         local $SIG{__WARN__} = \&_announce_warning;
         my $run;
         ($run, $cause, $detail) = preserved_run_dir($family, marker => $info,

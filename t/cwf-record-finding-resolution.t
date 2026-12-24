@@ -40,7 +40,8 @@ sub fixture {
         make_path($run);
         my ($octets) = CWF::TaskState::compose_round(
             family => 'changeset', task => '1', letter => 'g', version => '2.2', limit => 3,
-            lenses => [[security => 'findings'], [robustness => 'no findings']]);
+            lenses => [[security => 'findings', $o{count} ? { count => $o{count}, security => [] } : ()],
+                       [robustness => 'no findings']]);
         # Bytes: compose_round returns the record's octets, which its digest binds.
         write_file_bytes("$run/round", $octets);
         push @keys, $key;
@@ -95,7 +96,7 @@ subtest 'only the latest round takes flags' => sub {
 };
 
 subtest 'a flag is recorded, staged and replaced' => sub {
-    my ($repo, $task_dir, $key, $run) = fixture();
+    my ($repo, $task_dir, $key, $run) = fixture(count => 2);
     my ($rc, $out, $err) = record($repo, $key);
     is($rc, 0, 'applied') or diag $err;
     like($out, qr/recorded applied for security finding [0-9a-f]{12} in round \Q$key\E/, 'plain success');
@@ -111,7 +112,12 @@ subtest 'a flag is recorded, staged and replaced' => sub {
     write_file("$repo/BACKLOG.md",
         must_read_text("$repo/BACKLOG.md") . "\n## Task: Two\n\n### UID: $B\n\nbody two\n");
     ($rc, $out, $err) = record($repo, $key, res => 'backlog', uid => $B);
-    is($rc, 0, 'backlog') or diag $err;
+    is($rc, 1, 'a security finding, an entry with no security impact: refused (Task 340)');
+    like($err, qr/backlog-manager modify --uid=\Q$B\E --security-impact=LEVEL/, '...with the command to run');
+    write_file("$repo/BACKLOG.md",
+        must_read_text("$repo/BACKLOG.md") =~ s/(### UID: $B\n)/### Security-Impact: Low\n$1/r);
+    ($rc, $out, $err) = record($repo, $key, res => 'backlog', uid => $B);
+    is($rc, 0, 'backlog, once it has one') or diag $err;
     is_deeply(flags($task_dir, $key), ["security backlog $B"], 're-recording replaces the line');
     ok(staged($repo, 'BACKLOG.md'), 'and BACKLOG.md is staged with it');
 

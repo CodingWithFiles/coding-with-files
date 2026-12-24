@@ -68,6 +68,8 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [grade](#grade)
 - [security designation](#security-designation)
 - [security finding](#security-finding)
+- [security impact](#security-impact)
+- [release check](#release-check)
 - [migrated-rounds record](#migrated-rounds-record)
 - [reference commit](#reference-commit)
 - [historical set](#historical-set)
@@ -1425,7 +1427,10 @@ The author's recorded resolution of one [finding](#finding), written by
 - `applied` — to be fixed, once `control` has said when: before a further round, which
   reviews the fix, or after the checkpoint commit of an [agent close](#agent-close), when
   the next reviewed phase does.
-- `backlog` — out of scope, with its `BACKLOG.md` entry.
+- `backlog` — out of scope, with its `BACKLOG.md` entry. Refused in a report that cannot
+  be counted. For a [security finding](#security-finding) the entry must record a
+  [security impact](#security-impact); until it does, `control` answers `continue` with
+  the command to run, and the phase does not close.
 - `declined` — weighed and not worth fixing, in any round, with a reason naming an
   objective in the report's Author Response line. Never a [security
   finding](#security-finding). How to weigh: [Weighing a
@@ -1449,8 +1454,10 @@ This entry is the one statement of when to raise.
 
 A [finding](#finding) whose [flag](#flag) closes it without the owner: `applied`
 (in an [agent close](#agent-close)), `declined` or `backlog` — except a [security
-finding](#security-finding), which is never declined and which `backlog` does not
-settle at the limit.
+finding](#security-finding), which is never declined, which `backlog` settles below the
+limit only when its entry records a [security impact](#security-impact), and which
+`backlog` does not settle at the limit. In a round with a `declined` or `backlog` flag
+each finding is judged by itself, so one that is settled does not settle the others.
 
 ## important finding
 
@@ -1483,10 +1490,52 @@ the reviewer's `security:` key, or the author's `--security` flag
 
 A finding of the `security` lens, or one with a [security
 designation](#security-designation). It is never declined, `backlog` does not settle
-it at the round limit (below it, it still does: an open backlog item), and in `g-`, which no reviewed phase follows, no fix is closed by the agent.
+it at the round limit (below it, it does, once its entry records a [security
+impact](#security-impact)), and in `g-`, which no reviewed phase follows, no fix is closed by the agent.
+When the task finishes (`j-` and the squash), every security finding that any of its
+rounds deferred is looked up again: its entry must still record an impact, or be retired
+with one. A waiver does not clear that refusal.
 `CWF::TaskState::is_security_finding` is the one test. An issue the author finds at
 the reduce is not a finding and has no designation; it is protected by the routing in
 [Author findings](skills/plan-review.md#author-findings), not by that test.
+
+## security impact
+
+How much harm a known, unfixed security issue does to someone who uses a release. It is
+the `### Security-Impact:` field of a backlog entry, and an entry without it is not a
+security issue. What is rated is the harm in ordinary use, not how hard the fix is:
+
+- **High**: someone the owner has not trusted can run code, or read or change private
+  data, without the owner doing anything unusual. *Example*: a backlog title that is run
+  as a shell command.
+- **Medium**: the same harm, but only with an unusual setup or an action by the owner; or
+  a protection the owner relies on can be passed without anyone noticing. *Example*: a
+  review counted as passed when its report could not be read.
+- **Low**: a second line of defence is weaker than stated, or the attacker already needs
+  the power they would gain. *Example*: a check that reads a version number also accepts
+  non-ASCII digits.
+
+Any other value reads as High. The field is not removed: an entry that turns out to be no
+security issue is retired as not fixed, with the reason. How to write it, and how
+retiring keeps it: [backlog manager
+reference](skills/reference/cwf-backlog-manager.md#security-issues-backlog-012-changelog-011).
+
+## release check
+
+`cwf-release-check`: whether a release may be published. CwF's `pre-push` [hook
+part](#hook-part) runs it for each pushed tag named `v<n>.<n>.<n>`, and it can be run by
+hand. It reads the backlog of the released commit:
+
+- An issue of Medium or High [security impact](#security-impact), or a backlog that
+  records an impact and cannot be read, refuses the release.
+- Low-impact issues are printed as lines for the release notes, and the owner confirms.
+- Each issue marked down, gone or retired as not fixed since the last release, or
+  recorded only in the current backlog, is listed, and the owner confirms.
+
+The answer is typed in a terminal, and where there is none, as in an agent's shell, the
+release is refused. That is friction, not proof that a person answered: a session can make
+a terminal of its own. The check guards against releasing by mistake; its limits are in
+CwF's `INSTALL.md`, "4. Git hooks".
 
 ## migrated-rounds record
 

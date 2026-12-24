@@ -2,6 +2,50 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 340: block releases with known security issues
+
+### Status: Complete (2026-12-24)
+### Impact: A security finding could be put off to the backlog and then go out in a release unnoticed. A release tag is now refused while a known medium or high security issue is open, and the low ones are listed for the owner to confirm.
+
+### Changes
+- A backlog entry can record a security impact, High, Medium or Low, which marks it as a security issue. Retiring one asks whether it was fixed
+- A `pre-push` hook runs the new `cwf-release-check` for each pushed tag named `v<n>.<n>.<n>`. Other pushes pass untouched, and the check can be run by hand
+- The owner types `yes` when there are low issues to disclose, or when one was marked down or dropped since the last release
+- A security finding can be deferred only to an entry with an impact, and finishing the task looks each one up again
+- An agent's `git push --no-verify` is denied
+- The check stops a mistake, not someone set on getting past it; `INSTALL.md` lists the ways past
+- All 377 backlog entries of this repository were rated: 3 medium and 38 low issues are open, so its next release waits for the three
+- 2.1 active hours, estimated 2.8
+
+### Retired Backlog Items
+#### Agent backlog flag settles a security finding below the round limit
+
+<!-- UID: w49DCgJXhahuKeL0PGfwTg -->
+<!-- Security-Impact: Medium; fixed -->
+
+Below the review-round limit, `cwf-record-finding-resolution --resolution=backlog` lets the agent settle a security finding alone: the closure gate clears a `backlog` flag on the entry's UID, and BACKLOG.md is agent-written. Task 305 closes this at the limit only (its FR4b), as its request was worded; the owner kept that scope at Task 305's requirements review.
+
+Decide whether a security finding should need an owner act to settle at every round, not only at the limit.
+
+##### A second route, found in Task 338's testing review
+Below the limit, one `backlog` flag also settles a reviewer whose finding count cannot be read, however many findings its report holds:
+
+- `cwf-record-finding-resolution` refuses only `declined` for such a reviewer.
+- `finding_resolution_refusal` looks at the count only when a flag in the round is `declined`.
+- `verdict_detail` drops the reviewer's `security:` list when the count cannot be read, so a finding the reviewer marked as security is not known to be one.
+
+The simplest fix is for `finding_resolution_refusal` to refuse a round with an unreadable count, as it already does when a flag is `declined`. It fails safe at the round limit.
+
+#### versioning.last_released and CWF::Common::parse_semver accept a trailing newline and non-ASCII digits
+
+<!-- UID: 1mFZm_cVsQODXNaRR3jB0Q -->
+<!-- Security-Impact: Low; fixed -->
+
+Task 311 tightened `versioning.major_minor` to `\Av[0-9]+\.[0-9]+\z`. The validate check of
+`versioning.last_released` (`CWF::Validate::Config`) and `CWF::Common::parse_semver` still
+use `^...$` with `\d`, so `"v1.0.1\n"` and Arabic-Indic digits pass. Tighten both the same
+way, checking parse_semver's other callers first.
+
 ## Task 339: owner verified tap gate
 
 ### Status: Complete (2026-12-24)

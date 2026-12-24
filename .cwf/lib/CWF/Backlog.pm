@@ -47,7 +47,6 @@ our @EXPORT_OK = qw(
     metadata_node
     uid_nodes
     valid_uid
-    valid_uids
     serialize_entry_body
     ensure_subsection
     set_metadata_field
@@ -62,6 +61,10 @@ our @EXPORT_OK = qw(
     mint_uid
     uid_index
     retired_blocks
+    entry_impact
+    security_issues
+    retired_issues
+    retired_impact_line
     validate_uid_uniqueness
     resolve_task_title_from_dir
     validate_backlog_tree
@@ -75,6 +78,8 @@ our @EXPORT_OK = qw(
     $METADATA_KEY_RE
     $UID_RE
     $UID_COMMENT_RE
+    $IMPACT_COMMENT_RE
+    %IMPACT_RANK
     @CANONICAL_SUBSECTIONS
 );
 
@@ -107,6 +112,19 @@ our $UID_RE = qr/\A[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?\z/;
 # variant form cannot slip past one and be adopted by another. Only the exact
 # `<!-- UID: <uid> -->` is ever written.
 our $UID_COMMENT_RE = qr/<!--\s*UID\s*:/i;
+
+# Security impact (Task 340). `### Security-Impact: Low|Medium|High` on a BACKLOG
+# entry makes it a security issue; a retired one keeps the impact and its outcome
+# in a comment directly under the block's UID.
+#
+# $IMPACT_LINE and $IMPACT_COMMENT_RE are lenient on purpose: they say "this file
+# records an impact", on raw bytes, before anything is parsed. $IMPACT_LINE must
+# match every line the parser reads as the field, so both are built on one name.
+our %IMPACT_RANK = (Low => 1, Medium => 2, High => 3);
+my $IMPACT_KEY   = 'Security-Impact';
+my $IMPACT_NAME  = qr/security[-_ \t]+impact/aai;
+my $IMPACT_LINE  = qr/^[ \t]*(?:#+|\*\*)[ \t]*$IMPACT_NAME/m;
+our $IMPACT_COMMENT_RE = qr/<!--\s*$IMPACT_NAME/;
 
 #==============================================================================
 # File IO
@@ -420,12 +438,6 @@ sub valid_uid {
     return @n == 1 && $n[0]{key} eq 'UID' && $n[0]{value} =~ $UID_RE ? $n[0]{value} : undef;
 }
 
-# Every well-formed UID of a parsed tree's entries, in entry order.
-sub valid_uids {
-    my ($tree) = @_;
-    return grep { defined } map { valid_uid($_) } @{ $tree->{entries} };
-}
-
 #==============================================================================
 # Tree serialiser
 #==============================================================================
@@ -648,6 +660,10 @@ sub validate_backlog_tree {
         push @no_uid, $e unless @uid;
         push @errors, _check_uid_metadata($e, $path, \@uid);
     }
+    push @errors, map {
+        { file => $path, line => $_->{line}, rule => 'BACKLOG-012', severity => 'error',
+          message => $_->{message} }
+    } _impact_faults($tree);
     push @errors, _missing_uid_warning($path, 'BACKLOG-010', 'entry', 'entries',
         [map { $_->{header_lineno} } @no_uid]) if @no_uid;
 
@@ -763,6 +779,15 @@ sub validate_changelog_tree {
                     ? 'a second UID comment in one retired block'
                     : 'UID comment not directly under the block heading');
         }
+        for my $bad ((defined $b->{impact_idx} && !$b->{impact_ok}
+                        ? [$b->{impact_idx}, 'malformed Security-Impact comment, which counts as High'
+                           . ' and not fixed; the form is `' . retired_impact_line('High', 'fixed')
+                           . '`, or `not fixed`'] : ()),
+                     map { [$_, 'Security-Impact comment not directly under the block\'s UID; it is'
+                              . ' not read'] } @{$b->{extra_impact_idx}}) {
+            push @errors, { file => $path, line => _block_line($tree, $b, $bad->[0]),
+                            rule => 'CHANGELOG-011', severity => 'error', message => $bad->[1] };
+        }
     }
     push @errors, _missing_uid_warning($path, 'CHANGELOG-008', 'retired block',
         'retired blocks', \@no_uid) if @no_uid;
@@ -852,8 +877,129 @@ sub mint_uid {
     return $uid;
 }
 
+#==============================================================================
+# Security impact (Task 340)
+#==============================================================================
+
+# Every metadata node naming a security impact, in any spelling, as uid_nodes.
+sub _impact_nodes {
+    my ($entry) = @_;
+    return grep { $_->{key} =~ /\A$IMPACT_NAME *\z/ } @{$entry->{metadata}};
+}
+
+# entry_impact($entry) -> 'Low' | 'Medium' | 'High' | undef when it has none.
+# Anything but one field with one of the three exact values is High.
+sub entry_impact {
+    my ($entry) = @_;
+    my @n = _impact_nodes($entry) or return undef;
+    return @n == 1 && $IMPACT_RANK{ $n[0]{value} } ? $n[0]{value} : 'High';
+}
+
+# The faults BACKLOG-012 reports, as ({ line, message, unreadable }, ...). With an
+# `unreadable` one the file's issues cannot be listed; the other kind, a wrong
+# value, reads as High.
+sub _impact_faults {
+    my ($tree) = @_;
+    my ($lines, $fence) = _file_lines_and_fence($tree);
+    my (@faults, %read);
+    my $nodes = 0;
+    for my $e (@{$tree->{entries}}) {
+        my @n = _impact_nodes($e) or next;
+        $nodes += @n;
+        my $fault = sub {
+            my ($n, $unreadable, $what) = @_;
+            push @faults, { line => $n->{lineno} // $e->{header_lineno}, message => $what,
+                            unreadable => $unreadable };
+        };
+        $fault->($n[1], 1, "more than one $IMPACT_KEY on one entry; remove one by hand") if @n > 1;
+        for my $n (@n) {
+            $read{ $n->{lineno} } = 1 if defined $n->{lineno};
+            $fault->($n, 1, "the $IMPACT_KEY key must be spelled `$IMPACT_KEY`")
+                if $n->{key} ne $IMPACT_KEY;
+            $fault->($n, 0, "$IMPACT_KEY must be Low, Medium or High; any other value counts as High")
+                unless $IMPACT_RANK{ $n->{value} };
+        }
+        $fault->($n[0], 1, "an entry with a $IMPACT_KEY needs one valid UID; run"
+                         . ' `backlog-manager normalise`') unless defined valid_uid($e);
+    }
+    # A misplaced field is skipped by the parser without a word.
+    my @at = grep { !$fence->[$_] && $lines->[$_] =~ $IMPACT_LINE } 0 .. $#$lines;
+    if (@at > $nodes) {
+        push @faults, map {
+            { line => $_ + 1, unreadable => 1,
+              message => "a $IMPACT_KEY line that is not a field: write `### $IMPACT_KEY: <level>`"
+                       . ' among the fields directly under the entry heading' }
+        } grep { !$read{ $_ + 1 } } @at;
+    }
+    return @faults;
+}
+
+# Octets parsed for the two readers below: ($tree) or (undef, $why). Any parse
+# error counts: text the parser dropped could hold an impact.
+sub _parse_for_impact {
+    my ($octets, $kind) = @_;
+    my ($tree, $errs) = eval { parse_tree_string($octets, $kind) };
+    unless ($tree) {
+        (my $why = $@) =~ s/\n.*//s;
+        return (undef, $why);
+    }
+    return (undef, "[$errs->[0]{rule}] line $errs->[0]{line}: $errs->[0]{message}") if @$errs;
+    return ($tree);
+}
+
+# security_issues($octets) -> { uid => { impact, title } }, or (undef, $why) for a
+# BACKLOG that records an impact and cannot be read. One that records none is not
+# parsed, so its format does not matter. A UID stored twice has its higher impact.
+sub security_issues {
+    my ($octets) = @_;
+    return {} unless $octets =~ $IMPACT_LINE;
+    my ($tree, $why) = _parse_for_impact($octets, 'backlog');
+    return (undef, $why) unless $tree;
+    my ($bad) = grep { $_->{unreadable} } _impact_faults($tree);
+    return (undef, "[BACKLOG-012] line $bad->{line}: $bad->{message}") if $bad;
+    my %issues;
+    for my $e (@{$tree->{entries}}) {
+        my $impact = entry_impact($e) // next;
+        my $seen   = $issues{ valid_uid($e) };
+        $issues{ valid_uid($e) } = { impact => $impact, title => $e->{title} }
+            if !$seen || $IMPACT_RANK{$impact} > $IMPACT_RANK{ $seen->{impact} };
+    }
+    return \%issues;
+}
+
+# retired_issues($octets) -> { uid => { impact, outcome, note, title, task_num } },
+# or (undef, $why), as security_issues, for a CHANGELOG. A UID stored twice reads
+# as not fixed when either block says so.
+sub retired_issues {
+    my ($octets) = @_;
+    return {} unless $octets =~ $IMPACT_COMMENT_RE;
+    my ($tree, $why) = _parse_for_impact($octets, 'changelog');
+    return (undef, $why) unless $tree;
+    my %issues;
+    for my $b (grep { defined $_->{impact} } @{ retired_blocks($tree) }) {
+        return (undef, "line $b->{line}: a retired security issue has a malformed UID")
+            unless $b->{uid_ok};
+        next if $issues{ $b->{uid} } && $b->{outcome} eq 'fixed';
+        $issues{ $b->{uid} } = { (map { $_ => $b->{$_} } qw(impact outcome note title)),
+                                 task_num => $b->{entry}{task_num} };
+    }
+    return \%issues;
+}
+
+# The one written form of a retired block's impact. $outcome: 'fixed' | 'not fixed'.
+sub retired_impact_line {
+    my ($impact, $outcome) = @_;
+    return "<!-- $IMPACT_KEY: $impact; $outcome -->";
+}
+
 # retired_blocks($cl_tree) -> [ { entry, sub, line_idx, end_idx, title, line,
-#                                 uid_idx, uid, uid_ok, extra_uid_idx }, ... ]
+#                                 uid_idx, uid, uid_ok, extra_uid_idx,
+#                                 impact_idx, impact, outcome, impact_ok,
+#                                 extra_impact_idx, note }, ... ]
+#
+# The impact is read only on the line directly under the UID comment, so body
+# text that quotes the form cannot pass for it; one there that is malformed is
+# High and not fixed. `note` is the retire note, the block's last line.
 #
 # The one enumerator of retired blocks: each unfenced level-4 heading directly in
 # a `### Retired Backlog Items` subsection. `uid_idx` is the block's UID comment
@@ -875,7 +1021,8 @@ sub retired_blocks {
                 my ($level) = heading_of($lines->[$i]);
                 next unless defined $level && $level == 4;
                 push @mine, { entry => $e, sub => $sub, line_idx => $i,
-                              title => heading_text($lines->[$i]), extra_uid_idx => [] };
+                              title => heading_text($lines->[$i]), extra_uid_idx => [],
+                              extra_impact_idx => [] };
             }
             for my $k (0 .. $#mine) {
                 my $b = $mine[$k];
@@ -893,6 +1040,20 @@ sub retired_blocks {
                     }
                     else { push @{$b->{extra_uid_idx}}, $i }
                 }
+                for my $i ($b->{line_idx} + 1 .. $b->{end_idx}) {
+                    next if $fence->[$i] || $lines->[$i] !~ $IMPACT_COMMENT_RE;
+                    unless (defined $b->{uid_idx} && $i == $b->{uid_idx} + 1) {
+                        push @{$b->{extra_impact_idx}}, $i;
+                        next;
+                    }
+                    my ($impact, $outcome) =
+                        $lines->[$i] =~ /\A<!-- $IMPACT_KEY: (Low|Medium|High); (fixed|not fixed) -->\n?\z/;
+                    @$b{qw(impact_idx impact_ok impact outcome)} =
+                        ($i, defined $impact ? 1 : 0, $impact // 'High', $outcome // 'not fixed');
+                }
+                my $last = $b->{end_idx};
+                $last-- while $last > $b->{line_idx} && $lines->[$last] =~ /^[ \t]*\n?\z/;
+                ($b->{note}) = $lines->[$last] =~ /\A<!-- Note: (.*) -->\n?\z/ unless $fence->[$last];
             }
             push @blocks, @mine;
         }
@@ -1150,9 +1311,10 @@ sub ensure_subsection {
 
 # The body's own unfenced `####` lines are demoted to `#####`: under the
 # retired subsection every unfenced `####` is a block heading, and a body line
-# left at level 4 would read back as a block of its own.
+# left at level 4 would read back as a block of its own. $impact_line, from
+# retired_impact_line, needs a $uid: it is read only directly under one.
 sub append_retired_block_tree {
-    my ($entry, $title, $body_raw, $note, $uid) = @_;
+    my ($entry, $title, $body_raw, $note, $uid, $impact_line) = @_;
     die "[CWF] ERROR: append_retired_block_tree: undefined entry\n" unless $entry;
     my $sub = ensure_subsection($entry, 'Retired Backlog Items');
     my @body = @{$body_raw // []};
@@ -1168,6 +1330,7 @@ sub append_retired_block_tree {
     push @block, "\n" if @{$sub->{body_raw}};
     push @block, "#### $title\n";
     push @block, "\n", "<!-- UID: $uid -->\n" if defined $uid;
+    push @block, "$impact_line\n" if defined $impact_line;
     push @block, "\n", @body if @body;
     push @block, "\n", "<!-- Note: $note -->\n" if defined $note && length $note;
     push @{$sub->{body_raw}}, @block;

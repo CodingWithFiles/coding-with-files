@@ -183,6 +183,8 @@ Free text goes in a file under `<scratch>/task-{N}/`, Written with the Write too
 - Retire each one by its UID (the `### UID:` line) where it has one:
   `backlog-manager retire --uid=<uid> --task={N}`, adding
   `--note-file=<scratch>/task-{N}/note.txt` when the implementation diverged
+- An entry with a `### Security-Impact:` line also needs `--fixed`, or `--not-fixed` with
+  a note that says why: the [release check](../glossary.md#release-check) reads both
 - Otherwise by id (`--id=<slug>`), and by `--exact-title-file=<scratch>/task-{N}/title.txt`
   only when no id is unique
 
@@ -199,7 +201,8 @@ Free text goes in a file under `<scratch>/task-{N}/`, Written with the Write too
   ```
   `--task-type` is one of bugfix|chore|feature|hotfix|discovery and `--priority` one
   of Very High|High|Medium|Low|Very Low. `identified-in.txt` holds e.g.
-  `Task {N} retrospective (j-retrospective.md)`.
+  `Task {N} retrospective (j-retrospective.md)`. A security issue also takes
+  `--security-impact=`Low|Medium|High ([security impact](../glossary.md#security-impact)).
 
 ### 8.4 Stage Changes
 

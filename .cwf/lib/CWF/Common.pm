@@ -25,11 +25,7 @@ our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status
 # is decoded under -CA; Zl/Zp (U+2028/9) are line breaks to a Unicode reader.
 our $LINE_BREAKING = $CWF::IO::LINE_BREAKING;
 
-# A character a reader cannot see, that reorders the text around it, or that has
-# no meaning yet. For DECODED characters only: on raw UTF-8 bytes it misses every
-# character it exists to refuse. \p{Cn} follows Perl's Unicode version, so a
-# character assigned later is refused here until then: it fails closed.
-our $INVISIBLE_OR_UNASSIGNED = qr/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Co}\p{Cn}]/;
+our $INVISIBLE_OR_UNASSIGNED = $CWF::IO::INVISIBLE_OR_UNASSIGNED;
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -85,7 +81,7 @@ sub format_error {
 sub parse_semver {
     my ($tag) = @_;
     return () unless defined $tag;
-    my @p = ($tag =~ /^v(\d+)\.(\d+)\.(\d+)$/);
+    my @p = ($tag =~ /\Av([0-9]+)\.([0-9]+)\.([0-9]+)\z/);
     return @p ? ($p[0]+0, $p[1]+0, $p[2]+0) : ();
 }
 

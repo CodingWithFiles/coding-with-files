@@ -180,7 +180,8 @@ if ($resolves) {
             die $e;
         }
         my (undef, $seal) = CWF::Seal::tip($ctx, CWF::Seal::chain_of($letter));
-        $seal && $seal->{phase} eq $letter ? finding_resolution_refusal($workflow_file, $letter, seal => $seal) : ();
+        $seal && $seal->{phase} eq $letter
+            ? finding_resolution_refusal($workflow_file, $letter, seal => $seal, past => defined $closed) : ();
     } : ();
     my $lines = owner_question(\@j, $@ || undef, sub {
         third_round_refusal($task_dir, $family, $letter, $workflow_file)

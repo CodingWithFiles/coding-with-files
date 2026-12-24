@@ -184,6 +184,10 @@ subtest 'display escapes controls, separators and bidi; keeps other non-ASCII' =
     is(display("\x{263a}"), "\x{263a}", 'characters kept');
     is(display(undef), '(undef)', 'undef shown');
     is(display("a\x{061c}b"), 'a\x{61c}b', 'Arabic letter mark escaped');
+    # Task 340: what cannot be seen is marked too; accented text stays readable.
+    is(display("a\x{200b}b\x{200d}c\x{feff}"), 'a\x{200b}b\x{200d}c\x{feff}', 'zero-width characters escaped');
+    is(display("na\x{ef}ve \x{2014} \x{17c}\x{f3}\x{142}w \x{65e5}\x{672c}"), "na\x{ef}ve \x{2014} \x{17c}\x{f3}\x{142}w \x{65e5}\x{672c}",
+       'ordinary text kept');
 };
 
 subtest '_read_line decodes one line; read_tty_line refuses scalar context and no terminal' => sub {
