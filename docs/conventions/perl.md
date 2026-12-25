@@ -154,7 +154,10 @@ Every Perl file under `.cwf/scripts/`, `.cwf/lib/` and the installed git hooks u
   no setting hides a submodule's change from a review; a caller's own value
   wins. Code that runs such a command another way carries the option itself.
   `git status` is not covered, as its default differs: a `status` call that feeds
-  a refusal passes `--ignore-submodules=none`.
+  a refusal passes `--ignore-submodules=none`. The exception is a repository that
+  is not trusted: `none` runs git inside the submodule, under its config, so such
+  a call passes `dirty` and its caller refuses a submodule by name
+  (`migrate-v2.1-to-v2.2`).
 
   `capture_git` makes **no policy about a git failure**: what one means differs
   per caller (abort, degrade, or never abort at all), so the disposition stays at

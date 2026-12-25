@@ -322,7 +322,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "c75b6c25ad7c538c0299ae9b2b051122007d05ab6798bb4af341bf71948ce617"
+      "sha256" : "20c0faf00d08ab50eb6abae14b5e5715568e71fc1a0ad9df25b1f2062d4730ba"
     },
     "CWF::CommittedStore" : {
       "path" : ".cwf/lib/CWF/CommittedStore.pm",
@@ -505,7 +505,7 @@
     "cwf-history-scrub" : {
       "path" : ".cwf/scripts/command-helpers/cwf-history-scrub",
       "permissions" : "0500",
-      "sha256" : "b0d328b8563bc3b48e1b54aa4821da2d214a7c4aa0a785871eb5f0134bdb7907"
+      "sha256" : "8d3da8e818765e6943bba77eb6f35e472400bafb79db6937b76246c6b02ce97b"
     },
     "cwf-release-check" : {
       "path" : ".cwf/scripts/command-helpers/cwf-release-check",
@@ -705,7 +705,7 @@
     "migrate-v2.1-to-v2.2" : {
       "path" : ".cwf/scripts/migrations/migrate-v2.1-to-v2.2",
       "permissions" : "0500",
-      "sha256" : "ed6ebc0a724e68bd9d9d5396da58ed6e2a1b8910cf8617245e384c669e1e0692"
+      "sha256" : "121f2ced840bdf3aa96079794ab63fb56a360eb8a9179bd71f42e9309e690640"
     },
     "record-phase-sets" : {
       "path" : ".cwf/scripts/migrations/record-phase-sets",

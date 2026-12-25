@@ -2,6 +2,49 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 343: stop v22 migration running target repo programs
+
+### Status: Complete (2026-12-25)
+### Impact: The v2.1 to v2.2 migration ran git under the config of the repository it was pointed at, and that config can name programs for git to start. It now starts none of them.
+
+### Changes
+- The migration reads the target's objects, index and files through a private git directory with its own config. The target's file monitor, filters, submodule config, hooks and fetches of missing objects start nothing
+- `--write` compares every file in a task with HEAD, byte for byte. It now also refuses a change that an index flag or a line-ending conversion hides from `git status`
+- A task that holds a submodule, or a file that a filter or a line-ending conversion changes on checkout, is refused: leave it out with `--exclude`
+- In a partial clone that lacks an object it needs, the migration names the task and stops. Run it in a full clone
+- `cwf-history-scrub` has no such protection: its help now says that ORIGIN and DEST must be repositories whose git config you trust. `INSTALL.md` says the same of a local `CWF_SOURCE`
+- Git commands you run yourself in a repository, `git status` among them, still use its config
+
+### Retired Backlog Items
+#### The v2.2 migration's git status runs programs from the target repo's config
+
+<!-- UID: Ypklz6V7FSfMD5flo_A09w -->
+<!-- Security-Impact: Medium; fixed -->
+
+`migrate-v2.1-to-v2.2` reads the tree's state at line ~672 with
+`CWF::Common::status_records({ chdir => $top }, ['--no-replace-objects'], ...)`
+(`.cwf/lib/CWF/Common.pm` ~317). That call passes its own git prefix to `capture_git`;
+it does not go through `pinned_git`. The `git status` it runs can start programs
+named in the target repository's own config or attributes:
+- `core.fsmonitor`;
+- a `filter.<driver>.clean` or `.process` command, for a tracked file whose stat data
+  no longer matches the index and which `.gitattributes` or `.git/info/attributes` maps
+  to that driver (the migration's comment at ~661 leaves filtered files "to the status");
+- recursion into submodules, which runs git under each submodule's config.
+
+Safe in normal use: `--base-dir` names the operator's own repository, whose config they
+control. Not safe when someone else can write that repository's config or attributes.
+Task 313 g- did exactly that: the owner's unsandboxed `--write` ran against a rehearsal
+install the agent could write, with one config check as the only control.
+
+Expected outcome: running the migration against a repository runs no program named in
+that repository's config or attributes. The mechanism is the fixing task's choice. If
+no override closes a path (the filter path may not have one), the entry's fix states
+that `--base-dir` must be trusted and the docs say so. Check, against the same outcome,
+every git call a human runs unsandboxed against a directory they may not control.
+
+<!-- Note: Fixed for the migration, with hooks and the fetch of a missing object covered too. The survey of other commands found that `cwf-history-scrub` and a local `CWF_SOURCE` need a trusted repository; this is documented, not changed in code. -->
+
 ## Task 342: re check trusted tool check layers when used
 
 ### Status: Complete (2026-12-25)

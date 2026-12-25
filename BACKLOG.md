@@ -10986,36 +10986,6 @@ directory above the leg's repo; the stack file inside the leg held its one line,
 
 Expected: refuse with a message naming the missing repository, and a non-zero exit.
 
-## Task: The v2.2 migration's git status runs programs from the target repo's config
-
-### UID: Ypklz6V7FSfMD5flo_A09w
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 313 g- changeset review (security-1, both rounds)
-### Security-Impact: Medium
-
-`migrate-v2.1-to-v2.2` reads the tree's state at line ~672 with
-`CWF::Common::status_records({ chdir => $top }, ['--no-replace-objects'], ...)`
-(`.cwf/lib/CWF/Common.pm` ~317). That call passes its own git prefix to `capture_git`;
-it does not go through `pinned_git`. The `git status` it runs can start programs
-named in the target repository's own config or attributes:
-- `core.fsmonitor`;
-- a `filter.<driver>.clean` or `.process` command, for a tracked file whose stat data
-  no longer matches the index and which `.gitattributes` or `.git/info/attributes` maps
-  to that driver (the migration's comment at ~661 leaves filtered files "to the status");
-- recursion into submodules, which runs git under each submodule's config.
-
-Safe in normal use: `--base-dir` names the operator's own repository, whose config they
-control. Not safe when someone else can write that repository's config or attributes.
-Task 313 g- did exactly that: the owner's unsandboxed `--write` ran against a rehearsal
-install the agent could write, with one config check as the only control.
-
-Expected outcome: running the migration against a repository runs no program named in
-that repository's config or attributes. The mechanism is the fixing task's choice. If
-no override closes a path (the filter path may not have one), the entry's fix states
-that `--base-dir` must be trusted and the docs say so. Check, against the same outcome,
-every git call a human runs unsandboxed against a directory they may not control.
-
 ## Task: CHANGELOG titles derived from the task directory drop dots and hyphens
 
 ### UID: 3xV3v1Y4xoaV0nR1i2PzHg
@@ -11455,3 +11425,30 @@ Task 339 lets the owner tap Yes to run the waiver. The owner wants the other own
 - `cwf-privacy-accept --baseline`: it knows what it accepts only after writing it, so it needs a preview first.
 - `cwf-history-scrub rewrite --reseal-broken`: a list entry is enough to start it, but it rewrites the whole history into a new clone and may run for longer than a hook is allowed to.
 - `cwf-seal waive <num> start`: the question must show the start commit, which the owner checks first.
+
+## Task: Resuming a stopped reviewer makes the whole launch ledger unreadable
+
+### UID: mmSSwZONyHjkySBy_VA_KA
+### Task-Type: bugfix
+### Priority: Medium
+### Security-Impact: Low
+### Identified in: Task 343 (implementation plan, third review round)
+
+When a reviewer subagent is stopped and then resumed, the harness fires `SubagentStart` a second time with the same `agent_id`. The ledger hook appends a second, identical line. `CWF::Common::read_ledger` treats a repeated id as `malformed` and rejects the whole file, so no launch in it can be attributed, in either review family, until the repeated line ages out in the run boundary's compaction. That took more than a round and can take days.
+
+Two effects. The check that refuses a report from an earlier run is off for that time, because an unreadable ledger fails open. And `CWF::SecurityReview::ledger_state` reports every read failure as `ledger-absent`, which the docs define as "the hook never ran, register it": the wrong cause and the wrong remedy.
+
+Seen in Task 343, third implementation-plan round: one stalled reviewer was stopped and resumed, both lines carried the same run id, and the round read `run-attribution: ledger-absent`. The verdicts were still dated against the run marker.
+
+Fix to weigh: `read_ledger` accepts a repeated id whose run is the same, and keeps `malformed` for one whose run differs. `ledger_state` returns `ledger-absent` only for a file that is absent, and names any other read failure.
+
+## Task: README and INSTALL ask for Git 1.7+, which is older than CwF can run on
+
+### UID: _iJ0J1a8oSQcB85R2G-oCw
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 343 (design, git version of each mechanism)
+
+`README.md` and the requirements list in `INSTALL.md` say "Git 1.7+". CwF's scripts use `git rev-parse --git-path`, which came with git 2.5, so a user on the stated minimum gets failures that the documentation says cannot happen.
+
+Outcome: both files state the oldest git on which CwF works, and that figure comes from the options the shipped scripts use.

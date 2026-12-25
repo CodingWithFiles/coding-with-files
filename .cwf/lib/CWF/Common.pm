@@ -347,14 +347,16 @@ sub git_failed {
 # is always merged, so git's "could not open directory" warning, which exits 0,
 # arrives as a record the caller must refuse. A rename or copy record carries
 # its source in the next NUL field; the two stay one record, joined by a NUL.
-# Shared by `task-workflow delete` and `checkpoints-branch-manager` (Task 302.3).
+# $submodules is git's --ignore-submodules value, `none` unless given. `dirty`
+# is for a repository that is not trusted: git then compares a submodule's
+# recorded commit and never runs inside it, under its own config (Task 343).
 sub status_records {
-    my ($capture_opts, $git_prefix, $dir_rel) = @_;
+    my ($capture_opts, $git_prefix, $dir_rel, $submodules) = @_;
     # No index lock: a read must not make a git command running beside it fail.
     my ($out, $code, $detail) = capture_git(
         { env => { GIT_OPTIONAL_LOCKS => 0 }, %$capture_opts, stderr => 'merge' }, @$git_prefix,
         '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--ignored',
-        '--untracked-files=all', '--ignore-submodules=none', '--', $dir_rel);
+        '--untracked-files=all', '--ignore-submodules=' . ($submodules // 'none'), '--', $dir_rel);
     return (undef, git_failed('status', $code, $detail), ($out =~ /\A([^\n]*)/)[0]) if $code;
     my @fields = split /\0/, $out;
     my @records;

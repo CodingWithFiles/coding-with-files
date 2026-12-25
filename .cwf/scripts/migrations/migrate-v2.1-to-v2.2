@@ -32,6 +32,11 @@
 # a symlink at any level, and lstat-checks its target (a regular file, or absent
 # for a create).
 #
+# THE TARGET IS NOT TRUSTED (Task 343). Its git config can name programs that git
+# starts (a file monitor, filters, a fetch), so no git call that reads objects,
+# the index or files runs under it: see own_git_dir. Only `rev-parse`, which
+# starts nothing, runs in the target itself.
+#
 use strict;
 use warnings;
 use utf8;
@@ -52,12 +57,10 @@ use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2, EX_UNREADABLE => 3 };
 init_script();
 
 my $PROG = 'migrate-v2.1-to-v2.2';
-my $HIDDEN_CHANGE = ' (git status shows it unchanged: an index flag, see git ls-files -v,'
-                  . ' or a checkout conversion such as eol or a clean filter, see git check-attr -a)';
+my $HIDDEN_CHANGE = ' (git status shows it unchanged: an index flag, or a line-ending conversion)';
+my $CONVERTED = '(a file listed here was edited, or its attributes give it a filter or a line-ending'
+              . ' conversion; a task that holds a converted file must be left out with --exclude)';
 my $TARGET = '2.2';
-# Why HEAD's migration record could not be read, by record_state's state.
-my %CAUSE = ('git-failed' => 'git could not read the committed record',
-             unreadable   => 'the committed record is not valid UTF-8');
 
 my %opt;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
@@ -79,6 +82,9 @@ for my $name (split /,/, $opt{exclude} // '', -1) {
 }
 
 # ---- The task root, the write anchor, and git ----------------------------------
+# An inherited one would answer for another repository, and GIT_COMMON_DIR would
+# bring that repository's config into every call below.
+delete @ENV{@CWF::Common::GIT_LOCATION_VARS};
 my $base = defined $opt{'base-dir'} ? File::Spec->rel2abs($opt{'base-dir'}) : find_base_dir();
 my $resolved = defined $base ? eval { CWF::TaskPath::resolve_task_root($base) } : undef;
 unless (defined $resolved) {
@@ -97,10 +103,24 @@ unless (index("$resolved/", "$real_top/") == 0) {
     exit EX_USAGE;
 }
 my $base_rel = substr($resolved, length($real_top) + 1);
-my $git = sub { pinned_git($top, @_) };
-my ($head, $hc) = $git->('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
+# Not `HEAD^{commit}`: that opens the commit, which the target's config could
+# have git fetch. The private directory opens it.
+my ($head, $hc) = pinned_git($top, 'rev-parse', '--verify', '--quiet', 'HEAD');
 $head //= '';
 chomp $head;
+# git through the private directory (own_git_dir). The variables are local to
+# each call: the shared code that looks up the project's config by git must not
+# see them, or it would answer for the target.
+my %own;
+my $git = sub { local @ENV{ keys %own } = values %own; pinned_git($top, @_) };
+if ($hc == 0 && $head =~ /\A[0-9a-f]{40,64}\z/) {
+    %own = eval { own_git_dir($head) };
+    unless (%own) {
+        print STDERR "$PROG: cannot make a private git directory: " . CWF::TaskPath::error_line($@) . "\n";
+        exit EX_USAGE;
+    }
+    (undef, $hc) = $git->('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
+}
 unless ($hc == 0 && $head =~ /\A[0-9a-f]{40,64}\z/) {
     print STDERR "$PROG: HEAD does not name a commit to migrate from (git rev-parse exited $hc)\n";
     exit EX_USAGE;
@@ -125,7 +145,9 @@ my %unreadable_in = map { my ($t) = split m{/}, $_; ($t => 1) } @unreadable;
 
 my $status = EX_OK;
 print "$PROG: " . ($opt{write} ? 'write' : 'report only') . "\n";
+my $current;    # the tree the loop is on, for unreadable()
 for my $tree (sort keys %tasks_of) {
+    $current = $tree;
     if ($exclude{$tree}) { tree_line($tree, 'excluded'); next }
     my $rec = record_state($tree);
     my $committed = record_state($tree, 1);
@@ -254,10 +276,7 @@ for my $tree (sort keys %tasks_of) {
     tree_line($tree, sprintf('written; %d change(s), %d settled by reason, %d closure refusal(s) waived',
               scalar @{ $plan->{writes} }, $plan->{settled} // 0, $plan->{waived} // 0));
 }
-if (@unreadable) {
-    print "unreadable (its tasks not examined):\n";
-    print '  ' . display($_) . "\n" for @unreadable;
-}
+print_unreadable_dirs();
 exit($status != EX_OK ? $status : @unreadable ? EX_UNREADABLE : EX_OK);
 
 # ===========================================================================
@@ -270,23 +289,76 @@ sub tree_line {
     print display("$tree: $text") . "\n";
 }
 
+# The task directories that could not be read, named once at the end of a run.
+sub print_unreadable_dirs {
+    return unless @unreadable;
+    print "unreadable (its tasks not examined):\n";
+    print '  ' . display($_) . "\n" for @unreadable;
+}
+
+# End the run: git cannot read $what, an object the current tree needs; $code is
+# git's exit status, negative when it did not run or did not finish. An exit,
+# not an exception: plan_tree turns a task's exception into an open item, and the
+# object would then read as absent. Every object is read before a tree's first
+# write or undo, so the tree is as it was.
+sub unreadable {
+    my ($what, $code) = @_;
+    tree_line($current, "not migrated: git cannot read $what at HEAD: "
+              . ($code < 0 ? 'it did not run, or did not finish; re-run'
+                 : 'its object is missing from this repository, or damaged, or it is a submodule.'
+                   . ' Migrate it in a full clone (one made without --filter), or --exclude the task'));
+    print "the run stopped here; no later task was examined\n";
+    print_unreadable_dirs();
+    exit EX_WRITE;
+}
+
+# The private git directory: the environment that has git read the target's
+# objects, index and files under a config of ours, never the target's. The
+# files are written here because `git init` would take formats and hooks from
+# the operator's defaults. Dies when it cannot be made.
+sub own_git_dir {
+    my ($id) = @_;
+    my %at;
+    for my $name ('objects', 'index', 'info/exclude') {
+        my ($path, $code) = pinned_git($top, 'rev-parse', '--git-path', $name);
+        chomp $path;
+        die "git rev-parse --git-path $name exited $code\n" unless $code == 0 && length $path;
+        $at{$name} = File::Spec->rel2abs($path, $top);
+    }
+    require File::Temp;
+    my $dir = File::Spec->rel2abs(File::Temp::tempdir(CLEANUP => 1));
+    my $sha256 = length $id == 64;
+    # fsmonitor: a relative path in the operator's own config would name a file
+    # in the target. Empty, not `false`, which an older git runs as a program.
+    my $config = "[core]\n\trepositoryformatversion = " . ($sha256 ? 1 : 0)
+               . "\n\tbare = false\n\tfsmonitor =\n"
+               . ($sha256 ? "[extensions]\n\tobjectFormat = sha256\n" : '');
+    CWF::IO::write_bytes("$dir/config", $config, mode => 0600);
+    CWF::IO::write_bytes("$dir/HEAD", "$id\n", mode => 0600);
+    for my $sub (qw(refs info)) { mkdir "$dir/$sub", 0700 or die "mkdir $sub: $!\n" }
+    symlink $at{'info/exclude'}, "$dir/info/exclude" or die "symlink info/exclude: $!\n";
+    return (GIT_DIR => $dir, GIT_WORK_TREE => $top, GIT_OBJECT_DIRECTORY => $at{objects},
+            GIT_INDEX_FILE => $at{index});
+}
+
 # The remedy for a --write that stopped at another commit: only the steps that
 # apply to this tree, in words, with no command to paste.
 sub stopped_elsewhere {
     my ($tree, $committed) = @_;
     my $rec = record_rel($tree);
-    my $hs  = $committed->{state} // '';
+    my $why = $committed->{why};
     tree_line($tree, 'a --write stopped at another commit; do not commit its output. To undo it:');
-    if ($CAUSE{$hs}) {
+    if (defined $why) {
         print '  ' . display("restore the tree's files to HEAD; the committed migration record ($rec)"
-                             . " cannot be read ($CAUSE{$hs}): commit a valid record, or remove the"
+                             . " cannot be read ($why): commit a valid record, or remove the"
                              . ' committed one') . "\n";
     } elsif ($committed->{present}) {
         print '  ' . display("restore the tree's files and its migration record ($rec) to HEAD") . "\n";
     } else {
         print '  ' . display("restore the tree's files to HEAD and remove its migration record ($rec)") . "\n";
     }
-    # Only a hint: a git failure here must not end the run for every tree.
+    # Only a hint: a failed `git status` here must not end the run for every
+    # tree. An unreadable object still does (unreadable() exits through this).
     my $created = eval { (changed_paths($tree))[2] };
     if (!$created) {
         print '  ' . display('the files it created could not be listed: ' . CWF::TaskPath::error_line($@)) . "\n";
@@ -325,7 +397,8 @@ sub owner_confirms {
     return $no eq 'mismatch' ? $phrase : "$phrase: $remedy" if defined $no;
     # The plan and the clean-tree check are from before the wait: a commit or an
     # edit made while the owner read the prompt is refused, not overwritten.
-    my ($now) = $git->('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
+    # Asked of the target: the private directory's HEAD never moves.
+    my ($now) = pinned_git($top, 'rev-parse', '--verify', '--quiet', 'HEAD');
     chomp($now //= '');
     return 'HEAD moved while waiting for the confirmation; re-run' unless $now eq $head;
     my ($dirty) = changed_paths($tree);
@@ -341,19 +414,31 @@ sub owner_confirms {
 sub record_dir { return "$base_rel/.migrations/v2.2" }
 sub record_rel { return record_dir() . "/$_[0].md" }
 
-# A file's bytes at HEAD, or undef when HEAD has none.
+# A file's bytes at HEAD, or undef when HEAD has none. One HEAD lists but git
+# cannot read ends the run.
 sub at_head {
     my ($rel) = @_;
     my ($out, $code) = $git->('cat-file', 'blob', "HEAD:$rel");
-    return $code == 0 ? $out : undef;
+    return $out if $code == 0;
+    my ($listed, $lc) = $git->('ls-tree', '-z', '--name-only', 'HEAD', '--', $rel);
+    unreadable($rel, $code < 0 ? $code : $lc) if $lc != 0 || length($listed // '');
+    return undef;
 }
 
-# Every path HEAD holds below $rel/, as a list.
-sub head_paths {
+# Every path HEAD holds below $rel/, with its mode: (path => mode, ...). A
+# listing git cannot make ends the run.
+sub head_modes {
     my ($rel) = @_;
-    my ($out, $code) = $git->('ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', "$rel/");
-    die "$PROG: git ls-tree failed for $rel\n" if $code != 0;
-    return grep { length } split /\0/, $out;
+    my ($out, $code) = $git->('ls-tree', '-r', '-z', 'HEAD', '--', "$rel/");
+    unreadable("$rel/", $code) if $code != 0;
+    return map { /\A([0-7]+) [^\t]+\t(.+)\z/s ? ($2 => $1) : die "$PROG: git ls-tree output unreadable\n" }
+           grep { length } split /\0/, $out;
+}
+
+# Those paths alone, sorted.
+sub head_paths {
+    my %mode = head_modes(@_);
+    return sort keys %mode;
 }
 
 # The plan for one tree: { state, items, writes, changes, untouched }.
@@ -412,7 +497,8 @@ sub plan_tree {
             if (($committed->{reasons}{ $i->{id} } // '') ne $i->{reason}
                 || ($committed->{found}{ $i->{id} } // '') ne $i->{found}) {
                 push @{ $p{not_counted} }, "$i->{id}: reason not counted: "
-                    . ($CAUSE{ $committed->{state} // '' } // 'not committed');
+                    . (defined $committed->{why} ? "the committed record cannot be read ($committed->{why})"
+                                                 : 'not committed');
                 next;
             }
             $p{waived}++;
@@ -571,11 +657,8 @@ sub record_state {
     else          { ($octets, $rwhy, undef, $detail) = CWF::IO::read_bytes("$real_top/$rel") }
     my %r = (reasons => {}, found => {}, present => defined $octets ? 1 : 0);
     unless (defined $octets) {
-        # Absent at HEAD is "not committed"; a git that cannot answer is not.
-        if ($at_head) {
-            my ($listed, $code) = $git->('ls-tree', '-z', '--name-only', 'HEAD', '--', $rel);
-            $r{state} = 'git-failed' if $code != 0 || length($listed // '');
-        } elsif (($rwhy // 'absent') ne 'absent') {
+        # Absent at HEAD is "not committed" (at_head ends the run on any other).
+        if (!$at_head && ($rwhy // 'absent') ne 'absent') {
             # It exists but cannot be opened: never read as absent, so never
             # overwritten.
             @r{qw(present state why)} = (1, 'unreadable', $detail // $rwhy);
@@ -616,9 +699,8 @@ sub write_record {
 # refuses it).
 sub record_disposition {
     my ($tree, $p, $rec, $committed) = @_;
-    my $hs = $committed->{state} // '';
-    return ('refuse', "migration record not written: the committed record cannot be read ($CAUSE{$hs});"
-                      . ' commit a valid record, or remove the committed one, then re-run') if $CAUSE{$hs};
+    return ('refuse', "migration record not written: the committed record cannot be read ($committed->{why});"
+                      . ' commit a valid record, or remove the committed one, then re-run') if defined $committed->{why};
     return ('write') unless $committed->{present} && $rec->{present};
     my $strip = sub { join '', grep { !/\A(?:- state: |reason:)/ } split /^/, $_[0] };
     return $strip->(record_text($tree, $p, 'report')) eq $strip->($rec->{text}) ? ('unchanged') : ('write');
@@ -641,26 +723,44 @@ sub record_text {
 }
 
 # Paths under the tree that differ from HEAD, ignored files aside: untracked and
-# staged ones from the status, and, by their bytes, the tracked files the
-# migration and its closure gate read (phase files and everything under a review
-# directory): a status trusts the stat cache, which an index flag or repository
-# config can mute. Other tracked files (a symlink, a filtered file) are left to
-# the status, so they cannot refuse a clean tree.
+# staged ones from the status, and every file and link HEAD holds by its content,
+# because a status trusts the stat cache, which an index flag can mute, and hides
+# a line-ending conversion. A submodule is always one: no task directory has a
+# reason to hold it, and git would have to run inside it to compare it. A changed
+# executable bit alone is not: a write keeps the mode on disk.
 # With $p (a stopped run being undone), every path that run may have written is
 # checked on disk too (an ignored one is in no status record), and one holding
 # HEAD's bytes or a stage that run composed is left out. Returns (\@dirty,
 # \%head, \@created): @dirty is for display only (each entry already through
-# display); %head has one key per write path, holding HEAD's bytes (undef when
-# HEAD has none); @created is the untracked migrated/blank records, raw.
+# display, a closing remark about conversions among them); %head has one key per
+# write path, holding HEAD's bytes (undef when HEAD has none); @created is the
+# untracked migrated/blank records, raw.
 sub changed_paths {
     my ($tree, $p) = @_;
+    # For the two CWF::Common calls below, which do not go through $git.
+    local @ENV{ keys %own } = values %own;
     # No replace ref may stand in for HEAD's tree (grafts change only parents).
+    # `dirty`: git must not run in a submodule, whose config is not trusted either.
     my ($records, $why) = CWF::Common::status_records({ chdir => $top }, ['--no-replace-objects'],
-                                                      "$base_rel/$tree/");
+                                                      "$base_rel/$tree/", 'dirty');
     die "$PROG: $why\n" unless $records;
     my $families = join '|', map { quotemeta } @CWF::Common::REVIEW_FAMILIES;
-    my @read = grep { m{/[a-j]-[a-z-]+\.md\z} || m{/(?:$families)-reviews/} }
-               head_paths("$base_rel/$tree");
+    my $migrated = sub { $_[0] =~ m{/[a-j]-[a-z-]+\.md\z} || $_[0] =~ m{/(?:$families)-reviews/} };
+    my %mode = head_modes("$base_rel/$tree");
+    my (%dirty, @read);    # %dirty: path => what to add to its line
+    for my $path (sort keys %mode) {
+        my $disk = "$real_top/$path";
+        if ($mode{$path} eq '160000') {
+            $dirty{$path} = ' (a submodule: leave the task out with --exclude)';
+        } elsif ($mode{$path} eq '120000' && !$migrated->($path)) {
+            my $to = readlink $disk;
+            $dirty{$path} = '' unless defined $to && $to eq at_head($path);
+        } elsif (lstat $disk && -f _ && !defined((CWF::IO::read_bytes($disk))[0])) {
+            $dirty{$path} = ' (cannot be read)';
+        } else {
+            push @read, $path;
+        }
+    }
     my ($tracked_differ, $twhy) = CWF::Common::paths_differing_from_head($top, ['--no-replace-objects'],
                                                                           \@read);
     die "$PROG: $twhy\n" unless $tracked_differ;
@@ -669,7 +769,7 @@ sub changed_paths {
         $head{ $w->{path} } //= at_head($w->{path});
         push @{ $ok{ $w->{path} } }, grep { defined } $w->{bytes}, $w->{stage_a};
     }
-    my (%dirty, %in_status, @created);
+    my (%in_status, @git_said, @created);
     my $differs = sub {
         my ($path) = @_;
         my ($disk) = CWF::IO::read_bytes("$real_top/$path");
@@ -678,10 +778,13 @@ sub changed_paths {
     for my $r (@$records) {
         my ($xy, $path) = CWF::Common::status_record_fields($r);
         unless (defined $path) {
-            $dirty{ display('(git: ' . CWF::TaskPath::error_line($r) . ')') } = 1;
+            push @git_said, display('(git: ' . CWF::TaskPath::error_line($r) . ')');
             next;
         }
         next if $xy eq '!!' && !$ok{$path};
+        # Not staged, and the bytes are HEAD's: only the executable bit differs,
+        # or a filter that did not run would have converted it.
+        next if $xy eq ' M' && ($mode{$path} // '') =~ /\A100/ && !$dirty{$path} && !$tracked_differ->{$path};
         # The only files a --write creates (plan_records): named so a stopped
         # run's remedy can list them, and nothing else as its output.
         push @created, $path
@@ -689,7 +792,7 @@ sub changed_paths {
         # A rename or copy names its source too: that path's change is shown.
         my ($source) = $r =~ /\0([^\0\n]+)\z/;
         $in_status{$_} = 1 for grep { defined } $path, $source;
-        $dirty{ display($path) } = 1 if $differs->($path);
+        $dirty{$path} //= '' if $differs->($path);
     }
     for my $path (keys %$tracked_differ, keys %ok) {
         next if $in_status{$path} || (!lstat "$real_top/$path" && $ok{$path});
@@ -698,9 +801,12 @@ sub changed_paths {
         # unchanged: say why it may be, since a commit or restore cannot clear
         # either cause. Anything else (absent, a link) is listed plainly.
         my $hidden = -f "$real_top/$path" && !-l "$real_top/$path";
-        $dirty{ display($path) . ($hidden ? $HIDDEN_CHANGE : '') } = 1;
+        $dirty{$path} //= $hidden ? $HIDDEN_CHANGE : '';
     }
-    return ([ sort keys %dirty ], \%head, [ sort @created ]);
+    my @dirty = ((sort @git_said), map { display($_) . $dirty{$_} } sort keys %dirty);
+    push @dirty, $CONVERTED
+        if grep { $tracked_differ->{$_} && lstat "$real_top/$_" && -f _ } keys %dirty;
+    return (\@dirty, \%head, [ sort @created ]);
 }
 
 # Undo a stopped --write: every file it may have written goes back to HEAD's
@@ -772,7 +878,8 @@ Every v2.1 top-level task tree, finished ones included, unless excluded. Report
 mode writes only each tree's migration record,
 C<implementation-guide/.migrations/v2.2/E<lt>treeE<gt>.md>: what C<--write> would
 change, and each judgement item with a C<reason:> line to fill. C<--write>
-writes nothing for a tree with an open item, or whose files differ from HEAD;
+writes nothing for a tree with an open item, or whose files differ from HEAD (see
+L</WHAT IS REFUSED>);
 otherwise it records C<State: writing>, converts round records, writes
 migrated-rounds and blank records, converts review blocks and owner records,
 writes the C<2.2> headers, and records C<State: written>. A run that stopped is
@@ -793,13 +900,36 @@ blank record only from the commit that first gives the tree's plan file a 2.2
 header, and only unchanged since. See C<INSTALL.md>, "Format v2.2: migrating
 phase files".
 
+=head1 WHAT IS REFUSED
+
+C<--write> compares every file a tree holds with HEAD, byte for byte, and names
+each one that differs. So it also refuses a file that a filter or a line-ending
+conversion in the repository's attributes changes on checkout, a submodule, and
+a file that cannot be read: leave such a task out with C<--exclude>. A changed
+executable bit alone is accepted, and kept.
+
+When an object is missing from the repository, as in a partial clone, the
+migration does not fetch it. It names the task, says so and stops: run it in a
+full clone (one made without C<--filter>). It stops the same way when git does
+not run or does not finish; then re-run it.
+
+=head1 A REPOSITORY YOU DO NOT TRUST
+
+The migration does not use the git config of the repository it works on, so it
+starts no program that the repository's config, attributes or hooks name. Git
+commands you run there yourself, C<git status> among them, do use it and can
+start its programs. Your own git config is used as always: a filter there whose
+command is a relative path would be looked up in that repository.
+
 =head1 OPTIONS
 
 =over 4
 
 =item B<--write>
 
-Write the trees that have no open item.
+Write the trees that have no open item. A tree that differs from HEAD, holds a
+submodule, or holds a file that a filter or line-ending conversion changes on
+checkout is refused.
 
 =item B<--exclude>=I<task>[,I<task>...]
 
@@ -814,7 +944,8 @@ The implementation-guide directory (default: the repository's).
 =head1 EXIT STATUS
 
 0 success; 1 usage, no readable task root, or HEAD names no commit; 2 a tree was
-not written (dirty, unreadable in part, a run stopped at another commit, or a
-write failed: re-run to redo it); 3 part of the task tree could not be read.
+not written (dirty, unreadable in part, an object at HEAD that git could not
+read, a run stopped at another commit, or a write failed: re-run to redo it);
+3 part of the task tree could not be read.
 
 =cut

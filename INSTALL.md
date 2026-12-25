@@ -71,6 +71,10 @@ re-install, the clone must be:
 - at a released tag it has fetched;
 - free of local commits.
 
+A local source must also be a repository whose content and git config you trust:
+installing and updating run its scripts, and `git` (in `cwf-manage list-releases` too)
+runs in it, where its config can start programs.
+
 For the download-then-inspect approach, fetch and read the script:
 
 ```bash
@@ -525,6 +529,11 @@ migrate them, in steps; each top-level task is migrated with its subtasks:
    is committed. Commit all its changes in one commit: the mechanical commit.
    `cwf-manage validate` accepts a migrated or blank review record only from that
    commit, unchanged since.
+
+A task that holds a submodule, or a file that a filter or a line-ending conversion changes
+on checkout, is refused: leave it out with `--exclude=<task>`. In a partial clone that lacks
+an object the migration needs, it stops and names the task: run it in a full clone. It does
+not use the git config of the repository it migrates; git commands you run there yourself do.
 
 Finished tasks are migrated too. Subtasks still at v1.0 are left as they are and listed;
 a task with the old v2.0 phase-file names is listed as unsupported and left as it is (see

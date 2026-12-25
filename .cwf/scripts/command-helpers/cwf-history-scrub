@@ -84,6 +84,11 @@
 # Not recomputed, and left as they are: a v2.1 plan round's `masked` hash and a
 # round's `ignored` digest (their inputs are not in the repository).
 #
+# ORIGIN and DEST must be repositories whose git config you trust: git runs in
+# both under it. `verify` runs `fsck` and more in DEST, where the config can start
+# a file monitor or a fetch, and cloning ORIGIN can start a fetch there on a git
+# without the fix for CVE-2024-32465 (Task 343).
+#
 # Exit: 0 rewritten and verified, 1 stopped or not verified, 2 a usage error or
 # a fault before anything was cloned.
 #
@@ -115,7 +120,9 @@ my $MANIFEST = '.cwf/security/script-hashes.json';
 my $ALLOW    = '.privgrep-allow';
 my $USAGE = "usage: $PROG rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]...\n"
           . "                         [--refs-from=FILE] [--identities] ORIGIN DEST\n"
-          . "       $PROG verify [--config=DIR] DEST\n";
+          . "       $PROG verify [--config=DIR] DEST\n"
+          . "ORIGIN and DEST must be repositories whose git config you trust: git runs in them, and\n"
+          . "the config can start programs (a file monitor, or the fetch of a missing object).\n";
 my $KEY = $CWF::Common::RUN_KEY_ATOM;
 my $RESEAL_NOTE = '_Resealed by the history rewrite at the owner\'s request: this record\'s seal did '
                 . 'not verify before the rewrite. The new seal is an acknowledgement of that, not '

@@ -16,7 +16,8 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(write_file read_file run_cmd commit_all isolate_git create_git_repo
-                         repo_root install_cwf write_file_bytes must_read_bytes tap_utf8);
+                         repo_root install_cwf write_file_bytes must_read_bytes tap_utf8
+                         git_must git_output mode_guard permissions_enforced);
 use CWF::TaskState ();
 use CWF::TaskPath ();
 tap_utf8();
@@ -481,6 +482,326 @@ subtest 'a tree name with controls is escaped' => sub {
     commit_all($repo, 'evil', 1_700_000_100);
     my ($rc, $out) = run_m($repo);
     unlike($out, qr/[\e\x{202e}\x{061c}]/, 'no raw control or bidi byte');
+    done_testing;
+};
+
+# ---- Task 343: the target is not trusted ----------------------------------------
+
+my $BASE_REL = 'implementation-guide';
+my $TREE_REL = "$BASE_REL/1-feature-tree";
+
+# A program that notes its name in $dir/hits, then ends as $then says. It must not
+# read: as a transport it would wait for git, and git for it.
+sub marker {
+    my ($dir, $name, $then) = @_;
+    my $path = "$dir/$name";
+    write_file($path, "#!/bin/sh\necho '$name' >> '$dir/hits'\n" . ($then // 'exit 1') . "\n", 0700);
+    return $path;
+}
+sub hits { my ($dir) = @_; return -e "$dir/hits" ? join(' ', sort keys %{ { map { $_ => 1 } split /\n/, read_file("$dir/hits") } }) : '' }
+
+# Take an object away, as in a partial clone. The fixtures hold loose objects only.
+sub drop_object {
+    my ($repo, $spec) = @_;
+    my $id = git_output($repo, 'rev-parse', $spec) =~ s/\n\z//r;
+    unlink("$repo/.git/objects/" . substr($id, 0, 2) . '/' . substr($id, 2)) or die "no loose object for $spec: $!";
+    return $id;
+}
+sub promisor {
+    my ($repo, %c) = @_;
+    my %all = ('core.repositoryformatversion' => 1, 'extensions.partialClone' => 'p', 'remote.p.promisor' => 'true',
+               'remote.p.partialclonefilter' => 'blob:none', 'remote.p.url' => "$repo/none", %c);
+    git_must($repo, 'config', $_, $all{$_}) for sort keys %all;
+}
+# A record of a --write that stopped at another commit.
+sub stop_elsewhere {
+    my ($repo) = @_;
+    put("$repo/$BASE_REL/.migrations/v2.2/1-feature-tree.md",
+        "# x\n\nState: writing\n\nHEAD: " . '0' x 40 . "\n\n## Judgement items\n\n(none)\n");
+}
+
+# Each sets up one route from the target to a marker. One target a route: the
+# first to run could hide the others.
+my @HOOKS = qw(applypatch-msg fsmonitor-watchman post-applypatch post-checkout post-commit post-index-change
+               post-merge post-rewrite pre-applypatch pre-auto-gc pre-commit pre-merge-commit pre-push
+               pre-rebase prepare-commit-msg commit-msg reference-transaction sendemail-validate);
+my $C_BLOB = "HEAD:$TREE_REL/c-design-plan.md";
+sub filtered {
+    my ($repo, $dir) = @_;
+    put("$repo/.gitattributes", "*.f filter=e\n");
+    put("$dir/x.f", "x\n");
+    commit_all($repo, 'a filtered file', 1_700_000_100);
+    # Its stat data is stale, so a status has to compare it.
+    utime 1_600_000_000, 1_600_000_000, "$dir/x.f" or die "utime: $!";
+}
+my %ROUTE = (
+    monitor => sub { my ($repo, $dir, $m) = @_; git_must($repo, 'config', 'core.fsmonitor', marker($m, 'monitor')) },
+    'clean filter' => sub { my ($repo, $dir, $m) = @_; filtered($repo, $dir); git_must($repo, 'config', 'filter.e.clean', marker($m, 'clean', 'exec cat')) },
+    'process filter' => sub { my ($repo, $dir, $m) = @_; filtered($repo, $dir); git_must($repo, 'config', 'filter.e.process', marker($m, 'process')) },
+    submodule => sub {
+        my ($repo, $dir, $m) = @_;
+        git_must($repo, 'init', '-q', "$dir/sub");
+        git_must("$dir/sub", 'config', "user.$_", 'x@example.com') for qw(name email);
+        put("$dir/sub/f", "x\n");
+        commit_all("$dir/sub", 'sub');
+        commit_all($repo, 'a submodule', 1_700_000_100);
+        git_must("$dir/sub", 'config', 'core.fsmonitor', marker($m, 'submodule'));
+    },
+    hooks => sub {
+        my ($repo, $dir, $m) = @_;
+        my $prog = marker($m, 'hook');
+        for my $h (@HOOKS) { unlink "$repo/.git/hooks/$h"; symlink $prog, "$repo/.git/hooks/$h" or die "symlink: $!" }
+    },
+    uploadpack => sub { my ($repo, $dir, $m) = @_; drop_object($repo, $C_BLOB); promisor($repo, 'remote.p.uploadpack' => marker($m, 'uploadpack')) },
+    'ssh command' => sub { my ($repo, $dir, $m) = @_; drop_object($repo, $C_BLOB); promisor($repo, 'remote.p.url' => 'ssh://x.invalid/y', 'core.sshCommand' => marker($m, 'ssh')) },
+    'ext transport' => sub { my ($repo, $dir, $m) = @_; drop_object($repo, $C_BLOB); promisor($repo, 'remote.p.url' => 'ext::' . marker($m, 'ext'), 'protocol.ext.allow' => 'always') },
+    'transport alias' => sub { my ($repo, $dir, $m) = @_; drop_object($repo, $C_BLOB); promisor($repo, 'remote.p.url' => 'none::x', 'alias.remote-none' => '!' . marker($m, 'alias')) },
+    'missing commit' => sub { my ($repo, $dir, $m) = @_; drop_object($repo, 'HEAD'); promisor($repo, 'remote.p.uploadpack' => marker($m, 'uploadpack')) },
+);
+
+# The exit status of each run, so that one ending early for another reason cannot
+# pass: a report, a report on a run stopped at another commit, a --write.
+my %RC = ((map { $_ => [0, 2, 0] } 'monitor', 'clean filter', 'process filter', 'hooks'), submodule => [0, 2, 2],
+          (map { $_ => [2, 2, 2] } 'uploadpack', 'ssh command', 'ext transport', 'transport alias'),
+          'missing commit' => [1, 1, 1]);
+subtest 'no program that the target names is started' => sub {
+    for my $route (sort keys %ROUTE) {
+        my @want = @{ $RC{$route} };
+        for my $run ('report', 'report on a run stopped at another commit', '--write') {
+            my ($repo, $base, $dir) = fixture(j_header => 1);
+            my $m = tempdir(CLEANUP => 1);
+            $ROUTE{$route}->($repo, $dir, $m);
+            stop_elsewhere($repo) if $run =~ /stopped/;
+            my ($rc, $out, $err) = run_m($repo, $run eq '--write' ? '--write' : ());
+            is(hits($m), '', "$route, $run: nothing started") or diag "$out$err";
+            is($rc, shift @want, "$route, $run: its exit status") or diag "$out$err";
+        }
+    }
+    done_testing;
+};
+
+subtest 'a bundle the target names is not fetched' => sub {
+    for my $run ('report', '--write') {
+        my ($repo) = fixture(j_header => 1);
+        git_must($repo, 'bundle', 'create', '-q', "$repo/.git/b", 'HEAD');
+        my $id = drop_object($repo, $C_BLOB);
+        promisor($repo, 'fetch.bundleURI' => "$repo/.git/b");
+        my ($rc, $out) = run_m($repo, $run eq '--write' ? '--write' : ());
+        is($rc, 2, "$run: refused");
+        # The check itself must not fetch it.
+        git_must($repo, 'config', '--unset', $_) for qw(extensions.partialClone remote.p.promisor fetch.bundleURI);
+        my ($have) = run_cmd({ chdir => $repo }, 'git', 'cat-file', '-e', $id);
+        isnt($have, 0, "$run: the object is still missing");
+    }
+    done_testing;
+};
+
+subtest "the operator's environment does not bring the target's programs back" => sub {
+    my ($repo, $base, $dir) = fixture(j_header => 1);
+    my $m = tempdir(CLEANUP => 1);
+    $ROUTE{monitor}->($repo, $dir, $m);
+    {
+        local $ENV{GIT_COMMON_DIR} = "$repo/.git";
+        my ($rc, $out, $err) = run_m($repo, '--write');
+        is(hits($m), '', 'GIT_COMMON_DIR set to the target: nothing started');
+        like($out, qr/1-feature-tree: written/, 'and the tree is written') or diag "$out$err";
+    }
+    ($repo, $base, $dir) = fixture(j_header => 1);
+    my $home = tempdir(CLEANUP => 1);
+    marker($m, 'relative');
+    symlink "$m/relative", "$repo/.git/hooks/mon" or die "symlink: $!";
+    put("$home/.gitconfig", "[core]\n\tfsmonitor = .git/hooks/mon\n");
+    local $ENV{HOME} = $home;
+    my ($rc, $out) = run_m($repo, '--write');
+    is(hits($m), '', "a relative monitor path in the operator's config: nothing started");
+    is($rc, 0, 'and the tree is written') or diag $out;
+    done_testing;
+};
+
+subtest 'the status map is that of the repository the migration runs from' => sub {
+    my $map = sub { qq({"workflow":{"status-values":{"Finished":100,"Drafted":$_[0]}}}\n) };
+    my ($target, $base, $dir) = fixture(j_header => 1, c_status => 'Drafted');
+    put("$base/cwf-project.json", $map->(50));
+    commit_all($target, 'config', 1_700_000_100);
+    my ($from, $from_base) = fixture(j_header => 1);
+    put("$from_base/cwf-project.json", $map->(0));
+    commit_all($from, 'config', 1_700_000_100);
+    my (undef, $out) = run_cmd({ chdir => $from }, $SCRIPT, "--base-dir=$base");
+    like($out, qr/1-feature-tree: report; .* 0 open item/, 'not started there: no open item');
+    (undef, $out) = run_cmd({ chdir => $target }, $SCRIPT, "--base-dir=$base");
+    like($out, qr/1-feature-tree: report; .* 1 open item/, 'started here: an open item');
+    done_testing;
+};
+
+subtest 'what --write accepts beside identical files' => sub {
+    my ($repo, $base, $dir) = fixture(j_header => 1);
+    filtered($repo, $dir);
+    symlink 'a-task-plan.md', "$dir/link" or die "symlink: $!";
+    put("$dir/tool", "x\n");
+    put("$repo/.gitignore", "*.ign\n");
+    commit_all($repo, 'more files', 1_700_000_200);
+    git_must($repo, 'config', 'filter.e.clean', 'tr x y');
+    put("$dir/a.ign", "x\n");
+    put("$repo/.git/info/exclude", "*.exc\n");
+    put("$dir/a.exc", "x\n");
+    chmod 0700, "$dir/tool" or die "chmod: $!";
+    my ($rc, $out, $err) = run_m($repo, '--write');
+    is($rc, 0, 'a filtered file with HEAD\'s bytes, a link, ignored files and a changed executable bit') or diag "$out$err";
+    is((stat "$dir/tool")[2] & 0777, 0700, 'the bit is kept');
+    done_testing;
+};
+
+# Each changes one thing in a clean tree which also holds a plain file, a link, and
+# a file with a line-ending attribute; [what is printed for it, the change].
+my $flag = sub { my ($repo, $f) = @_; git_must($repo, 'update-index', '--skip-worktree', '--', $f) };
+my @REFUSED = (
+    ['an edit', qr{/notes\.txt$}m, sub { put("$_[1]/notes.txt", "edited\n") }],
+    ['an edit behind an index flag', qr{/notes\.txt \(git status shows it unchanged: an index flag}, sub { put("$_[1]/notes.txt", "edited\n"); $flag->($_[0], "$_[1]/notes.txt") }],
+    ['a line-ending conversion', qr{/eol\.crlf \(git status shows it unchanged: .*line-ending conversion\)\n.*its attributes give it a filter or a line-ending conversion}, sub { unlink "$_[1]/eol.crlf" or die; git_must($_[0], 'checkout', '--', "$_[1]/eol.crlf"); must_read_bytes("$_[1]/eol.crlf") =~ /\r/ or die 'not converted' }],
+    ['a missing file, not called unreadable', qr{/notes\.txt$}m, sub { unlink "$_[1]/notes.txt" or die }],
+    ['a missing file behind an index flag', qr{/notes\.txt$}m, sub { $flag->($_[0], "$_[1]/notes.txt"); unlink "$_[1]/notes.txt" or die }],
+    ['a file replaced by a link', qr{/notes\.txt$}m, sub { unlink "$_[1]/notes.txt" or die; symlink 'a-task-plan.md', "$_[1]/notes.txt" or die }],
+    ['a link to another target', qr{/link$}m, sub { unlink "$_[1]/link" or die; symlink 'b', "$_[1]/link" or die }],
+    ['a link to another target behind an index flag', qr{/link$}m, sub { $flag->($_[0], "$_[1]/link"); unlink "$_[1]/link" or die; symlink 'b', "$_[1]/link" or die }],
+    ['a staged edit', qr{/notes\.txt$}m, sub { put("$_[1]/notes.txt", "edited\n"); git_must($_[0], 'add', "$_[1]/notes.txt") }],
+    ['an edit staged and then undone on disk', qr{/notes\.txt$}m, sub { put("$_[1]/notes.txt", "edited\n"); git_must($_[0], 'add', "$_[1]/notes.txt"); put("$_[1]/notes.txt", "plain\n") }],
+    ['a staged removal', qr{/notes\.txt$}m, sub { git_must($_[0], 'rm', '-q', '--cached', "$_[1]/notes.txt") }],
+    ['a staged executable bit', qr{/notes\.txt$}m, sub { chmod 0700, "$_[1]/notes.txt" or die; git_must($_[0], 'add', "$_[1]/notes.txt") }],
+    ['an intent to add', qr{/new\.txt$}m, sub { put("$_[1]/new.txt", "x\n"); git_must($_[0], 'add', '-N', "$_[1]/new.txt") }],
+    ['an untracked file', qr{/new\.txt$}m, sub { put("$_[1]/new.txt", "x\n") }],
+    ['a clean submodule', qr{/sub \(a submodule: }, sub { $ROUTE{submodule}->($_[0], $_[1], tempdir(CLEANUP => 1)) }],
+    ['a dirty submodule', qr{/sub \(a submodule: }, sub { $ROUTE{submodule}->($_[0], $_[1], tempdir(CLEANUP => 1)); put("$_[1]/sub/f", "edited\n") }],
+    ['a file that cannot be read', qr{/notes\.txt \(cannot be read\)$}m, sub { chmod 0000, "$_[1]/notes.txt" or die }, 'modes'],
+    ['a directory that cannot be read', qr{more.*(?:Permission denied|cannot be read)}i, sub { chmod 0000, "$_[1]/more" or die }, 'modes'],
+);
+subtest 'what --write refuses, by name, writing nothing' => sub {
+    for my $case (@REFUSED) {
+        my ($label, $want, $change, $modes) = @$case;
+        SKIP: {
+            my ($repo, $base, $dir) = fixture(j_header => 1);
+            put("$dir/notes.txt", "plain\n");
+            put("$dir/more/file.txt", "plain\n");
+            put("$dir/eol.crlf", "one\ntwo\n");
+            put("$repo/.gitattributes", "*.crlf text eol=crlf\n");
+            symlink 'a-task-plan.md', "$dir/link" or die "symlink: $!";
+            commit_all($repo, 'more files', 1_700_000_100);
+            skip "$label: modes are not enforced here", 5 if $modes && !permissions_enforced("$dir/more");
+            my @guard = $modes ? map { mode_guard($_) } "$dir/more", "$dir/notes.txt" : ();
+            $change->($repo, $dir);
+            # In this order: this status refreshes the index, and the run must not.
+            my $status = status_of($repo);
+            my $index  = must_read_bytes("$repo/.git/index");
+            my ($rc, $out, $err) = run_m($repo, '--write');
+            ok(must_read_bytes("$repo/.git/index") eq $index, "$label: the index is untouched");
+            is($rc, 2, "$label: exit 2");
+            like($out, $want, "$label: named") or diag "$out$err";
+            unlike($out, qr/ls-files|check-attr/, "$label: no git command to run in the target");
+            is(status_of($repo), $status, "$label: nothing written");
+        }
+    }
+    done_testing;
+};
+
+subtest 'a link in place of a phase file or a review report is refused' => sub {
+    for my $rel ('c-design-plan.md', "plan-reviews/design/$KEY/security.md") {
+        my ($repo, $base, $dir) = fixture(j_header => 1);
+        my $outside = tempdir(CLEANUP => 1);
+        my $was = read_file("$dir/$rel");
+        put("$outside/f", $was);
+        unlink "$dir/$rel" or die;
+        symlink "$outside/f", "$dir/$rel" or die "symlink: $!";
+        for my $when ('uncommitted', 'committed') {
+            commit_all($repo, 'link', 1_700_000_100) if $when eq 'committed';
+            my ($rc, $out) = run_m($repo, '--write');
+            is($rc, 2, "$rel, $when: exit 2") or diag $out;
+            like($out, qr/^1-feature-tree: not written: the tree differs.*\/\Q$rel\E$/ms, "$rel, $when: named as the difference") or diag $out;
+            is(read_file("$outside/f"), $was, "$rel, $when: the link's target is unchanged");
+        }
+    }
+    done_testing;
+};
+
+# An object HEAD needs is missing: never read as absent (FR5).
+subtest 'a missing object refuses the tree and ends the run' => sub {
+    my %missing = (
+        "a phase file's"          => [$C_BLOB, qr{read \Q$TREE_REL\E/c-design-plan\.md at HEAD}],
+        "the task directory's"    => ["HEAD:$TREE_REL", qr{read \Q$TREE_REL\E/ at HEAD}],
+        "a subdirectory's"        => ["HEAD:$TREE_REL/plan-reviews/design", qr{read \Q$TREE_REL\E/ at HEAD}],
+        "the committed record's"  => ["HEAD:$BASE_REL/.migrations/v2.2/1-feature-tree.md", qr{read \Q$BASE_REL\E/\.migrations/v2\.2/1-feature-tree\.md at HEAD}],
+    );
+    for my $which (sort keys %missing) {
+        for my $run ('report', '--write') {
+            my ($repo, $base, $dir) = fixture(j_header => 1);
+            put("$base/2-feature-later/a-task-plan.md", wf(num => 2));
+            run_m($repo) if $which =~ /record/;
+            commit_all($repo, 'more', 1_700_000_100);
+            my $file = read_file("$dir/c-design-plan.md");
+            drop_object($repo, $missing{$which}[0]);
+            my @arg = $run eq '--write' ? '--write' : ();
+            my ($rc, $out, $err) = run_m($repo, @arg);
+            is($rc, 2, "$which, $run: exit 2") or diag "$out$err";
+            like($out, qr/^1-feature-tree: not migrated: git cannot $missing{$which}[1]: its object is missing.*full clone/m, "$which, $run: named, with the remedy") or diag "$out$err";
+            like($out, qr/^the run stopped here; no later task was examined$/m, "$which, $run: says that it stopped");
+            is(read_file("$dir/c-design-plan.md"), $file, "$which, $run: the tree is unchanged");
+            ok(-e "$base/.migrations" ? $which =~ /record/ : 1, "$which, $run: no record written");
+            ($rc, $out) = run_m($repo, '--exclude=1-feature-tree', @arg);
+            like($out, qr/^2-feature-later: /m, "$which, $run: --exclude reaches the later task");
+        }
+    }
+    # The hint for a run stopped elsewhere ends the same way.
+    my ($repo) = fixture(j_header => 1);
+    stop_elsewhere($repo);
+    drop_object($repo, "HEAD:$TREE_REL");
+    my ($rc, $out) = run_m($repo);
+    is($rc, 2, 'a run stopped at another commit: exit 2');
+    like($out, qr/To undo it:/, 'with its remedy');
+    done_testing;
+};
+
+subtest 'SHA-256, a split index, a linked worktree' => sub {
+    SKIP: {
+        local $ENV{GIT_DEFAULT_HASH} = 'sha256';
+        my ($repo) = fixture(j_header => 1);
+        skip 'this git makes no SHA-256 repository', 1 unless git_output($repo, 'rev-parse', 'HEAD') =~ /\A[0-9a-f]{64}\n\z/;
+        my ($rc, $out, $err) = run_m($repo, '--write');
+        is($rc, 0, 'SHA-256: written') or diag "$out$err";
+    }
+    my ($repo) = fixture(j_header => 1);
+    git_must($repo, 'update-index', '--split-index');
+    my ($rc, $out, $err) = run_m($repo, '--write');
+    is($rc, 0, 'split index: written') or diag "$out$err";
+    ($repo) = fixture(j_header => 1);
+    my $wt = tempdir(CLEANUP => 1) . '/wt';
+    git_must($repo, 'worktree', 'add', '-q', '--detach', $wt);
+    ($rc, $out, $err) = run_m($wt, '--write');
+    is($rc, 0, 'linked worktree: written') or diag "$out$err";
+    is(status_of($repo), '', 'and the main work tree is untouched');
+    done_testing;
+};
+
+subtest 'the private git directory is removed, and its failure stops the run' => sub {
+    my ($repo, $base, $dir) = fixture(j_header => 1);
+    my $tmp = tempdir(CLEANUP => 1);
+    my $left = sub { opendir(my $dh, $tmp) or die; return scalar grep { !/\A\.\.?\z/ } readdir $dh };
+    local $ENV{TMPDIR} = $tmp;
+    run_m($repo);
+    is($left->(), 0, 'after a report');
+    drop_object($repo, $C_BLOB);
+    my ($rc) = run_m($repo);
+    is($rc, 2, 'a missing object ends the run');
+    is($left->(), 0, 'and leaves nothing behind');
+    # A git that cannot answer the set-up: no tree is looked at.
+    my ($bin, $git) = (tempdir(CLEANUP => 1), (grep { -x } map { "$_/git" } split /:/, $ENV{PATH})[0]);
+    write_file("$bin/git", qq(#!/bin/sh\nfor a; do [ "\$a" = --git-path ] && exit 3; done\nexec '$git' "\$\@"\n), 0700);
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+    ($rc, my $out, my $err) = run_m($repo, '--write');
+    is($rc, 1, 'set-up fails: exit 1');
+    like($err, qr/cannot make a private git directory: .*--git-path objects exited 3/, 'with the cause');
+    is($out // '', '', 'before any tree');
+    write_file("$bin/git", qq(#!/bin/sh\nfor a; do [ "\$a" = cat-file ] && kill -9 \$\$; done\nexec '$git' "\$\@"\n), 0700);
+    ($rc, $out) = run_m((fixture(j_header => 1))[0]);
+    is($rc, 2, 'git killed while it reads an object: exit 2');
+    like($out, qr/git cannot read \S+ at HEAD: it did not run, or did not finish; re-run$/m, 'not called a missing object');
     done_testing;
 };
 
