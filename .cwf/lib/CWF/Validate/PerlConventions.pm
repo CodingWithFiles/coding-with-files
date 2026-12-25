@@ -519,7 +519,7 @@ our @SOURCE_RULES = (
         exempt   => sub { 0 },
         expected => 'a list-form spawn naming its program',
         fix      => sub {
-            "Spawn without a shell in $_[0]: pass the program as a plain literal first argument followed by its arguments, or use the block form with the program in a variable, or call CWF::IO's capture_cmd or run_quiet. A command string, a shell as the program, a backtick or a qx is parsed by /bin/sh, so any byte a value contributes can split an argument or run a command (see docs/conventions/perl.md)."
+            "Spawn without a shell in $_[0]: pass the program as a plain literal first argument followed by its arguments, or use the block form with the program in a variable, or call CWF::IO's capture_cmd or run_quiet (Perl code under a time limit: call_in_child). A command string, a shell as the program, a backtick or a qx is parsed by /bin/sh, so any byte a value contributes can split an argument or run a command (see docs/conventions/perl.md)."
         },
     },
 
@@ -541,7 +541,7 @@ our @SOURCE_RULES = (
         exempt_calls => sub { \%IO_BYTES_EXEMPT },
         expected     => 'a CWF::IO call',
         fix          => sub {
-            "Do this I/O through CWF::IO in $_[0] (read_bytes, read_text, read_json, write_bytes, write_text, write_json, append_text, each_line, capture_cmd, run_quiet): it is the one place bytes are decoded and encoded, and a second boundary is a second idea of the encoding. If the raw call has to stay, add it to %IO_BYTES_EXEMPT in PerlConventions.pm with its reason (see docs/conventions/perl.md)."
+            "Do this I/O through CWF::IO in $_[0] (read_bytes, read_text, read_json, write_bytes, write_text, write_json, append_text, each_line, capture_cmd, run_quiet, call_in_child): it is the one place bytes are decoded and encoded, and a second boundary is a second idea of the encoding. If the raw call has to stay, add it to %IO_BYTES_EXEMPT in PerlConventions.pm with its reason (see docs/conventions/perl.md)."
         },
     },
 

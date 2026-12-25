@@ -439,7 +439,8 @@ post_install() {
     #
     # 4 is loud but not fatal: the condition is in $HOME and the rest of the
     # install has no stake in it. The warning is loud because the cost of
-    # continuing is a host left unbounded.
+    # continuing is a host left as it was: with no allowlist, or with one that cannot
+    # be used and so refuses every bounded call.
     local seed_helper=".cwf/scripts/command-helpers/tool-check-seed"
     if [[ -x "$seed_helper" ]]; then
         local rc=0
@@ -533,12 +534,12 @@ main() {
     log "CWF $resolved_ref installed successfully (method: $CWF_METHOD)"
     # The closing summary must match the state of the host. A mid-stream WARNING
     # scrolls away; this is the last line the operator reads, and an unqualified
-    # "installed successfully" on a host whose bounded subagents are unbounded is
+    # "installed successfully" on a host where agent-scope was not set up is
     # the wrong thing for it to say. One variable (SUDO_USER) is enough to reach
     # this branch, so the trace must not be a single buried log line.
     if [[ "${CWF_AGENT_SCOPE_UNARMED:-0}" == "1" ]]; then
-        log "  agent-scope: NOT armed on this host — bounded subagents are unbounded."
-        log "  Run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see why."
+        log "  agent-scope: NOT set up on this host."
+        log "  Run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see what is in force."
     fi
     # Skills, agents, hooks and rules load at session start, so without a restart the
     # new install is invisible. `cwf-manage update` sets CWF_UPDATE and prints its

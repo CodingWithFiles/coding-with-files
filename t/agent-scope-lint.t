@@ -162,7 +162,7 @@ subtest 'conforming patterns are accepted' => sub {
 # ----- termination: the pass CANNOT die -------------------------------------
 # All the cases above test CLASSIFICATION. None tests TERMINATION, which is
 # where a character walk actually dies — and a die here becomes `matcher-raised`
-# inside the alarmed region of a fail-closed plugin, which denies every caller.
+# in the child that judges a fail-closed plugin, which denies every caller.
 # This is what converts "the pass must be total" from a discipline into a
 # property.
 subtest 'degenerate and truncated input yields a recorded drop, never an exception' => sub {
@@ -471,21 +471,19 @@ subtest 'each refusal class carries its own reason, never a laundered one' => su
          'an over-cap command says so, rather than telling the user to add an entry');
 };
 
-subtest 'a dropped trusted layer is named in the deny, without quoting its bytes' => sub {
-    plan tests => 3;
-    my ($state) = $P->can('load')->([
+subtest 'an unusable trusted layer denies, whatever the other layers permit (Task 342)' => sub {
+    plan tests => 4;
+    my $state = $P->can('load')->([
         { provenance => 'user-global',   decoded => undef, state => 'unparseable' },
         { provenance => 'project-local', state => 'ok',
           decoded => { rules => [ { id => 'a', regex => 'ls[^\n\r]*+', guidance => 'g' } ] } },
     ]);
-    is(verdict_for($state, 'ls -l')->{outcome}, 'abstain',
-       'the surviving rules still match — the drop NARROWS, it does not lock out');
-    my $v = verdict_for($state, 'curl http://x');
-    like($v->{reason}, qr/user-global layer did not load/,
-         'a no-match deny names the layer that did not load');
-    # Only the fixed provenance and kind tokens are interpolated. The JSON
-    # parser's error string quotes surrounding file bytes.
-    unlike($v->{reason}, qr/\{|\}/, 'and never quotes layer content');
+    my $v = verdict_for($state, 'ls -l');
+    is($v->{outcome}, 'deny', 'a command that a sound layer permits is denied');
+    like($v->{reason}, qr/user-global layer is not used \(unparseable\)/, 'naming the layer and its state');
+    like($v->{reason}, qr/No agent should make the repair.*so that the user is told/, 'and leaving the repair to the user');
+    is($P->can('verdict')->($state, { tool_input => { command => 'ls' } }, {})->{outcome}, 'abstain',
+       'the main agent is not judged');
 };
 
 subtest 'DEFAULT_RULES is the seeder SOURCE, never a fallback the loader reads' => sub {
@@ -568,7 +566,7 @@ subtest 'an OPTION cannot reach a permitted program through the argument space' 
     my @refuse = (
         # The worked bypass: the helper compiles this argument as a regex,
         # handing unbounded backtracking to a child process outside the hook's
-        # own alarm — the agent supplying the pattern. It was excluded by a
+        # own time limit — the agent supplying the pattern. It was excluded by a
         # sentence in an agent-facing doc and admitted by the permit.
         [q{section '(a+)+$' --title-pcre BACKLOG.md} => '--title-pcre after the title'],
         [q{section --title-pcre 'x' BACKLOG.md}      => '--title-pcre in the title slot'],

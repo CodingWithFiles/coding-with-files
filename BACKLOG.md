@@ -4990,62 +4990,6 @@ be actioned, and the risk that someone eventually actions one arbitrarily.
 Identified in Task 255's implementation-exec changeset review, and recorded in that task's
 `f-implementation-exec.md` under "Recorded, not changed".
 
-## Task: Trusted tool-check layer is never re-checked at the point of use, and the obvious fix disarms the plugin
-
-### UID: G0LgyWuvMrG3c_qsFEuPsg
-### Task-Type: feature
-### Priority: High
-### Identified in: Task 256 (implementation-exec robustness + security reviewers)
-### Security-Impact: Medium
-
-A trusted tool-check layer file that becomes foreign-owned or group-writable
-after it is seeded is still read, and its `perl` rules still reach
-`compile_perl`'s `eval` on every bounded Bash call. The seeder checks ownership
-once, at write time; nothing checks at the point of use.
-
-**Why this is High, and why the priority changed with Task 256.** The residual
-itself pre-dates that task, but its *scale* does not. Before it, `agent-scope`
-was inert on essentially every host, so
-`~/.cwf/tool-check/agent-scope/settings.json` was rarely a real input to
-`compile_perl`'s `eval`. After it, **every installed and upgraded host** carries
-a permanently-present, predictably-pathed, always-read layer file whose
-ownership and mode are checked once at write time and never again. That is the
-difference between a rare exposure and a universal one.
-
-Task 256 implemented the obvious fix — apply `owned_and_private` to the trusted
-layers in `pretooluse-bash-tool-check`'s `read_layer_file` — and then **reversed
-it**, because the failure mode inverts the safety direction for the plugin that
-matters most:
-
-- On an armed host the user-global layer is the ONLY `agent-scope` layer.
-- Dropping it leaves `@kept == 0`, which is `inert` (`AgentScope.pm:622`), which
-  the lockout guard turns into **abstain** (`:688`) — fail-OPEN.
-- So a single mode drift does not narrow the allowlist. It removes the bound
-  entirely and every bounded call goes unjudged, silently: the drop does not
-  reach `lint_emptied`, so `DROPPED_REASON` never fires and nothing surfaces
-  outside `--check`.
-
-`AgentScope.pm:563-576` already states the principle for the checked-in clamp —
-"narrowing to empty is not narrowing, it is a full disarm" — and refuses it. The
-read path needs the same treatment.
-
-It also silently voided the per-project disarm hatch the same task advertises:
-`settings.local.json` is created by hand, and a default `umask 0022` makes it
-`0644`.
-
-**What a correct version needs**: the plugin must distinguish "layer refused for
-hygiene" from "no layer" and DENY on the former, rather than falling through to
-the lockout guard. That is a change to `load`/`verdict`'s contract in
-`AgentScope.pm`, not a predicate at the read — which is why it was not done
-inside Task 256's scope.
-
-`t/pretooluse-bash-tool-check.t` TC-U10 currently asserts the REVERSAL (a 0644
-layer is still read), so a re-introduction has to argue with a test rather than
-with a comment.
-
-Found by the Task 256 implementation-exec robustness reviewer; the security
-reviewer independently found the `settings.local.json` half.
-
 ## Task: cwf-manage fix-security cannot clamp permissions on a file whose content also drifted
 
 ### UID: BajdE5pWe7zNx8K00-shWg

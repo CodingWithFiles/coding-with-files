@@ -23,16 +23,21 @@
 #      that 3 means the OPPOSITE here to what it means in cwf-checkpoint-commit,
 #      workflow-manager.d/gate and task-context-inference, where it means stop.
 #   4  refused to arm THIS host — a condition in $HOME the rest of an install has
-#      no stake in: HOME unset, HOME unresolvable, HOME or an existing component
-#      of the layer path not owned by this euid or carrying group/other bits, an
-#      existing target that is not a plain private file of ours, or SUDO_USER
-#      set. The caller warns loudly and continues.
+#      no stake in: HOME unset, HOME unresolvable, HOME owned or writable by
+#      another account, an existing component of the layer path not owned by this
+#      euid or carrying group/other bits, an existing layer that cannot be used,
+#      or SUDO_USER set. The caller warns loudly and continues.
 #   1  a genuine failure: the write or the post-write verification failed. The
 #      layer file is removed on a failed verification, so the host stays
 #      re-seedable. The caller treats this as fatal.
 #   2  missing or unknown subcommand (usage to stderr, no write) — as for every
 #      other subcommand.
 #   Any other status is an unhandled fault and the caller must treat it as one.
+#
+# `seed`, `on` and `off` exit 1 and write nothing when a layer they would rewrite
+# cannot be used (CWF::ToolCheck::is_unusable), or when its new text would be over
+# LAYER_MAX: rewriting an exposed file would pass on whatever another account put
+# there as the user's own.
 #
 # Layers written by `seed` / `on` / `off` (never the user-global $HOME layer):
 #   checked-in     {root}/.cwf/tool-check/bash/settings.json        (seed target)
@@ -65,12 +70,13 @@
 # read or write through a symlink, and writes via temp + O_EXCL + atomic publish at
 # mode 0600. `seed-agent-scope` publishes with link() rather than rename(), so
 # create-once is a filesystem property (EEXIST) rather than a window between the
-# `-e` test and the publish. Every syscall is checked. A hard failure exits
+# read of the target and the publish. Every syscall is checked. A hard failure exits
 # non-zero; being offline tooling, that never affects the fail-OPEN hook.
 #
-# `seed-agent-scope` additionally requires $HOME and every already-existing
-# component of the layer path to be owned by this euid with no group or other
-# bits (CWF::ToolCheck::owned_and_private). The `bash` subcommands are EXEMPT
+# `seed-agent-scope` additionally requires that $HOME is not exposed
+# (CWF::IO::is_exposed) and that every already-existing component of the layer
+# path is owned by this euid with no group or other bits
+# (CWF::Common::owned_and_private). The `bash` subcommands are EXEMPT
 # from that: their targets live under the repo root, a shared working tree whose
 # directories legitimately carry group bits, and neither of those layers can
 # widen an allowlist. Only the user-global agent-scope layer can.
@@ -91,9 +97,10 @@ use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use CWF::Common qw(find_git_root owned_and_private);
 use Cwd ();
-use CWF::ToolCheck qw(resolve_active trusted_layers merge_seed);
+use CWF::ToolCheck qw(resolve_active trusted_layers merge_seed unusable_text);
+use CWF::ToolCheck::Layer qw(LAYER_MAX read_layer);
 use CWF::ToolCheck::Plugin::AgentScope ();
-use CWF::IO qw(encode_text init_script is_content_fault read_json write_bytes);
+use CWF::IO qw(encode_text init_script is_exposed write_bytes);
 init_script();
 
 my $PROG = 'tool-check-seed';
@@ -148,8 +155,9 @@ Usage:
 Exit statuses for seed-agent-scope (others are 0/1):
   0  armed and verified
   3  already armed — benign; callers PROCEED (the opposite of 3 elsewhere in CwF)
-  4  refused to arm this host (HOME unset/unresolvable/not privately owned, an
-     unsafe existing component or target, or SUDO_USER set) — warn and continue
+  4  refused to arm this host (HOME unset, unresolvable or open to another
+     account, an unsafe existing folder, an existing layer that cannot be used, or
+     SUDO_USER set) — warn and continue
   1  write or post-write verification failed — fatal; the layer is removed
   2  missing or unknown subcommand
   Any other status is an unhandled fault.
@@ -169,32 +177,14 @@ sub die_err {
     exit(defined $status ? $status : 1);
 }
 
-# Read a settings file into a decoded HASH. Absent -> {} (a fresh layer). A
-# symlink / non-regular / non-JSON / non-object file is REFUSED.
-#
-# Two postures, by call site:
-#   default (write path): a refusal is FATAL (die_err -> exit) — fail-closed, so we
-#     never overwrite something we cannot safely parse.
-#   soft => 1 (read-only echo path): a refusal returns undef instead of exiting —
-#     a broken layer contributes nothing to the state read, never aborts a write
-#     that has ALREADY succeeded. (die_err calls exit, so an eval around the fatal
-#     form cannot trap it — hence an explicit soft mode, not an eval wrapper.)
-sub read_settings {
-    my ($file, %opt) = @_;
-    my $refuse = $opt{soft}
-        ? sub { return undef }
-        : sub { my ($m) = @_; die_err($m); };
-    return {} unless -e $file;
-    return $refuse->("refusing to read through a symlink: $file") if -l $file;
-    return $refuse->("$file is not a regular file")               unless -f $file;
-    # read_json decodes strictly, matching encode_settings: rule text is prose and
-    # legitimately non-ASCII, so a lax round trip would mojibake it on the next
-    # preserving read-modify-write.
-    my ($decoded, $why, undef, $detail) = read_json($file);
-    return $refuse->("open $file: $why ($detail)")
-        if !defined $decoded && !is_content_fault($why);
-    return $refuse->("$file is not valid JSON") if ref $decoded ne 'HASH';
-    return $decoded;
+# The contents of a layer that is about to be rewritten; absent -> {} (a fresh
+# layer). One that cannot be used ends the command, before anything is written.
+sub read_for_rewrite {
+    my ($file, $provenance) = @_;
+    my ($decoded, $state) = read_layer($file, $provenance);
+    return $decoded if $state eq 'ok';
+    return {}       if $state eq 'absent';
+    die_err(unusable_text($provenance, $state) . " Nothing was written. The file: $file");
 }
 
 # Create each missing component of the target's parent dir symlink-safely
@@ -242,7 +232,7 @@ sub ensure_parent {
 #
 # exclusive => 1 publishes with link() instead of rename(). link() fails EEXIST
 # when the target exists — a planted symlink included — which makes create-once a
-# filesystem property rather than a window between the caller's `-e` test and the
+# filesystem property rather than a window between the caller's read and the
 # publish. The temp is still written and fsync-free-but-closed first, so the
 # temp+atomic-publish discipline the header promises survives; opening the FINAL
 # path O_CREAT|O_EXCL would be smaller and worse, because a crash mid-write would
@@ -274,7 +264,7 @@ sub atomic_write {
             my $eexist = $!{EEXIST};
             my $e = $!;
             unlink($tmp);
-            # EEXIST means the target appeared between the caller's -e test and
+            # EEXIST means the target appeared between the caller's read and
             # the publish. That is precisely the race link() is here to catch,
             # and the state it lands in is "already armed" — which the front
             # door reports as EXIT_ALREADY and proceeds on. Reporting the
@@ -290,30 +280,31 @@ sub atomic_write {
 }
 
 # UTF-8 OCTETS, encoded once: a settings value may legitimately hold non-ASCII
-# (rule guidance is prose), and atomic_write writes bytes.
+# (rule guidance is prose), and atomic_write writes bytes. Refuses a text that
+# read_layer would not read back, so call it before the first write.
 sub encode_settings {
-    my ($settings) = @_;
-    return encode_text(JSON::PP->new->canonical->pretty->encode($settings), 'the settings');
+    my ($settings, $file) = @_;
+    my $text = encode_text(JSON::PP->new->canonical->pretty->encode($settings), 'the settings');
+    die_err(sprintf 'the new text would be %d octets, over the limit of %d for a layer. '
+                  . 'Nothing was written. The file: %s', length $text, LAYER_MAX, $file)
+        if length $text > LAYER_MAX;
+    return $text;
 }
 
 # Effective active for the state echo, resolved through the SAME trusted_layers +
 # resolve_active path the hook uses — so the reported state cannot drift from what
-# the hook will actually do. Reads every layer in SOFT mode (a broken/symlinked
-# layer -> undef, never aborts this post-write echo); trusted_layers then excludes
-# the checked-in layer and orders project-local > user-global.
+# the hook will actually do. A layer that cannot be used counts for nothing;
+# trusted_layers excludes the checked-in one and orders project-local > user-global.
 sub effective_active {
     my ($root) = @_;
-    my $home = (defined $ENV{HOME} && length $ENV{HOME}) ? $ENV{HOME} : undef;
-    my @decoded = (
-        { provenance => 'user-global',
-          decoded => (defined $home
-                        ? read_settings("$home/.cwf/tool-check/bash/settings.json", soft => 1)
-                        : undef) },
-        { provenance => 'checked-in',
-          decoded => read_settings("$root/.cwf/tool-check/bash/settings.json", soft => 1) },
-        { provenance => 'project-local',
-          decoded => read_settings("$root/.cwf/tool-check/bash/settings.local.json", soft => 1) },
-    );
+    my @paths = (['project-local', "$root/.cwf/tool-check/bash/settings.local.json"]);
+    push @paths, ['user-global', "$ENV{HOME}/.cwf/tool-check/bash/settings.json"]
+        if defined $ENV{HOME} && length $ENV{HOME};
+    my @decoded;
+    for my $p (@paths) {
+        my ($contents) = read_layer($p->[1], $p->[0]);
+        push @decoded, { provenance => $p->[0], decoded => $contents };
+    }
     return resolve_active(trusted_layers(\@decoded));
 }
 
@@ -323,25 +314,28 @@ sub cmd_seed {
     my $ci_path = "$root/.cwf/tool-check/bash/settings.json";
     my $pl_path = "$root/.cwf/tool-check/bash/settings.local.json";
 
-    # 1) checked-in: preserving RMW, add-missing-by-id (never overwrite).
-    my $ci = read_settings($ci_path);
+    # Everything is read, built and measured before the first write.
+    # Checked-in: preserving RMW, add-missing-by-id (never overwrite).
+    my $ci = read_for_rewrite($ci_path, 'checked-in');
     my @existing = (ref $ci->{rules} eq 'ARRAY') ? @{ $ci->{rules} } : ();
     my ($merged, $added, $skipped) = merge_seed(\@existing, [ starter_rules() ]);
     $ci->{rules} = $merged;
-    ensure_parent($root);
-    atomic_write($ci_path, encode_settings($ci));
+    my $ci_text = encode_settings($ci, $ci_path);
 
-    # 2) THEN clear a project-local `active:false` ("seed implies on"). Ordering
-    #    is rules-first so a crash between the two writes leaves the hook still
-    #    conservatively off, never on-without-rules (re-run reconciles). Only
-    #    rewrite if there is an explicit off to clear (never create an empty file).
-    if (-e $pl_path) {
-        my $pl = read_settings($pl_path);
-        if (exists $pl->{active} && JSON::PP::is_bool($pl->{active}) && !$pl->{active}) {
-            delete $pl->{active};                     # revert to the default (on)
-            atomic_write($pl_path, encode_settings($pl));
-        }
+    # Project-local: clear an `active:false` ("seed implies on"). Only rewritten if
+    # there is an explicit off to clear (never create an empty file).
+    my $pl = read_for_rewrite($pl_path, 'project-local');
+    my $pl_text;
+    if (exists $pl->{active} && JSON::PP::is_bool($pl->{active}) && !$pl->{active}) {
+        delete $pl->{active};                         # revert to the default (on)
+        $pl_text = encode_settings($pl, $pl_path);
     }
+
+    # Rules first, so a crash between the two writes leaves the hook still
+    # conservatively off, never on-without-rules (re-run reconciles).
+    ensure_parent($root);
+    atomic_write($ci_path, $ci_text);
+    atomic_write($pl_path, $pl_text) if defined $pl_text;
 
     printf "%s: seeded %d rule%s into %s (%d already present)\n",
         $PROG, $added, ($added == 1 ? '' : 's'), $ci_path, $skipped;
@@ -390,37 +384,14 @@ sub resolve_home {
     die_err("HOME ($home) does not resolve to an existing path", EXIT_REFUSED)
         unless defined $canon && length $canon;
 
-    # $HOME IS CHECKED ON THE WRITE BITS ONLY, and that is deliberate — it is
-    # NOT the full owned_and_private predicate the CWF-owned components and the
-    # layer file get. A correction, recorded rather than quietly applied:
-    #
-    # The first revision used the full predicate here, which rejects ANY group
-    # or other bit. `HOME_MODE 0750` is the shipped default in
-    # /etc/login.defs on Debian-family systems and is what this repository's own
-    # host has, so the seeder refused to arm the majority of Linux hosts,
-    # `install.bash` logged one WARNING, and the install reported success on a
-    # host that was never armed. The test suite could not see it because the
-    # fixture had been set to 0700 in the same change.
-    #
-    # Read and execute bits on $HOME are not the threat. Planting or replacing
-    # the layer file needs WRITE on $HOME or on a path component; the layer
-    # directory itself is created 0700 by ensure_parent, so a group-READABLE
-    # $HOME exposes nothing of the layer either. b- AC11 says
-    # "not group/other-writable", and that is what this now asserts.
-    #
-    # The stricter predicate stays where it belongs: on the components this
-    # helper creates and owns, and on the layer file itself. $HOME is not our
-    # creation — it is whatever the system's account tooling made it.
+    # Write bits only: 0750 is a common default mode for a home folder, and reading or
+    # searching it plants nothing. The folders this helper creates get the stricter
+    # owned_and_private test, in ensure_parent.
     my @st = lstat($canon);
     die_err("HOME ($canon) could not be stat'ed: $!", EXIT_REFUSED) unless @st;
-    my ($mode, $uid) = @st[2, 4];
-    die_err("HOME ($canon) is not owned by you; refusing to arm this host",
-            EXIT_REFUSED)
-        unless $uid == $>;
-    die_err(sprintf('HOME (%s) is group- or other-WRITABLE (mode %04o); '
-                  . 'refusing to arm this host', $canon, $mode & 07777),
-            EXIT_REFUSED)
-        if ($mode & 022);
+    die_err(sprintf('HOME (%s, mode %04o) is owned by another account or lets one write to it; '
+                  . 'refusing to arm this host', $canon, $st[2] & 07777), EXIT_REFUSED)
+        if is_exposed(\@st);
 
     return $canon;
 }
@@ -441,9 +412,7 @@ sub resolve_home {
 # bytes that never passed valid_rule_id on this path — so `local` is a count and
 # nothing more. Rule TEXT is never printed either way.
 sub agent_scope_drift {
-    my ($path) = @_;
-    my $decoded = read_settings($path, soft => 1);
-    return undef unless defined $decoded;
+    my ($decoded) = @_;
     my @file = (ref $decoded->{rules} eq 'ARRAY') ? @{ $decoded->{rules} } : ();
     my %by_id = map { (ref $_ eq 'HASH' && defined $_->{id} && !ref $_->{id})
                         ? ($_->{id} => $_) : () } @file;
@@ -471,14 +440,8 @@ sub _differs {
 }
 
 sub print_drift {
-    my ($path) = @_;
-    my $d = agent_scope_drift($path);
-    if (!defined $d) {
-        print "$PROG: the existing layer is present but could not be parsed; run\n"
-            . "$PROG: `.cwf/scripts/hooks/pretooluse-bash-tool-check --check` to "
-            . "see what is in force.\n";
-        return;
-    }
+    my ($decoded) = @_;
+    my $d = agent_scope_drift($decoded);
     printf "%s: drift against the shipped set — %d absent, %d local, "
          . "%d with a differing regex, %d with differing guidance\n",
         $PROG, scalar @{ $d->{absent} }, $d->{local},
@@ -501,7 +464,8 @@ sub cmd_seed_agent_scope {
     my $dir  = "$home/.cwf/tool-check/agent-scope";
     my $path = "$dir/settings.json";
 
-    if (-e $path || -l $path) {
+    my ($existing, $state) = read_layer($path, 'user-global');
+    if ($state ne 'absent') {
         # Already armed. This is the ORDINARY status on every re-install and
         # every `cwf-manage update` after the first, so it is a notice on stdout
         # and EXIT_ALREADY, not an error.
@@ -509,9 +473,8 @@ sub cmd_seed_agent_scope {
         # Do NOT suggest moving the file aside and re-running. That performs by
         # hand exactly the resurrection create-once exists to prevent, and
         # without a diff of what came back.
-        die_err("$path exists but is not a regular file owned by you with no "
-              . 'group/other bits; refusing to read or replace it', EXIT_REFUSED)
-            unless owned_and_private($path, 0);
+        die_err(unusable_text('user-global', $state) . " The file: $path", EXIT_REFUSED)
+            unless $state eq 'ok';
 
         print "$PROG: $path already exists; leaving it exactly as it is.\n"
             . "$PROG: this set is an ALLOWLIST — re-seeding would resurrect any "
@@ -519,7 +482,7 @@ sub cmd_seed_agent_scope {
             . "$PROG: to adopt a newer shipped set, diff yours against "
             . "DEFAULT_RULES in\n"
             . "$PROG: .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm and edit yours.\n";
-        print_drift($path);
+        print_drift($existing);
         return EXIT_ALREADY;
     }
 
@@ -532,18 +495,16 @@ sub cmd_seed_agent_scope {
     # documented recovery ("set activation to off") a key that is already there
     # to edit rather than one the operator has to know to add.
     atomic_write($path, encode_settings({ activation => 'enforce',
-                                          rules      => \@rules }),
+                                          rules      => \@rules }, $path),
                  exclusive => 1);              # link(), not rename() — create-once
 
-    # SOFT, not the default fatal mode. In fatal mode a symlinked, non-regular or
-    # unparseable read-back calls die_err, which EXITS (an eval cannot trap it) —
-    # leaving the create-once file on disk, permanently inert and impossible to
-    # re-seed. Every failure path out of here must reach the unlink below.
-    my $back = read_settings($path, soft => 1);
-    my $st   = defined $back
-             ? eval { (CWF::ToolCheck::Plugin::AgentScope::load(
-                          [ { provenance => 'user-global', decoded => $back } ]))[0] }
-             : undef;
+    # Every failure from here on must reach the unlink below: a create-once file that
+    # stays on disk unusable can never be re-seeded.
+    my ($back) = read_layer($path, 'user-global');
+    my $st     = defined $back
+               ? eval { CWF::ToolCheck::Plugin::AgentScope::load(
+                            [ { provenance => 'user-global', decoded => $back } ]) }
+               : undef;
     # The single-element layer list is deliberate: this verifies THE FILE, not
     # the host. A checked-in layer that narrows, or a project-local layer that
     # shadows ids, is `--check`'s question.
@@ -557,8 +518,8 @@ sub cmd_seed_agent_scope {
         }
         unlink($path)
             or print STDERR "[CWF] ERROR: $PROG: could not remove $path: $!\n"
-                          . "  Remove it by hand: it is inert and create-once "
-                          . "will not replace it.\n";
+                          . "  Remove it by hand: until then bounded subagents may be "
+                          . "denied every Bash call,\n  and create-once will not replace it.\n";
         return 1;
     }
 
@@ -620,11 +581,12 @@ END
 sub cmd_toggle {
     my ($root, $want_on) = @_;
     my $pl_path = "$root/.cwf/tool-check/bash/settings.local.json";
-    my $pl = read_settings($pl_path);
+    my $pl = read_for_rewrite($pl_path, 'project-local');
     $pl->{active} = $want_on ? JSON::PP::true : JSON::PP::false;
     $pl->{rules} = [] unless exists $pl->{rules};     # keep the schema shape
+    my $text = encode_settings($pl, $pl_path);
     ensure_parent($root);
-    atomic_write($pl_path, encode_settings($pl));
+    atomic_write($pl_path, $text);
     printf "%s: tool-check turned %s (project-local; gitignored)\n",
         $PROG, $want_on ? 'ON' : 'OFF';
     printf "%s: effective active: %s\n",

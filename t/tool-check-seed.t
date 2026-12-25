@@ -371,11 +371,11 @@ subtest 'TC-X1: the $HOME gate — write bits refuse, read/execute bits do not' 
               chmod 0755, "$t/home/.cwf/tool-check";
               return {};
           } ],
-        [ 'unsafe existing target',            4, sub {
+        [ 'existing layer another account can write', 4, sub {
               my ($t) = @_;
               my $p = "$t/home/.cwf/tool-check/agent-scope/settings.json";
               write_json($p, { activation => 'enforce', rules => [] });
-              chmod 0644, $p;
+              chmod 0664, $p;
               return {};
           } ],
         [ 'symlinked ~/.cwf is a REFUSAL (4), not a failure (1)', 4, sub {
@@ -398,7 +398,7 @@ subtest 'TC-X1: the $HOME gate — write bits refuse, read/execute bits do not' 
 };
 
 # RENAMED, because the old name claimed a mechanism this subtest never reaches.
-# A symlink at the target fails owned_and_private on the `-e || -l` branch, so
+# A symlink at the target makes the existing layer unusable, so
 # control returns EXIT_REFUSED long before ensure_parent, atomic_write or link().
 # What it actually asserts — that a planted symlink is refused rather than
 # followed — is worth asserting; it is just not the link() EEXIST branch.
@@ -420,8 +420,7 @@ subtest 'TC-X2: a planted symlink at the target is refused, not followed' => sub
     SKIP: {
         skip 'symlink unsupported here', 3 unless eval { symlink($sentinel, $path); 1 };
         my ($e) = run_seed($tmp, $h, 'seed-agent-scope');
-        # A symlink at the target fails owned_and_private (lstat sees S_IFLNK),
-        # so it never reaches the publish -- and link() would refuse it anyway.
+        # A symlink at the target reads as an unusable layer, so it never reaches the publish -- and link() would refuse it anyway.
         is($e, 4, 'a symlink at the target path is refused, not followed');
         is(slurp($sentinel), "PRECIOUS\n", 'the symlink target is untouched');
         ok(-l $path, 'and the symlink itself was not replaced');
@@ -466,8 +465,8 @@ use CWF::ToolCheck::Plugin::AgentScope ();
 {
     no warnings 'redefine';
     *CWF::ToolCheck::Plugin::AgentScope::load = sub {
-        return ({ inert => 1, lint_emptied => 3, dropped => [
-                    { id => 'a-shipped-id', why => 'uncompilable' } ] }, undef);
+        return { inert => 1, lint_emptied => 3, dropped => [
+                    { id => 'a-shipped-id', why => 'uncompilable' } ] };
     };
 }
 1;
@@ -510,20 +509,72 @@ subtest 'TC-D0-D3: drift is reported as counts, with no operator rule text' => s
     unlike($drifted, qr/SECRET-GUIDANCE-TEXT/, 'no rule guidance is printed');
 };
 
-subtest 'TC-D3: an armed file that will not parse is exit 3, not a fatal 1' => sub {
-    plan tests => 3;
+subtest 'TC-20 (342): an existing layer is judged as the hook judges it' => sub {
     my ($tmp, $h) = mkrepo();
     my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
     run_seed($tmp, $h, 'seed-agent-scope');
+    my $good = slurp($path);
 
-    # A hand-edit slip. The seeder's own message instructs operators to edit
-    # this file, so a syntax error in it must not abort their next upgrade.
-    CWFTest::Fixtures::write_file($path, "{ this is not json\n", 0600);
+    chmod 0644, $path;
+    is((run_seed($tmp, $h, 'seed-agent-scope'))[0], 3, 'sound at 0644: already armed');
 
-    my ($e, $o) = run_seed($tmp, $h, 'seed-agent-scope');
-    is($e, 3, 'exit 3, not 1 — a hand-edit slip is not a fatal upgrade');
-    like($o, qr/present but could not be parsed/, 'and says so');
-    like($o, qr/--check/, 'pointing at the diagnostic');
+    # Exit 4 and never 1: the seeder's own message tells operators to edit this
+    # file, so a slip in it must not abort their next upgrade.
+    for my $c (['another account can write to it', $good, 0664, 'exposed'],
+               ['not JSON', "{ this is not json\n", 0600, 'unparseable']) {
+        my ($name, $text, $mode, $state) = @$c;
+        CWFTest::Fixtures::write_file_bytes($path, $text, $mode);
+        my ($e, undef, $err) = run_seed($tmp, $h, 'seed-agent-scope');
+        is($e, 4, "$name: exit 4");
+        like($err, qr/user-global layer is not used \($state\).*\Q$path\E/, '... saying what is wrong, and where');
+        is(slurp($path), $text, '... the file is unchanged');
+        is(CWFTest::Fixtures::file_mode($path), $mode, '... and so is its mode');
+    }
+};
+
+subtest 'TC-18 (342): nothing is written when a layer to be rewritten is unusable' => sub {
+    my $big = JSON::PP->new->canonical->encode({ note => 'x' x 70_000, rules => [], active => JSON::PP::false });
+    my $ok  = '{"active":false,"rules":[]}';
+    for my $c (['exposed', $ok, 0620], ['oversize', $big, 0600], ['unparseable', '{', 0600]) {
+        my ($state, $text, $mode) = @$c;
+        for my $cmd (qw(on off seed)) {
+            my ($tmp, $h) = mkrepo();
+            write_json("$tmp/$CI_REL", { rules => [], note => 'mine' });
+            my $ci = slurp("$tmp/$CI_REL");
+            CWFTest::Fixtures::write_file("$tmp/$PL_REL", $text, $mode);
+            my ($e, undef, $err) = run_seed($tmp, $h, $cmd);
+            is($e, 1, "$cmd, project-local $state: exit 1");
+            like($err, qr/project-local layer is not used \($state\).*Nothing was written/, '... and says why');
+            is(slurp("$tmp/$PL_REL"), $text, '... that file is unchanged');
+            is(CWFTest::Fixtures::file_mode("$tmp/$PL_REL"), $mode, '... its mode too');
+            is(slurp("$tmp/$CI_REL"), $ci, '... and so is the checked-in one');
+        }
+    }
+    my ($tmp, $h) = mkrepo();
+    CWFTest::Fixtures::write_file("$tmp/$CI_REL", '{', 0600);
+    run_seed($tmp, $h, 'off');
+    my $pl = slurp("$tmp/$PL_REL");
+    my ($e, undef, $err) = run_seed($tmp, $h, 'seed');
+    is($e, 1, 'seed, checked-in unparseable: exit 1');
+    is_deeply([slurp("$tmp/$CI_REL"), slurp("$tmp/$PL_REL")], ['{', $pl], '... neither file is changed');
+
+    # A layer just within the limit, whose rewrite would be over it.
+    write_json("$tmp/$CI_REL", { rules => [], note => 'x' x 65_400 });
+    my $ci = slurp("$tmp/$CI_REL");
+    ($e, undef, $err) = run_seed($tmp, $h, 'seed');
+    is($e, 1, 'a rewrite over the limit: exit 1');
+    like($err, qr/over the limit of 65536/, '... naming the limit');
+    is_deeply([slurp("$tmp/$CI_REL"), slurp("$tmp/$PL_REL")], [$ci, $pl], '... neither file is changed');
+};
+
+subtest 'TC-19 (342): the state that on and off print leaves an unusable layer out' => sub {
+    my ($tmp, $h) = mkrepo();
+    my $ug = "$tmp/home/.cwf/tool-check/bash/settings.json";
+    write_json($ug, { rules => [], active => JSON::PP::false });
+    # seed writes no project-local `active`, so the user-global layer decides.
+    like((run_seed($tmp, $h, 'seed'))[1], qr/effective active: no/, 'sound: the user-global off counts');
+    chmod 0620, $ug;
+    like((run_seed($tmp, $h, 'seed'))[1], qr/effective active: yes/, 'exposed: it does not');
 };
 
 subtest 'TC-E2: the pre-existing exit 2 still means what it meant' => sub {

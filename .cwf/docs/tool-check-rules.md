@@ -45,9 +45,12 @@ only ids CwF ships — and exits `3`, which callers treat as "proceed".
 
 **The install refuses to arm some hosts, loudly, and continues anyway.** If
 `$HOME` is not yours or is group/other-writable, if a component of
-`~/.cwf/tool-check/agent-scope/` is not yours or is group/other-accessible, or
+`~/.cwf/tool-check/agent-scope/` is not yours or is group/other-accessible, if the
+settings file is there but [cannot be used](#when-a-layer-cannot-be-used), or
 if you are running under `sudo`, the seeder exits `4`, `install.bash` logs a
-WARNING, and the rest of the install proceeds. That host is **not** armed. Run
+WARNING, and the rest of the install proceeds. The install set up nothing on that
+host: with no settings file `agent-scope` judges nothing, and with one that cannot
+be used it denies every call it bounds. Run
 `pretooluse-bash-tool-check --check` to see the state.
 
 **Create-once cuts both ways, and both directions are real.** The refusal exists
@@ -105,7 +108,8 @@ anchors.
 
 **If the lint drops every rule, in-scope calls are DENIED, not abstained on** —
 a configuration you wrote and that does not work is not the same state as no
-configuration at all, and the two are not distinguished by the rule count.
+configuration at all, and the two are not distinguished by the rule count. The same
+holds for a trusted layer that [cannot be used](#when-a-layer-cannot-be-used).
 
 **Dispositions are code, not configuration.** No settings file can state a
 plugin's match or failure disposition, or introduce a plugin. That is deliberate:
@@ -164,6 +168,63 @@ run code on a collaborator's machine). `regex` rules are safe in every layer:
 the engine never enables `re 'eval'`, so an embedded `(?{...})`/`(??{...})` code
 block never executes (it dies → caught → treated as no-match).
 
+### When a layer cannot be used
+
+The hook judges each layer file every time it reads it. Nothing is taken from a file
+that is:
+
+- **exposed** — a trusted layer that another account owns, or that its group or others
+  can write to (`mode & 022`). Its `perl` rules would run as you, so it is judged before
+  its text is read. The checked-in layer is not judged on this: it is never trusted.
+- **damaged** — any layer that is over 64 KB (`oversize`), that is a link, a folder or not
+  readable (`unreadable`), or that is not a JSON object (`unparseable`).
+
+| Plugin | A trusted layer cannot be used | The checked-in layer cannot be used |
+|---|---|---|
+| `bash-rules` | goes on with the other layers | the same |
+| `agent-scope` | denies every Bash call of a `cwf-*` subagent, whatever the other layers permit | goes on without it |
+
+`agent-scope` denies because the lost file may have withdrawn a permit, or set the plugin on. The
+one exception is a sound project-local layer that sets `off` or `observe`: it wins, as always.
+The main agent's calls, and those of other subagents, are never denied for it. The denial and
+`--check` name the layer and its state, and `tool-check-seed` writes nothing while a layer it
+would change is in such a state.
+
+**Repairing a trusted layer is the user's job, whatever its state, and not an agent's**: it
+decides what agents may do, and the file may hold text written to steer one. A damaged layer needs
+its text, kind or mode put right. For an exposed one, work on a copy, with `L` the layer's path:
+
+```
+install -m 0600 L L.new
+```
+
+Read `L.new`: someone else may have written it. When it says what you want:
+
+```
+mv -f L.new L
+```
+
+Do not mend the file where it is. Another account may still hold it open, and can then change it
+after you have set its mode.
+
+**Removing the file is not a repair.** The layer is then absent: its rules are gone, and
+`agent-scope` with no layer left judges nothing. `seed-agent-scope` makes a new user-global one
+from the shipped set.
+
+Two hosts where this is met without any attack:
+
+- With umask `0002`, a layer you make by hand gets mode `0664`, which is exposed. Run
+  `chmod 0600` on it as soon as you have made it.
+- In a container whose user is not the owner of the mounted file, the layer is exposed there and
+  bounded calls are denied.
+
+**What this does not cover:**
+
+- Someone who can write to the folder that holds the file. They can delete it, or rename another
+  of your files into its place, such as the checked-in `settings.json` beside the project-local
+  one, whose `perl` rules would then run.
+- Write access that an access-control list grants and the file's mode does not show, as on macOS.
+
 ## Enabling: the `active` kill-switch and seeding
 
 The framework ships inert. Two things turn it on:
@@ -218,7 +279,8 @@ unexpected files. So a hand-authored layer that widens this allowlist produces n
 diff, no hash violation and no validate signal. `pretooluse-bash-tool-check
 --check` is the only detector, and it is opt-in. These files are the sole
 authority that can widen a bounded agent's `Bash`; keep them at mode `0600`, as
-the seeder writes them.
+the seeder writes them. A file that others can only read still counts; one that they
+can write to [does not](#when-a-layer-cannot-be-used).
 
 ### The `active` flag
 
@@ -240,11 +302,12 @@ A settings file may carry an optional top-level `active`:
 - Default true means a pre-existing settings file (rules, no `active` key) keeps
   working unchanged: this is a kill-switch, not an enable gate.
 
-Degradation: if a project-local layer that held `active:false` later becomes
-unreadable (symlink, corrupt JSON), it is skipped and the switch falls through to
-**true** — the hook comes back *on*. Consistent with the deny-is-safe posture (a
-broken kill-switch fails toward *more* nudging, never toward capability).
-`--check` surfaces the per-layer `active` values; re-running `off` restores it.
+Degradation: if a project-local layer that held `active:false` later
+[cannot be used](#when-a-layer-cannot-be-used), it is skipped and the switch falls
+through to the user-global layer, or else to **true** — the hook comes back *on*.
+Consistent with the deny-is-safe posture (a broken kill-switch fails toward *more*
+nudging, never toward capability). `--check` surfaces the per-layer `active` values.
+`on`, `off` and `seed` refuse such a file and write nothing: repair it first.
 
 ## Rule schema
 
@@ -284,10 +347,12 @@ keyed by a stable `id`:
 
 ### Merge semantics
 
-- Layers are flattened low → high. A new `id` is appended (keeping its
-  first-seen evaluation position); a repeated `id` **replaces the existing
-  entry's fields in place** (position preserved, so an override never reorders
-  evaluation); `enabled:false` removes the `id`.
+- Layers are flattened low → high. A new `id` is appended; a repeated `id`
+  **replaces the existing entry's fields**; `enabled:false` removes the `id`.
+- Rules whose text comes from a trusted layer are evaluated before those of the
+  checked-in one, so that slow checked-in patterns cannot use up your own rules'
+  time. Overriding a checked-in rule in a trusted layer therefore moves it forward.
+  Within each group the first-seen order holds.
 - A duplicate `id` within one layer resolves last-in-document-order; a
   disable/override of an `id` present in no layer is a silent no-op.
 - Evaluation is **first-match-wins** over the final ordered list.
@@ -309,11 +374,12 @@ only by a hash of the last denied command, under a repo-namespaced scratch dir
 ```
 
 Reports, **per plugin**: both dispositions, scope, activation state *and the
-layer that resolved it*, per-layer parse status, any dropped checked-in `perl`
+layer that resolved it*, each layer's state, any dropped checked-in `perl`
 rules, ids defined in more than one layer, and the effective ordered rule list.
 It also reports the derived hook matcher and flags a divergence from what is
-actually registered. Exit 0 when every layer parses; non-zero if a layer fails to
-parse or an active plugin is misconfigured (scriptable).
+actually registered. Exit 0 when every layer is absent or in use; non-zero if one
+[cannot be used](#when-a-layer-cannot-be-used) or an active plugin is misconfigured
+(scriptable).
 
 **This output is for a human terminal — do not pipe it back into agent context.**
 That prohibition is stronger than it was: the output now includes checked-in
@@ -324,14 +390,12 @@ Failure messages it can emit:
 
 | Message | Meaning |
 |---------|---------|
-| `LOAD ERROR: kind=config-unreadable layer=<layer>` | the file exists but could not be opened, or is a symlink / not a regular file |
-| `LOAD ERROR: kind=config-unparseable layer=<layer>` | the file is not a JSON object |
+| `The <layer> layer is not used (<state>): …` | nothing is taken from that file; the state is `exposed`, `oversize`, `unreadable` or `unparseable`, and the text says how to repair it |
 | `REGISTERED matcher differs: <a> (configured: <b>)` | re-run the settings merge, then start a **new** session |
 | `WARNING: active with an EMPTY allowlist` | an allow-on-match plugin is on but enforcing nothing |
 
 The `kind` values are the machine-facing half of the same API — a plugin's
-`incomplete` verdict carries one of `config-unreadable`, `config-unparseable`,
-`matcher-raised` or `budget-exhausted`.
+`incomplete` verdict carries `matcher-raised` or `budget-exhausted`.
 
 ## Activation, and why it needs a new session
 
@@ -421,10 +485,12 @@ nothing like them. It is listed here so the prefix is not read as a promise.
 ## Safety posture
 
 The hook is **fail-open**: any error, malformed input, unreadable/odd config, or
-pathological pattern yields allow (empty stdout, exit 0). A tool-check must never
-brick Bash. Matching runs under a wall-clock bound, shared equally across the
-plugins that apply to the call with a per-plugin floor; the registration
-`timeout => 5` is the guaranteed backstop. A command larger than 64 KB is not
+pathological pattern yields allow (empty stdout, exit 0), except where a fail-closed
+plugin denies on its own failure. A tool-check must never
+brick Bash. Each plugin compiles and matches in a child process that is killed when
+its share of two seconds is up, so a rule that never ends costs its own plugin's
+verdict and no other's; the size limit on a layer bounds the time spent reading it.
+The registration `timeout => 5` is the backstop. A command larger than 64 KB is not
 matched at all (it is not truncated — refusing to match over-cap avoids a
 truncate-to-evade vector).
 

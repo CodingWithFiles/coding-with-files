@@ -286,7 +286,7 @@
     "tool-check-rules-doc" : {
       "path" : ".cwf/docs/tool-check-rules.md",
       "permissions" : "0400",
-      "sha256" : "67f20d654b488e8b5c019c2b58a7f2c0d8b23622c5af5dc57022ce7ec8e6f493"
+      "sha256" : "2d4066c662a7bf80468e7890c34ebb4e9c92fa9d133daec1bf1ea0457dc2df5e"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -297,7 +297,7 @@
   "lib" : {
     "CWF::IO" : {
       "path" : ".cwf/lib/CWF/IO.pm",
-      "sha256" : "4883fe22649397727ae6854c4b0e83710a2153819bde2833c621f79660daa06d"
+      "sha256" : "0bea0cc81f424a47caf700957f0e0acb065b7c1eae8859e22bf1112a6b491329"
     },
     "CWF::KeptPaths" : {
       "path" : ".cwf/lib/CWF/KeptPaths.pm",
@@ -410,23 +410,27 @@
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
-      "sha256" : "e16a7e86a1b68e8c47df4d9e722658cc576bf7a92c6d536a377091985264578c"
+      "sha256" : "011be5ee35de161b215a1fc2501ba7b01f7fc8fe524ea29faff3b52acec125bf"
+    },
+    "CWF::ToolCheck::Layer" : {
+      "path" : ".cwf/lib/CWF/ToolCheck/Layer.pm",
+      "sha256" : "4644428da35f4397216629a104e55e8fd3697a58f648fdee600c355902355aa4"
     },
     "CWF::ToolCheck::Plugin::AgentScope" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm",
-      "sha256" : "082c0e188e89b1df93987ab392478e2666204f40b29027ddfca839ad23468c18"
+      "sha256" : "aa6a5bb8910eedce911812803f72c948ef438dc596173ac37df25b6b117de0e8"
     },
     "CWF::ToolCheck::Plugin::BashRules" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/BashRules.pm",
-      "sha256" : "c141806534d464b6463c05ff3d7f2e0a5aa8450eb9e69fae58e3069a91e5caa2"
+      "sha256" : "676fd891aeb571a0b31674d2e77737a0b13afc1e3d12df770ed0be086afe1e2c"
     },
     "CWF::ToolCheck::Plugin::OwnerTap" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/OwnerTap.pm",
-      "sha256" : "9ac733aa484cdc295ac082d8fbd42b3d581f2ee10d3440c8048cda6d841e3206"
+      "sha256" : "924475e413760f2b8921835feb0c9709d1982eeada9c3deef48f43decf7e2f72"
     },
     "CWF::ToolCheck::Plugin::TrustFiles" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/TrustFiles.pm",
-      "sha256" : "584af812f6a0f7a91a4a05e0481fac5cb62a56ee0d0ba65f019b7d4aaaf63c88"
+      "sha256" : "0bf5d23720521ad8f4790f9e83d997df88f34cecdb7a6bebae067a55f11f0de6"
     },
     "CWF::Upstream" : {
       "path" : ".cwf/lib/CWF/Upstream.pm",
@@ -446,11 +450,11 @@
     },
     "CWF::Validate::Hooks" : {
       "path" : ".cwf/lib/CWF/Validate/Hooks.pm",
-      "sha256" : "39cd814365815fbbb6c572e2b0c7f03e9ff6b574fe60151824eece469469e66a"
+      "sha256" : "c7f9a88c112174f12da2e83903cb47fc85d6149400993f5631db257ca60371f4"
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
-      "sha256" : "df1f37972f1a9f50234f409a7fc47329c975273c1a88f21c2c9d6a2bc85f12cd"
+      "sha256" : "1784617ee908a687c1419734c3350b8ed0bf6b70b9d96fd2ffd14860416d2c1e"
     },
     "CWF::Validate::SectionRefs" : {
       "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
@@ -726,7 +730,7 @@
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
       "permissions" : "0500",
-      "sha256" : "d6b6d6e1094aa2997d678c309b533a7a7e3f9bcd69aa4fbadc3da19b62a79419"
+      "sha256" : "1bff3a319accba8e0cf5a8401d91e691792af09a3d78e53cbe4014e6bbe745b2"
     },
     "pretooluse-changeset-review-capture" : {
       "path" : ".cwf/scripts/hooks/pretooluse-changeset-review-capture",
@@ -801,7 +805,7 @@
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",
       "permissions" : "0500",
-      "sha256" : "d3a5bb57ffda801c2c398d89b91c0c4098115e61fdbb7aa6e4cdbf8556977628"
+      "sha256" : "30a864852bd132d539623b545efb20f54eb28beea294eadba69c243b3dc289ce"
     },
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",

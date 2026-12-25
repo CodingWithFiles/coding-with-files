@@ -156,7 +156,7 @@ use constant TRANSCRIPT_REASON =>
 sub _unquoted { my ($cmd) = @_; return ($cmd =~ s/\$(?=['"])//gr) =~ tr/'"\\//dr }
 
 # No layer is read: the rules are the code below, so the plugin is never inert.
-sub load { return ({ inert => 0 }, undef) }
+sub load { return { inert => 0 } }
 
 sub verdict {
     my ($state, $payload) = @_;

@@ -21,11 +21,11 @@ use Encode ();
 our @EXPORT_OK = qw(
     init_script
     read_bytes read_text read_json decode_json_text read_context_block each_line
-    is_content_fault is_not_object is_json_bool is_str is_answered read_stdin_bytes read_stdin_line read_tty_line
+    is_content_fault is_exposed is_not_object is_json_bool is_str is_answered read_stdin_bytes read_stdin_line read_tty_line
     confirm_typed
     write_bytes write_text write_json append_text
     with_flock
-    capture_cmd run_quiet print_bytes
+    capture_cmd run_quiet call_in_child print_bytes
     decode_text encode_text display
     pod_usage
 );
@@ -133,6 +133,7 @@ sub print_bytes {
 #   absent        no such name
 #   symlink       the name is a symlink (O_NOFOLLOW's ELOOP); never `absent`
 #   not-regular   a FIFO, directory or device; never `absent`
+#   exposed       with refuse_exposed: another account can change the file, or owns it
 #   oversize      larger than `max`
 #   unreadable    any other open or read failure, a short read included
 #   invalid-utf8  read_text and read_json: the content is not valid UTF-8
@@ -156,7 +157,8 @@ sub print_bytes {
 #                records are appended to while they are read.
 #
 # %o: max => N refuses a larger file; head => N reads at most the first N
-# octets of any size of file; follow => 1 reads through a symlink.
+# octets of any size of file; follow => 1 reads through a symlink;
+# refuse_exposed => 1 refuses a file that is_exposed.
 
 sub is_content_fault {
     my ($why) = @_;
@@ -173,10 +175,17 @@ sub is_not_object {
     return defined $data || (defined $why && $why eq 'not-container') ? 1 : 0;
 }
 
-# _open_ro($path, $follow) -> ($fh, undef, \@stat) or (undef, $why, undef, $err):
+# is_exposed(\@stat) — true when an account other than the one running can write
+# to the file: it belongs to another, or its mode lets the group or others write.
+sub is_exposed {
+    my ($st) = @_;
+    return $st->[4] != $> || ($st->[2] & 022) ? 1 : 0;
+}
+
+# _open_ro($path, $follow, $refuse_exposed) -> ($fh, undef, \@stat) or (undef, $why, undef, $err):
 # the open every read shares, so the reason vocabulary has one source.
 sub _open_ro {
-    my ($path, $follow) = @_;
+    my ($path, $follow, $refuse_exposed) = @_;
     require Fcntl;
     my $flags = Fcntl::O_RDONLY() | Fcntl::O_NONBLOCK();
     $flags |= Fcntl::O_NOFOLLOW() unless $follow;
@@ -186,12 +195,21 @@ sub _open_ro {
         return (undef, 'absent',      undef, $err) if $!{ENOENT};
         return (undef, 'symlink',     undef, $err) if $!{ELOOP};
         return (undef, 'not-regular', undef, $err) if $!{ENXIO};
+        # What others can change is `exposed` even where this account cannot read it.
+        if ($refuse_exposed && $!{EACCES}) {
+            my @st = lstat $path;
+            return (undef, 'exposed', undef, $err) if @st && -f _ && is_exposed(\@st);
+        }
         return (undef, 'unreadable',  undef, $err);
     }
     my @st = stat $fh;
     unless (@st && -f _) {
         close $fh;
         return (undef, 'not-regular', undef, 'not a regular file');
+    }
+    if ($refuse_exposed && is_exposed(\@st)) {
+        close $fh;
+        return (undef, 'exposed', undef, 'another account can change it');
     }
     binmode($fh, ':raw');
     return ($fh, undef, \@st);
@@ -200,7 +218,7 @@ sub _open_ro {
 sub read_bytes {
     my ($path, %o) = @_;
     Carp::croak('read_bytes: list context required') unless wantarray;
-    my ($fh, $why, $st, $err) = _open_ro($path, $o{follow});
+    my ($fh, $why, $st, $err) = _open_ro($path, $o{follow}, $o{refuse_exposed});
     return (undef, $why, undef, $err) unless $fh;
     if (defined $o{max} && $st->[7] > $o{max}) {
         close $fh;
@@ -676,7 +694,7 @@ my @GIT_ENV_SCRUB = qw(
 my %CAPTURE_OPTS   = map { $_ => 1 } qw(chdir env stderr unset stdin timeout);
 my %CAPTURE_STDERR = map { $_ => 1 } qw(inherit discard merge capture);
 
-# The child's setup, shared by capture_cmd and run_quiet: the environment scrub
+# The child's setup, shared by capture_cmd, run_quiet and call_in_child: the environment scrub
 # and the caller's env, then chdir. Runs in the child only; every failure is
 # POSIX::_exit(127), never die (a die would run inherited END blocks, Task 159).
 sub _child_env {
@@ -902,6 +920,81 @@ sub run_quiet {
     my $status = $?;
     my $code = POSIX::WIFEXITED($status) ? POSIX::WEXITSTATUS($status) : -2;
     return wantarray ? ($code, $status) : $code;
+}
+
+# call_in_child($code, $seconds) — run Perl code in a child process, for at most
+# $seconds (a fraction is allowed), and return the bytes it returns.
+#
+# For code that cannot be trusted to finish: Perl holds a signal back until the
+# regex or the compile in progress ends, so an alarm in the same process may never
+# act. Killing another process always does.
+#
+# Returns ($bytes), or (undef, $why):
+#   not-started   the pipe or the fork failed: nothing ran
+#   timeout       the time was up
+#   no-answer     it ended without an answer: it died, exited, was killed, or
+#                 returned something that is not bytes
+#
+# The child's STDIN, STDOUT and STDERR are /dev/null, so a program that the code
+# leaves behind cannot hold the caller's output open. When this returns, the child
+# and whatever is still in its process group have been killed; a program that
+# moved itself to another group has not.
+sub call_in_child {
+    my ($code, $seconds) = @_;
+    Carp::croak('call_in_child: list context required') unless wantarray;
+    require POSIX;         # before the fork: the child must not load anything
+    require Time::HiRes;
+    pipe(my $r, my $w) or return (undef, 'not-started');
+    binmode $_, ':raw' for $r, $w;
+    STDOUT->flush;         # or the child would hold a copy of what is unwritten
+    STDERR->flush;
+    my $deadline = Time::HiRes::time() + $seconds;
+    my $pid = fork;
+    return (undef, 'not-started') unless defined $pid;
+    if ($pid == 0) {
+        my $child = $$;
+        close $r;
+        POSIX::setpgid(0, 0) or POSIX::_exit(127);
+        # For a caller that is itself killed. Later than the caller's own limit, so
+        # that a timeout is never reported as `no-answer`.
+        $SIG{ALRM} = 'DEFAULT';
+        Time::HiRes::alarm($seconds + 0.5);
+        open(STDIN,  '<', '/dev/null') or POSIX::_exit(127);
+        open(STDOUT, '>', '/dev/null') or POSIX::_exit(127);
+        open(STDERR, '>', '/dev/null') or POSIX::_exit(127);
+        _child_env({});
+        my $answer = eval { $code->() };
+        # A copy that the code itself forked must not answer too.
+        POSIX::_exit(127) unless $$ == $child && defined $answer && utf8::downgrade($answer, 1);
+        # The length comes first: such a copy can also hold the pipe open, so end of
+        # file is no sign of a whole answer, nor of one that was cut off.
+        my $out = pack('N', length $answer) . $answer;
+        while (length $out) {
+            my $n = syswrite($w, $out);
+            next if !defined $n && $!{EINTR};
+            POSIX::_exit(127) unless $n;
+            substr($out, 0, $n, '');
+        }
+        POSIX::_exit(0);
+    }
+    close $w;                      # while it is open here, end of file never comes
+    POSIX::setpgid($pid, $pid);    # here too, so the group exists before it is killed
+    my ($in, $why, $want) = ('');
+    while (!defined $want || length($in) < $want) {
+        my $left = $deadline - Time::HiRes::time();
+        if ($left <= 0) { $why = 'timeout'; last }
+        vec(my $ready = '', fileno($r), 1) = 1;
+        next unless select($ready, undef, undef, $left) > 0;    # interrupted, or time is up
+        my $n = sysread($r, $in, 65536, length $in);
+        next if !defined $n && $!{EINTR};
+        if (!$n) { $why = 'no-answer'; last }
+        $want = 4 + unpack('N', $in) if !defined $want && length $in >= 4;
+    }
+    # Always, and before the wait, which keeps the number from being reused. The child
+    # by its own number as well, in case the code moved it out of the group.
+    kill 'KILL', -$pid, $pid;
+    { local $?; waitpid $pid, 0 }
+    return defined $why ? (undef, $why) : (substr($in, 4, $want - 4));
 }
 
 # --- Usage text -------------------------------------------------------------

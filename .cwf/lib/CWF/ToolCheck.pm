@@ -13,8 +13,8 @@ package CWF::ToolCheck;
 #   decide_repeat($matched,$last,$cur)  -> 'allow' | 'deny' | 'bypass'
 #
 # The thin hook (.cwf/scripts/hooks/pretooluse-bash-tool-check) does the impure
-# work — read stdin, locate + read the three layer files, arm the wall-clock
-# alarm around compile+match, read/write repeat-state, emit the decision — and
+# work — read stdin, locate + read the three layer files, compile and match in a
+# child it can kill, read/write repeat-state, emit the decision — and
 # delegates every judgement here. Fail-open is the hook's job; this lib simply
 # never dies on bad input (it returns empty / false / undef instead).
 #
@@ -35,15 +35,16 @@ package CWF::ToolCheck;
 use strict;
 use warnings;
 use utf8;
+use Carp ();
 use Exporter 'import';
 use JSON::PP ();   # is_bool — an `active` value counts only if it is a JSON boolean
 
 our @EXPORT_OK = qw(load_layer merge_rules compile_perl rule_matches decide_repeat
                     resolve_active trusted_layers merge_seed
                     fold_verdicts normalise_verdict plugin_share valid_plugin_id
+                    is_unusable unusable_text
                     resolve_activation cap_text TRUNC_MARK activation_rank
                     verdict_abstain verdict_deny verdict_incomplete
-                    KIND_CONFIG_UNREADABLE KIND_CONFIG_UNPARSEABLE
                     KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED
                     PLUGIN_FLOOR PLUGIN_MAX REASON_MAX_CHARS REASONS_MAX_CHARS);
 
@@ -102,8 +103,8 @@ sub load_layer {
 # load_layer outputs in precedence order (low -> high: user-global, checked-in,
 # project-local). Over the flattened stream, in order:
 #   - a new id is appended (keeps its first-seen evaluation position);
-#   - a repeated id REPLACES the existing entry's fields in place (position kept,
-#     so an override never silently reorders evaluation);
+#   - a repeated id REPLACES the existing entry's fields in place (position kept;
+#     BashRules::load then puts the rules of trusted layers first);
 #   - a disable directive removes the id;
 #   - a disable/override of an id present in no layer is a silent no-op.
 # A duplicate id WITHIN one layer therefore resolves last-in-document-order,
@@ -128,7 +129,7 @@ sub merge_rules {
 # compile_perl($code) -> coderef or undef. Compiles a `sub {...}` string under a
 # guarded eval; returns undef on any failure (the caller drops the rule and
 # fails open). NOTE: compiling arbitrary Perl runs BEGIN{} blocks AT THIS POINT,
-# so the caller (hook) MUST arm its wall-clock alarm around this call, and only
+# so the caller (hook) MUST make this call in a child it can kill, and only
 # ever passes strings from author-trusted layers (load_layer has already dropped
 # checked-in `perl`).
 sub compile_perl {
@@ -245,7 +246,7 @@ sub merge_seed {
 #
 # One PreToolUse hook composes several independent plugins whose match and
 # failure dispositions differ. Everything below is pure: no I/O, no git, no
-# alarm. The hook owns the alarm, the layer reads and the state writes.
+# clock. The hook owns the time limit, the layer reads and the state writes.
 #
 # THE ALGEBRA (DD2). A plugin never emits "allow". It emits exactly one of
 # `abstain`, `deny(reason)` or `incomplete(kind)`. The two match dispositions
@@ -259,10 +260,8 @@ sub merge_seed {
 # reaches the fold — normalise_verdict resolves it first, so fold_verdicts is
 # strictly two-valued.
 
-use constant KIND_CONFIG_UNREADABLE  => 'config-unreadable';
-use constant KIND_CONFIG_UNPARSEABLE => 'config-unparseable';
-use constant KIND_MATCHER_RAISED     => 'matcher-raised';
-use constant KIND_BUDGET_EXHAUSTED   => 'budget-exhausted';
+use constant KIND_MATCHER_RAISED   => 'matcher-raised';
+use constant KIND_BUDGET_EXHAUSTED => 'budget-exhausted';
 
 # Per-plugin wall-clock floor (seconds). A pure total/N share COUPLES plugins:
 # enabling an unrelated plugin shrinks every other plugin's share, and for a
@@ -296,13 +295,42 @@ sub valid_plugin_id {
     return $id =~ /\A[a-z][a-z0-9-]*\z/a ? 1 : 0;
 }
 
-# resolve_activation(\@layers, \%opts) -> 'off' | 'observe' | 'enforce'
+# is_unusable($state) — a layer file that is there and that nothing may be taken
+# from. The states are those of CWF::ToolCheck::Layer::read_layer.
+my %FAULT = (
+    exposed     => 'another account owns the file or can write to it, so its text may not be yours. '
+                 . 'To repair it, copy the file to a new private one, read the copy, and move the copy into '
+                 . 'place; do not mend the file where it is.',
+    oversize    => 'the file is over the size limit for a layer. Make it shorter.',
+    unreadable  => 'the file cannot be read. It has to be an ordinary file, not a link or a folder, '
+                 . 'that your account can read.',
+    unparseable => 'the file is not a JSON object. Correct its text.',
+);
+
+sub is_unusable {
+    my ($state) = @_;
+    return defined $state && exists $FAULT{$state} ? 1 : 0;
+}
+
+# unusable_text($provenance, $state) — what is wrong with the layer and how to
+# repair it, for the user. A bounded subagent reads this text too, so it never says
+# how to lift the bound, and holds nothing that came from the file.
+sub unusable_text {
+    my ($provenance, $state) = @_;
+    # Not for the checked-in layer, which holds nothing that is trusted.
+    my $who = $provenance eq 'checked-in' ? '' : ' Only the user should repair it, not an agent.';
+    return "The $provenance layer is not used ($state): $FAULT{$state}$who";
+}
+
+# resolve_activation(\@layers, \%opts) -> ('off' | 'observe' | 'enforce', $by)
 #
-# @layers are { provenance, decoded } in any order; only the top-level
+# $by is the provenance of the layer that decided, or 'default'.
+#
+# @layers are { provenance, decoded, state } in any order; only the top-level
 # `activation` string is read, and only when it is one of the three states. The
 # vocabulary is the write-guard's existing enum (FR9) — no new words are minted.
 #
-# %opts: { default => 'off' | 'enforce' }. The CALLER supplies the default from
+# %opts: { default => 'off' | 'enforce', fail_closed => bool }. The CALLER supplies the default from
 # the plugin's own constants: `off` for a plugin that is fail-closed or
 # allow-on-match (it ships inert and must be opted into), `enforce` for a
 # fail-open deny-on-match plugin (which is inert anyway when it has no rules,
@@ -318,6 +346,11 @@ sub valid_plugin_id {
 # single-sourced statement of the choice and a reader who only reads it would
 # otherwise conclude AgentScope had the wrong default.
 #
+# `fail_closed` says that the plugin's own failure denies. For such a plugin a
+# trusted layer that cannot be used (is_unusable) counts as `enforce` where it
+# stands: what it said is not known, and it may not have said `off`. A sound layer
+# of higher precedence still wins. For any other plugin the layer is passed over.
+#
 # THE TRUST ASYMMETRY IS THE SECURITY-LOAD-BEARING HALF (DD4). The checked-in
 # layer travels via `git clone`, so it is repo-authored and untrusted:
 #   - only project-local / user-global may raise a plugin to `enforce`;
@@ -331,9 +364,11 @@ sub valid_plugin_id {
 # places rather than a third rule to keep in step.
 sub resolve_activation {
     my ($layers, $opts) = @_;
+    Carp::croak('resolve_activation: list context required') unless wantarray;
     my $default = ($opts && defined $opts->{default}) ? $opts->{default} : 'off';
-    my %by_prov;
+    my (%by_prov, %unusable);
     for my $l (@{ $layers || [] }) {
+        $unusable{ $l->{provenance} } = 1 if is_unusable($l->{state});
         my $d = $l->{decoded};
         next unless ref $d eq 'HASH';
         my $v = $d->{activation};
@@ -341,7 +376,8 @@ sub resolve_activation {
         $by_prov{ $l->{provenance} } = $v;
     }
     for my $prov (qw(project-local user-global)) {          # trusted, high -> low
-        return $by_prov{$prov} if defined $by_prov{$prov};
+        return ('enforce', $prov) if $opts->{fail_closed} && $unusable{$prov};
+        return ($by_prov{$prov}, $prov) if defined $by_prov{$prov};
     }
     # The checked-in layer may only ever RAISE, and only as far as `observe`.
     #
@@ -361,9 +397,10 @@ sub resolve_activation {
     # whose default is already higher.
     my %rank = (off => 0, observe => 1, enforce => 2);
     my $ci   = $by_prov{'checked-in'};
-    return $default unless defined $ci;
+    return ($default, 'default') unless defined $ci;
     my $capped = $rank{$ci} > $rank{'observe'} ? 'observe' : $ci;   # never above observe
-    return $rank{$capped} > $rank{$default} ? $capped : $default;   # never below default
+    return $rank{$capped} > $rank{$default} ? ($capped, 'checked-in')
+                                            : ($default, 'default');   # never below default
 }
 
 # The activation states, weakest to strongest. Exported for the diagnostic and the
@@ -391,9 +428,9 @@ sub verdict_deny {
 }
 
 sub verdict_incomplete {
-    my ($plugin, $kind, $layer) = @_;
+    my ($plugin, $kind) = @_;
     return { plugin => $plugin, outcome => 'incomplete',
-             kind => $kind, layer => $layer, reason => undef };
+             kind => $kind, layer => undef, reason => undef };
 }
 
 # --- per-plugin normalisation (DD2a) ----------------------------------------

@@ -200,8 +200,8 @@ sub command_is_rooted {
 }
 
 # Read + decode one settings file. Called ONLY for a path that already exists,
-# so $ok == 0 unambiguously means "present but unusable". Mirrors read_layer_file
-# in pretooluse-bash-tool-check: degrade a bad file to nothing, never die.
+# so $ok == 0 unambiguously means "present but unusable":
+# degrade a bad file to nothing, never die.
 sub _read_settings {
     my ($abs) = @_;
     my ($decoded) = read_json($abs);

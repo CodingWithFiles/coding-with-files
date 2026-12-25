@@ -47,7 +47,7 @@ sub mkrepo {
 sub write_layer {
     my ($path, $rules, %body) = @_;
     make_path(dirname($path));
-    CWFTest::Fixtures::write_file($path, JSON::PP->new->encode({ rules => $rules, %body }));
+    CWFTest::Fixtures::write_file($path, JSON::PP->new->encode({ rules => $rules, %body }), 0600);
 }
 
 sub run_hook {
@@ -116,9 +116,8 @@ subtest 'TC-15: with only bash-rules live, the reason is guidance verbatim' => s
 subtest 'TC-16: a trusted-layer BEGIN{} sleep is bounded by the plugin share' => sub {
     plan tests => 2;
     my ($tmp, $hook) = mkrepo();
-    # A `perl` rule from a trusted layer whose BEGIN{} blocks. This is the case
-    # that pins `load` INSIDE the alarmed region: compiling runs BEGIN{} at
-    # compile time, so a split would let this run to the harness SIGKILL.
+    # A `perl` rule from a trusted layer whose BEGIN{} blocks: compiling runs it,
+    # so compiling has to happen in the child too.
     write_layer("$tmp/.cwf/tool-check/bash/settings.local.json",
         [ { id => 'slow-begin', perl => 'BEGIN { sleep 30 } sub { 1 }', guidance => 'g' } ]);
     my $t0 = time;
@@ -147,19 +146,16 @@ subtest 'TC-17/TC-20: a timing-out first plugin still lets the second decide' =>
          'the deny is agent-scope\'s, not a misattributed bash-rules one');
 };
 
-subtest 'TC-20: the alarm does not leak into the next call' => sub {
+subtest 'TC-20: a timing-out plugin costs the next one nothing' => sub {
     plan tests => 1;
     my ($tmp, $hook) = mkrepo();
     write_layer("$tmp/.cwf/tool-check/bash/settings.local.json",
         [ { id => 'hang', perl => 'sub { 1 while 1 }', guidance => 'g' } ]);
     enable_agent_scope($tmp);
-    run_hook($tmp, $hook, payload(command => "curl x", session_id => "c20", agent => 1), timeout => 10);
-    # A permitted command on the SAME configuration must now be allowed: if an
-    # armed alarm leaked, agent-scope would be misattributed as budget-exhausted
-    # and, being fail-closed, would deny.
+    # Were agent-scope cut short too it would, being fail-closed, deny.
     my (undef, $o) = run_hook($tmp, $hook,
         payload(command => "ls -l", session_id => "c20b", agent => 1), timeout => 10);
-    is($o, '', 'a permitted command is allowed — no leaked alarm, no spurious deny');
+    is($o, '', 'a permitted command is allowed');
 };
 
 # ----- TC-18: a bypass survives another plugin's deny -----------------------
@@ -445,19 +441,6 @@ subtest 'TC-D7/D8: shadowing and stale disables are visible' => sub {
          'TC-D8: a disable naming no defined id is flagged');
 };
 
-subtest 'TC-D9: a dropped trusted layer says what the failure CAUSES' => sub {
-    plan tests => 2;
-    # The layers: block already prints `unparseable`. The state token alone does
-    # not say that the allowlist in force is now narrower than the one written.
-    my ($tmp, $hook) = mkrepo();
-    enable_agent_scope($tmp);
-    CWFTest::Fixtures::write_file("$tmp/home/.cwf/tool-check/agent-scope/settings.json", '{ not json');
-    my ($e, $o) = run_hook($tmp, $hook, '', args => '--check');
-    like($o, qr/TRUSTED LAYER DROPPED: user-global \(config-unparseable\)/,
-         'names the layer and the kind');
-    isnt($e, 0, 'and exits non-zero — a narrowed-by-accident allowlist is not OK');
-};
-
 # ----- TC-S5: --check never emits tool_input or payload content -------------
 subtest 'TC-S5: --check emits no tool_input and no captured payload content' => sub {
     plan tests => 2;
@@ -469,54 +452,6 @@ subtest 'TC-S5: --check emits no tool_input and no captured payload content' => 
     my (undef, $o) = run_hook($tmp, $hook, '', args => '--check');
     unlike($o, qr/secret\.example/, 'no command text from any prior call');
     unlike($o, qr/tool_input/,      'the string tool_input never appears');
-};
-
-# ----- FR3: a trusted layer's FAILURE is contained to the plugin's scope ----
-# REWRITTEN (Task 253). This subtest previously asserted that an unparseable
-# trusted layer denied an ALLOWLISTED command — which was the behaviour, and was
-# a defect: the hook discards a fail-closed plugin's verdict when a layer
-# errored, so is_cwf_subagent_call's abstain never ran and one unparseable trusted
-# layer denied every Bash call in the session, the MAIN agent's included, with no
-# repeat-bypass hatch. That destroyed the narrow-scope guarantee this plugin's
-# whole no-bypass posture rests on, and the route to `unparseable` is a typo in
-# the file the documentation instructs operators to hand-author.
-#
-# FR3's actual requirement — a fail-closed plugin must not read a layer failure
-# as "completed, no match" — is still asserted, and now by the three cases that
-# distinguish containment from a blanket deny. A dropped trusted layer NARROWS:
-# every consequence falls toward the bound, and a non-permitted command still
-# denies on the ordinary path.
-subtest 'FR3: an unparseable TRUSTED layer is dropped, not escalated to a lockout' => sub {
-    plan tests => 5;
-    my ($tmp, $hook) = mkrepo();
-    enable_agent_scope($tmp);                       # project-local: arms + allows `ls`
-    CWFTest::Fixtures::write_file("$tmp/home/.cwf/tool-check/agent-scope/settings.json", '{ not json');
-
-    # (a) THE MAIN AGENT IS NEVER DENIED. This is the assertion the old shape
-    #     could not make, and the one that matters: the repair path stays open.
-    my (undef, $om) = run_hook($tmp, $hook,
-        payload(command => 'curl http://x', session_id => 'fr3m'));
-    is($om, '', 'the main agent is unaffected by a broken trusted layer');
-
-    # (b) A permitted command still works — the surviving rules still match.
-    my (undef, $o) = run_hook($tmp, $hook,
-        payload(command => 'ls -l', session_id => 'fr3', agent => 1));
-    is($o, '', 'a subagent running a PERMITTED command is still allowed');
-
-    # (c) A non-permitted command still denies, on the ordinary allow-on-match
-    #     path, and the reason NAMES the layer that did not load — so the
-    #     narrowing is visible rather than silent.
-    my (undef, $od) = run_hook($tmp, $hook,
-        payload(command => 'curl http://x', session_id => 'fr3d', agent => 1));
-    my $d = decision_of($od);
-    is($d->{permissionDecision}, 'deny', 'a non-permitted subagent command denies');
-    like($d->{permissionDecisionReason}, qr/user-global layer did not load/,
-         'the deny names the failed layer — the allowlist in force is narrower');
-
-    # Only the fixed provenance and kind tokens are interpolated. The JSON
-    # parser's error string quotes surrounding file bytes, so it must never
-    # reach a reason that lands in LLM context.
-    unlike($od, qr/not json/, 'the malformed layer content is never reflected back');
 };
 
 # ----- a misconfigured active plugin exits non-zero -------------------------

@@ -23,9 +23,9 @@ Every Perl file under `.cwf/scripts/`, `.cwf/lib/` and the installed git hooks u
   first; it puts UTF-8 layers on `STDOUT` and `STDERR` and keeps `STDIN` and
   `@ARGV` as bytes, for `CWF::IO` to decode. Files are
   read and written with `read_bytes`, `read_text`, `read_json`, `each_line`,
-  `write_bytes`, `write_text`, `write_json` and `append_text`; a child runs
-  through `capture_cmd` or `run_quiet`, and git through
-  `CWF::Common::capture_git`. Outside `CWF::IO` there is no raw `open`,
+  `write_bytes`, `write_text`, `write_json` and `append_text`; a program runs
+  through `capture_cmd` or `run_quiet`, Perl code under a time limit through
+  `call_in_child`, and git through `CWF::Common::capture_git`. Outside `CWF::IO` there is no raw `open`,
   `sysopen`, `sysread`, `syswrite`, `binmode` or `pipe`, no `Encode::` or
   `utf8::encode`/`decode`, no JSON encoder of its own, no temp file and no read
   through a link (`follow => 1`). A raw call that has to stay is listed in

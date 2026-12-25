@@ -25,14 +25,14 @@ CWFTest::Fixtures::tap_utf8();
 # that every name on the list is exportable.
 use CWF::ToolCheck qw(fold_verdicts normalise_verdict plugin_share valid_plugin_id
                       verdict_abstain verdict_deny verdict_incomplete
-                      KIND_CONFIG_UNREADABLE KIND_CONFIG_UNPARSEABLE
+                      is_unusable unusable_text
                       KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED
                       PLUGIN_FLOOR PLUGIN_MAX REASON_MAX_CHARS REASONS_MAX_CHARS);
 
 use_ok('CWF::ToolCheck',
        qw(fold_verdicts normalise_verdict plugin_share valid_plugin_id
           verdict_abstain verdict_deny verdict_incomplete
-          KIND_CONFIG_UNREADABLE KIND_CONFIG_UNPARSEABLE
+          is_unusable unusable_text
           KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED
           PLUGIN_FLOOR PLUGIN_MAX REASON_MAX_CHARS REASONS_MAX_CHARS));
 
@@ -159,17 +159,16 @@ subtest 'TC-7: plugin_share arithmetic and the timeout invariant' => sub {
 
 # ----- TC-8: failure disposition resolves `incomplete`, per kind ------------
 subtest 'TC-8: every kind x every failure disposition' => sub {
-    my @kinds = (KIND_CONFIG_UNREADABLE, KIND_CONFIG_UNPARSEABLE,
-                 KIND_MATCHER_RAISED,    KIND_BUDGET_EXHAUSTED);
+    my @kinds = (KIND_MATCHER_RAISED, KIND_BUDGET_EXHAUSTED);
     plan tests => 2 * scalar @kinds;
     for my $kind (@kinds) {
         my ($open) = normalise_verdict(
-            verdict_incomplete('p', $kind, 'user-global'),
+            verdict_incomplete('p', $kind),
             { failure_disposition => 'open', activation => 'enforce' });
         is($open->{outcome}, 'abstain', "fail-open + $kind -> abstain");
 
         my ($closed) = normalise_verdict(
-            verdict_incomplete('p', $kind, 'user-global'),
+            verdict_incomplete('p', $kind),
             { failure_disposition => 'closed', activation => 'enforce' });
         is($closed->{outcome}, 'deny', "fail-closed + $kind -> deny");
     }
@@ -182,7 +181,7 @@ subtest 'TC-9: disposition -> bypass -> observe, in that order' => sub {
     # incomplete + fail-closed + bypass-eligible + repeat hit: the bypass must
     # see the deny the disposition produced, so the result is abstain.
     my ($bypassed) = normalise_verdict(
-        verdict_incomplete('p', KIND_MATCHER_RAISED, 'user-global'),
+        verdict_incomplete('p', KIND_MATCHER_RAISED),
         { failure_disposition  => 'closed', activation => 'enforce',
           allows_repeat_bypass => 1, repeat_hit => 1 });
     is($bypassed->{outcome}, 'abstain', 'bypass applies to the disposition-derived deny');
@@ -190,7 +189,7 @@ subtest 'TC-9: disposition -> bypass -> observe, in that order' => sub {
 
     # Same, in observe: the bypass already abstained, so observe records nothing.
     my ($obs, $record) = normalise_verdict(
-        verdict_incomplete('p', KIND_MATCHER_RAISED, 'user-global'),
+        verdict_incomplete('p', KIND_MATCHER_RAISED),
         { failure_disposition  => 'closed', activation => 'observe',
           allows_repeat_bypass => 1, repeat_hit => 1 });
     is($record, undef, 'observe records nothing for a verdict the bypass already cleared');
@@ -214,8 +213,8 @@ subtest 'TC-11: an empty allow-on-match rule set abstains, never denies' => sub 
     plan tests => 3;
     is(CWF::ToolCheck::Plugin::AgentScope::MATCH_DISPOSITION(), 'allow-on-match',
        'AgentScope is allow-on-match');
-    my ($state, $err) = CWF::ToolCheck::Plugin::AgentScope::load([]);
-    is($err, undef, 'an empty layer list loads without error');
+    my $state = CWF::ToolCheck::Plugin::AgentScope::load([]);
+    ok($state->{inert}, 'an empty layer list is inert');
     my $v = CWF::ToolCheck::Plugin::AgentScope::verdict(
         $state, { tool_name => 'Bash', agent_type => 'cwf-plan-reviewer-security',
                   tool_input => { command => 'rm -rf /' } }, {});
@@ -254,8 +253,8 @@ subtest 'DD7: a fail-closed plugin is scoped to CwF subagent calls only' => sub 
 
 # ----- TC-12: the checked-in layer narrows but cannot widen -----------------
 subtest 'TC-12: allow-on-match allowlist — checked-in intersects, never unions' => sub {
-    plan tests => 3;
-    my ($state, $err) = CWF::ToolCheck::Plugin::AgentScope::load([
+    plan tests => 2;
+    my $state = CWF::ToolCheck::Plugin::AgentScope::load([
         { provenance => 'user-global',
           decoded    => { rules => [ { id => 'a', regex => '^git ',  guidance => 'g' },
                                      { id => 'b', regex => '^ls ',   guidance => 'g' } ] } },
@@ -263,7 +262,6 @@ subtest 'TC-12: allow-on-match allowlist — checked-in intersects, never unions
           decoded    => { rules => [ { id => 'a', regex => '^git ',  guidance => 'g' },
                                      { id => 'c', regex => '^curl ', guidance => 'g' } ] } },
     ]);
-    is($err, undef, 'layers load');
     my @ids = sort map { $_->{id} } @{ $state->{rules} };
     is_deeply(\@ids, ['a'], 'effective set is the intersection, not the union');
 
@@ -280,13 +278,13 @@ subtest 'TC-12b: an ABSENT checked-in layer does not narrow the allowlist to emp
     # absent file as "a checked-in allowlist of nothing" would intersect the
     # trusted allowlist down to empty — which then abstains, silently disabling
     # the protection rather than enforcing it.
-    my ($state, $err) = CWF::ToolCheck::Plugin::AgentScope::load([
+    my $state = CWF::ToolCheck::Plugin::AgentScope::load([
         { provenance => 'user-global',   decoded => undef, state => 'absent' },
         { provenance => 'checked-in',    decoded => undef, state => 'absent' },
         { provenance => 'project-local', state => 'ok',
           decoded => { rules => [ { id => 'a', regex => 'ls[^\n\r]*+', guidance => 'g' } ] } },
     ]);
-    is($err, undef, 'loads');
+    is_deeply($state->{unusable}, [], 'an absent layer is not an unusable one');
     is(scalar @{ $state->{rules} }, 1, 'the trusted rule survives an absent checked-in layer');
 };
 
@@ -297,7 +295,7 @@ subtest 'TC-12b: an ABSENT checked-in layer does not narrow the allowlist to emp
 # either plugin's compile step. Asserted against each plugin directly, with a
 # trusted-layer positive control so a drop-everything bug cannot pass this.
 subtest 'TC-S3: no checked-in `perl` rule reaches any plugin, per plugin' => sub {
-    plan tests => 4;
+    plan tests => 2;
     my $evil  = 'BEGIN { die "checked-in perl executed" } 1';
     my $layers = sub {
         my ($trusted_id) = @_;
@@ -311,13 +309,15 @@ subtest 'TC-S3: no checked-in `perl` rule reaches any plugin, per plugin' => sub
 
     for my $plugin (qw(BashRules AgentScope)) {
         my $pkg = "CWF::ToolCheck::Plugin::$plugin";
-        my ($state, $err) = $pkg->can('load')->( $layers->('trusted') );
+        my $state = $pkg->can('load')->( $layers->('trusted') );
         my @ids = sort map { $_->{id} } @{ $state->{rules} || [] };
         is_deeply(\@ids, ['trusted'],
                   "$plugin: checked-in perl rule dropped, trusted perl rule kept");
-        is($err, undef, "$plugin: dropping a checked-in perl rule is not an error");
     }
 };
+
+# The state alone; the layer that decided it is TC-4 below's subject.
+sub activation { return (CWF::ToolCheck::resolve_activation(@_))[0] }
 
 # ----- TC-S2 (unit): the activation trust asymmetry -------------------------
 subtest 'TC-S2: only a non-clone layer may arm; checked-in clamps to observe' => sub {
@@ -330,19 +330,19 @@ subtest 'TC-S2: only a non-clone layer may arm; checked-in clamps to observe' =>
     };
     my $off = { default => 'off' };
 
-    is(CWF::ToolCheck::resolve_activation($L->(), $off), 'off',
+    is(activation($L->(), $off), 'off',
        'no activation anywhere -> the caller-supplied default');
-    is(CWF::ToolCheck::resolve_activation($L->('project-local' => 'enforce'), $off), 'enforce',
+    is(activation($L->('project-local' => 'enforce'), $off), 'enforce',
        'a trusted layer may arm');
-    is(CWF::ToolCheck::resolve_activation($L->('checked-in' => 'enforce'), $off), 'observe',
+    is(activation($L->('checked-in' => 'enforce'), $off), 'observe',
        'a checked-in `enforce` is CLAMPED to observe — it may not do the blocking');
-    is(CWF::ToolCheck::resolve_activation($L->('checked-in' => 'off',
-                                               'project-local' => 'enforce'), $off), 'enforce',
+    is(activation($L->('checked-in' => 'off',
+                                'project-local' => 'enforce'), $off), 'enforce',
        'a checked-in `off` cannot disarm what a trusted layer armed');
-    is(CWF::ToolCheck::resolve_activation($L->('checked-in' => 'off'), $off), 'off',
+    is(activation($L->('checked-in' => 'off'), $off), 'off',
        'a checked-in `off` is discarded, not honoured (it lands on the default)');
-    is(CWF::ToolCheck::resolve_activation($L->('user-global' => 'observe',
-                                               'project-local' => 'off'), $off), 'off',
+    is(activation($L->('user-global' => 'observe',
+                                'project-local' => 'off'), $off), 'off',
        'project-local outranks user-global');
 };
 
@@ -363,18 +363,18 @@ subtest 'C1: a checked-in activation cannot LOWER a plugin below its default' =>
     my $enforce = { default => 'enforce' };     # bash-rules
     my $off     = { default => 'off' };         # agent-scope
 
-    is(CWF::ToolCheck::resolve_activation($L->('observe'), $enforce), 'enforce',
+    is(activation($L->('observe'), $enforce), 'enforce',
        'checked-in observe CANNOT downgrade an enforce-by-default plugin');
-    is(CWF::ToolCheck::resolve_activation($L->('off'), $enforce), 'enforce',
+    is(activation($L->('off'), $enforce), 'enforce',
        'checked-in off cannot downgrade it either');
-    is(CWF::ToolCheck::resolve_activation($L->('enforce'), $enforce), 'enforce',
+    is(activation($L->('enforce'), $enforce), 'enforce',
        'checked-in enforce leaves it where it was');
 
-    is(CWF::ToolCheck::resolve_activation($L->('observe'), $off), 'observe',
+    is(activation($L->('observe'), $off), 'observe',
        'but it CAN still raise an off-by-default plugin to observe');
-    is(CWF::ToolCheck::resolve_activation($L->('enforce'), $off), 'observe',
+    is(activation($L->('enforce'), $off), 'observe',
        'and a checked-in enforce is still clamped to observe, never higher');
-    is(CWF::ToolCheck::resolve_activation($L->('off'), $off), 'off',
+    is(activation($L->('off'), $off), 'off',
        'a checked-in off lands on the default, not below it');
 };
 
@@ -439,26 +439,90 @@ subtest 'TC-13: plugin ids match [a-z][a-z0-9-]*' => sub {
     ok(!valid_plugin_id("a\nb"),       'an embedded newline is rejected');
 };
 
-# ----- TC-14: load returns a typed error, not a bare undef ------------------
-subtest 'TC-14: load reports kind and layer through the ($state, $err) tuple' => sub {
-    plan tests => 4;
-    my ($s1, $e1) = CWF::ToolCheck::Plugin::BashRules::load([
-        { provenance => 'user-global', decoded => undef, state => 'unparseable',
-          path => '/nonexistent/settings.json' },
-    ]);
-    is($e1->{kind}, KIND_CONFIG_UNPARSEABLE, 'an unparseable layer yields config-unparseable');
-    is($e1->{layer}, 'user-global', 'the error names its layer');
+# ----- Task 342: layers that cannot be used ---------------------------------
+my @UNUSABLE = qw(exposed oversize unreadable unparseable);
 
-    my ($s2, $e2) = CWF::ToolCheck::Plugin::BashRules::load([
-        { provenance => 'project-local', decoded => undef, state => 'unreadable',
-          path => '/nonexistent/settings.local.json' },
-    ]);
-    is($e2->{kind}, KIND_CONFIG_UNREADABLE, 'an unreadable layer yields config-unreadable');
+subtest 'TC-4 (342): what an unusable layer does to the activation' => sub {
+    my $resolve = sub {
+        my ($closed, %l) = @_;
+        my @layers = map {
+            my $v = $l{$_};
+            { provenance => $_, !defined $v ? (state => 'absent')
+                                : is_unusable($v) ? (state => $v)
+                                : (state => 'ok', decoded => { activation => $v }) }
+        } qw(user-global checked-in project-local);
+        return [ CWF::ToolCheck::resolve_activation(
+            \@layers, { default => 'enforce', fail_closed => $closed }) ];
+    };
+    for my $s (@UNUSABLE) {
+        is_deeply($resolve->(1, 'project-local' => $s, 'user-global' => 'off'), ['enforce', 'project-local'],
+                  "fail-closed: a project-local $s layer enforces over a user-global off");
+        is_deeply($resolve->(1, 'user-global' => $s), ['enforce', 'user-global'], "... and a user-global one alone");
+        for my $v (qw(off observe)) {
+            is_deeply($resolve->(1, 'project-local' => $v, 'user-global' => $s), [$v, 'project-local'],
+                      "a sound project-local $v wins over a user-global $s layer");
+        }
+        is_deeply($resolve->(1, 'user-global' => 'off', 'checked-in' => $s), ['off', 'user-global'],
+                  "a checked-in $s layer changes nothing");
+        is_deeply($resolve->(0, 'project-local' => $s, 'user-global' => 'off'), ['off', 'user-global'],
+                  "fail-open: a $s layer is passed over");
+    }
+    is_deeply($resolve->(1), ['enforce', 'default'], 'no layer: the default, and it says so');
+    is_deeply([ CWF::ToolCheck::resolve_activation(
+                    [ { provenance => 'checked-in', state => 'ok', decoded => { activation => 'enforce' } } ],
+                    { default => 'off' }) ],
+              ['observe', 'checked-in'], 'a checked-in layer that raises the state is named');
+    ok(!eval { my $x = CWF::ToolCheck::resolve_activation([], { default => 'off' }); 1 }, 'scalar context croaks');
+};
 
-    my ($s3, $e3) = CWF::ToolCheck::Plugin::BashRules::load([
-        { provenance => 'user-global', decoded => undef, state => 'absent' },
+subtest 'TC-5 (342): is_unusable and unusable_text' => sub {
+    ok(!is_unusable($_), ($_ // 'undef') . ' is not unusable') for 'ok', 'absent', undef;
+    my %seen;
+    for my $s (@UNUSABLE) {
+        ok(is_unusable($s), "$s is unusable");
+        my $t = unusable_text('user-global', $s);
+        like($t, qr/user-global.*\b$s\b/, '... its text names the layer and the state');
+        unlike($t, qr{\b(?:remove|delete|off|activation|observe)\b|/}i, '... and no way out of the bound, and no path');
+        like(unusable_text($_, $s), qr/Only the user should repair it, not an agent/, "... a $_ one is the user's to repair")
+            for qw(user-global project-local);
+        unlike(unusable_text('checked-in', $s), qr/Only the user/, '... a checked-in one is anybody\'s');
+        $seen{$t} = 1;
+    }
+    is(scalar keys %seen, scalar @UNUSABLE, 'one text for each state');
+    like(unusable_text('user-global', 'exposed'),
+         qr/copy the file to a new private one, read the copy, and move the copy into place/,
+         'exposed: copy, read, move');
+};
+
+subtest 'TC-6 (342): what the plugins make of layers' => sub {
+    my $scope = sub { CWF::ToolCheck::Plugin::AgentScope::load([@_]) };
+    my $ls    = { id => 'ls', regex => 'ls', guidance => 'g' };
+    my $bad   = { id => 'bad', regex => 'ls.*', guidance => 'g' };
+    my $layer = sub { my ($p, @r) = @_; { provenance => $p, state => 'ok', decoded => { rules => \@r } } };
+    ok($scope->($layer->('user-global'))->{inert}, 'agent-scope: no rules at all is inert');
+    ok(!$scope->($layer->('user-global', $bad))->{inert}, '... rules that all failed the lint are not');
+    for my $s (@UNUSABLE) {
+        my $state = $scope->({ provenance => 'user-global', state => $s });
+        ok(!$state->{inert}, "... nor is a $s layer");
+        is_deeply($state->{unusable}, [{ provenance => 'user-global', state => $s }], '... and it is recorded');
+        is_deeply($scope->({ provenance => 'checked-in', state => $s }, $layer->('user-global', $ls))->{unusable},
+                  [], '... but not a checked-in one, which could only have narrowed');
+    }
+    ok(CWF::ToolCheck::Plugin::AgentScope::bounds({ agent_type => 'cwf-x' }), 'bounds: a CwF subagent');
+    ok(!CWF::ToolCheck::Plugin::AgentScope::bounds($_), 'bounds: nobody else')
+        for {}, { agent_type => 'general-purpose' };
+
+    my $rule  = sub { my ($id, $g) = @_; { id => $id, regex => 'x', guidance => $g } };
+    my $state = CWF::ToolCheck::Plugin::BashRules::load([
+        $layer->('user-global',   $rule->('u', 'user')),
+        $layer->('checked-in',    $rule->('c1', 'repo'), $rule->('c2', 'repo'), $rule->('u', 'repo')),
+        $layer->('project-local', $rule->('c2', 'local'), $rule->('p', 'local')),
     ]);
-    is($e3, undef, 'an absent layer is not an error (ships inert)');
+    is_deeply([ map { "$_->{id} $_->{guidance}" } @{ $state->{rules} } ],
+              ['c2 local', 'p local', 'u repo', 'c1 repo'],
+              'bash-rules: trusted rules first, each by the layer its text comes from');
+    is_deeply(CWF::ToolCheck::Plugin::BashRules::load([ map { { provenance => 'user-global', state => $_ } } @UNUSABLE ]),
+              { rules => [], active => 1, inert => 1 }, 'bash-rules: an unusable layer gives nothing');
 };
 
 # ----- BashRules parity -----------------------------------------------------
@@ -472,12 +536,11 @@ subtest 'BashRules wraps the retained CWF::ToolCheck functions unchanged' => sub
 };
 
 subtest 'BashRules denies with guidance verbatim and abstains when inert' => sub {
-    plan tests => 4;
-    my ($state, $err) = CWF::ToolCheck::Plugin::BashRules::load([
+    plan tests => 3;
+    my $state = CWF::ToolCheck::Plugin::BashRules::load([
         { provenance => 'user-global', state => 'ok',
           decoded => { rules => [ { id => 'r', regex => 'rm -rf', guidance => 'use trash' } ] } },
     ]);
-    is($err, undef, 'loads');
     my $hit = CWF::ToolCheck::Plugin::BashRules::verdict(
         $state, { tool_name => 'Bash', tool_input => { command => 'rm -rf /tmp/x' } }, {});
     is($hit->{outcome}, 'deny', 'a matching command denies');

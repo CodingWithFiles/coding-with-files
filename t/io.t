@@ -17,15 +17,16 @@ use File::Spec;
 use File::Temp qw(tempdir);
 use JSON::PP ();
 use POSIX ();
+use Time::HiRes ();
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
 use lib File::Spec->rel2abs("$FindBin::Bin/lib");
 # A fixture whose bytes are the subject (not UTF-8, or asserted octets) is
 # written with write_file_bytes: this file tests CWF::IO's own decoding.
 use CWFTest::Fixtures qw(write_file write_file_bytes read_file must_read_bytes run_cmd run_cmd_bytes
-                         tap_utf8);
+                         tap_utf8 permissions_enforced);
 
-use CWF::IO qw(is_content_fault is_not_object each_line read_bytes read_text read_json read_context_block write_bytes
-               write_text write_json append_text capture_cmd run_quiet
+use CWF::IO qw(is_content_fault is_exposed is_not_object each_line read_bytes read_text read_json read_context_block write_bytes
+               write_text write_json append_text capture_cmd run_quiet call_in_child
                decode_text encode_text display);
 tap_utf8();
 
@@ -66,6 +67,38 @@ subtest 'read_bytes: head => N reads at most N octets of any size of file' => su
     is((read_bytes("$tmp/f", head => 4096))[0], 'abc', 'a smaller file whole');
     symlink("$tmp/h", "$tmp/hl") or die $!;
     is((read_bytes("$tmp/hl", head => 4))[1], 'symlink', 'the same refusals');
+};
+
+subtest 'is_exposed: another account owns the file, or can write to it (Task 342 TC-1)' => sub {
+    my $st = sub { my ($mode, $uid) = @_; my @s = (0) x 13; @s[2, 4] = (0100000 | $mode, $uid); \@s };
+    is(is_exposed($st->($_, $>)), 1, sprintf '%04o is exposed', $_)     for 0620, 0602, 0020, 0002;
+    is(is_exposed($st->($_, $>)), 0, sprintf '%04o is not exposed', $_) for 0600, 0644, 0400;
+    is(is_exposed($st->(0600, $> + 1)), 1, 'another owner is exposed, whatever the mode');
+};
+
+subtest 'read_bytes: refuse_exposed (Task 342 TC-2)' => sub {
+    my @on = (refuse_exposed => 1);
+    write_file("$tmp/exp", 'abc', 0620);
+    my ($b, $why, $st, $detail) = read_bytes("$tmp/exp", @on);
+    is($why, 'exposed', 'group-writable: exposed');
+    ok(!defined $b && !defined $st && defined $detail, 'no content, and a detail');
+    is((read_bytes("$tmp/exp", @on, max => 1))[1], 'exposed', 'over the size limit too: exposed');
+    is((read_json("$tmp/exp", @on))[1], 'exposed', 'read_json passes it on');
+    is((read_bytes("$tmp/exp"))[0], 'abc', 'without the option it is read as before');
+    write_file("$tmp/sound", 'abc', 0644);
+    is((read_bytes("$tmp/sound", @on))[0], 'abc', '0644 is read');
+    symlink("$tmp/sound", "$tmp/explink") or die $!;
+    is((read_bytes("$tmp/explink", @on))[1], 'symlink', 'a symlink stays symlink');
+    is((read_bytes("$tmp/none", @on))[1], 'absent', 'absent stays absent');
+    SKIP: {
+        skip 'this account reads a file whatever its mode', 3 unless permissions_enforced($tmp);
+        chmod 0020, "$tmp/exp";
+        is((read_bytes("$tmp/exp", @on))[1], 'exposed', '0020, which cannot be opened: exposed');
+        is((read_bytes("$tmp/exp"))[1], 'unreadable', 'and unreadable without the option');
+        chmod 0000, "$tmp/sound";
+        is((read_bytes("$tmp/sound", @on))[1], 'unreadable', 'unreadable but not exposed: unreadable');
+    }
+    chmod 0600, "$tmp/exp", "$tmp/sound";
 };
 
 subtest 'each_line: streams byte lines, stops early, a short read fails, same refusals' => sub {
@@ -302,6 +335,96 @@ subtest 'capture_cmd: a failed exec is exit 127; scalar context dies on a signal
 subtest 'capture_cmd: stdin must be bytes' => sub {
     eval { capture_cmd({ stdin => "\x{2014}" }, $PERL, '-e', '1') };
     like($@, qr/stdin is not bytes/, 'characters croak');
+};
+
+# True once no process $pid is left (killed, and reaped by whoever inherits it).
+sub gone {
+    my ($pid) = @_;
+    for (1 .. 40) { return 1 unless kill 0, $pid; Time::HiRes::sleep(0.05) }
+    return 0;
+}
+
+subtest 'call_in_child: answers, failures and the limit (Task 342 TC-3)' => sub {
+    my $timed = sub {
+        my $t0 = Time::HiRes::time();
+        my @r = call_in_child(@_);
+        return (Time::HiRes::time() - $t0, @r);
+    };
+    my $big = join '', map { chr($_ % 256) } 1 .. 1_000_000;
+    ok((call_in_child(sub { $big }, 10))[0] eq $big, '1 MB comes back whole');
+    is_deeply([call_in_child(sub { '' }, 5)], [''], 'an empty answer is an answer');
+
+    my %fails = (
+        'dies'            => sub { die "no\n" },
+        'exits'           => sub { POSIX::_exit(0) },
+        'kills itself'    => sub { kill 'KILL', $$; sleep 5 },
+        'returns undef'   => sub { undef },
+        'returns no bytes' => sub { "\x{2014}" },
+    );
+    for my $name (sort keys %fails) {
+        my ($took, @r) = $timed->($fails{$name}, 2);
+        is_deeply(\@r, [undef, 'no-answer'], "code that $name: no-answer");
+        cmp_ok($took, '<', 1, '... at once');
+    }
+
+    # 60 groups, each calling the next twice: perl measures the pattern by walking every call.
+    my $slow_to_compile = join('', map { "(?<g$_>(?&g" . ($_ + 1) . ')(?&g' . ($_ + 1) . '))' } 0 .. 59) . '(?<g60>a)';
+    my $group = getpgrp;
+    my %stuck = (
+        loops => sub { 1 while 1 },
+        'compiles a slow pattern' => sub { qr{$slow_to_compile}; 'compiled' },
+        'ignores the alarm' => sub { local $SIG{ALRM} = 'IGNORE'; 1 while 1 },
+        # It ends by itself after 3 s, so that a missing kill fails the bound and does not hang.
+        'left its group' => sub {
+            local $SIG{ALRM} = 'IGNORE';
+            POSIX::setpgid(0, $group) or die "setpgid: $!";
+            my $end = time + 3;
+            1 while time < $end;
+        },
+    );
+    for my $name (sort keys %stuck) {
+        my ($took, @r) = $timed->($stuck{$name}, 0.5);
+        is_deeply(\@r, [undef, 'timeout'], "code that $name: timeout");
+        ok($took >= 0.45 && $took < 2, "... near its limit ($took)");
+    }
+
+    for my $then (['an answer', sub { 'ok' }], ['a timeout', sub { 1 while 1 }]) {
+        my ($what, $end) = @$then;
+        my $f = "$tmp/started-pid";
+        unlink $f;
+        my @r = call_in_child(sub {
+            if ((fork // die "fork: $!") == 0) {
+                write_file("$f.new", $$);
+                rename "$f.new", $f or die $!;
+                exec {$PERL} $PERL, '-e', 'sleep 60';
+            }
+            Time::HiRes::sleep(0.02) until -e $f;
+            $end->();
+        }, 2);
+        my $pid = read_file($f);
+        ok($pid && gone($pid), "a program the code started is gone after $what");
+    }
+
+    is_deeply([call_in_child(sub { my $p = fork; $p ? 'parent' : do { Time::HiRes::sleep(0.2); 'copy' } }, 5)],
+              ['parent'], 'code that forks: its own answer comes back');
+    is_deeply([call_in_child(sub { my $p = fork; $p ? do { Time::HiRes::sleep(0.3); 'parent' } : 'copy' }, 5)],
+              ['parent'], '... and never that of the copy');
+
+    my ($code, $out, $err) = run_cmd({}, $PERL, "-I$FindBin::Bin/../.cwf/lib", '-MCWF::IO=call_in_child', '-e',
+        'print "before "; my ($a) = call_in_child(sub { print "X"; print STDERR "X"; system "echo X"; "ok" }, 5); print $a');
+    is_deeply([$code, $out, $err], [0, 'before ok', ''], 'what the code prints goes nowhere');
+
+    local $ENV{GIT_CONFIG_COUNT} = 1;
+    is((call_in_child(sub { exists $ENV{GIT_CONFIG_COUNT} ? 'kept' : 'gone' }, 5))[0], 'gone',
+       'the environment is scrubbed as for any other child');
+
+    for my $name (qw(fork pipe)) {
+        ($code, $out, $err) = run_cmd({}, $PERL, "-I$FindBin::Bin/../.cwf/lib", "-I$FindBin::Bin/lib",
+            "-MCWFTest::NoChild=$name", '-MCWF::IO=call_in_child', '-e',
+            'my @r = call_in_child(sub { "ok" }, 5); print defined $r[0] ? "answer" : $r[1]');
+        is_deeply([$out, $err], ['not-started', ''], "$name fails: not-started, and nothing dies");
+    }
+    ok(!eval { my $x = call_in_child(sub { 'ok' }, 5); 1 }, 'scalar context croaks');
 };
 
 subtest 'run_quiet: scrub, /dev/null stdin, signal never reads as 0' => sub {

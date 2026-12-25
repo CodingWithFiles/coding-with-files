@@ -33,6 +33,12 @@ package CWF::ToolCheck::Plugin::AgentScope;
 # verdict(). The two look identical from the rule count alone, which is why the
 # count is not what either decision reads.
 #
+# NOR IS A LAYER THAT CANNOT BE USED AN ABSENT ONE (Task 342). When a trusted layer
+# is there and nothing may be taken from it, what the operator permitted is not
+# known, so every bounded call is denied until the file is repaired. Dropping the
+# layer instead would leave no rules on a host with one layer, and the lockout guard
+# would then abstain: the bound would go because its file was damaged.
+#
 # THE LAYER POWER INVERSION (DD8). The inherited layer semantics were designed
 # for deny-on-match, where the checked-in team file sets guardrails and the local
 # file relaxes them. Here the rule set IS the protection boundary, so relaxing
@@ -46,8 +52,8 @@ use warnings;
 use utf8;
 use JSON::PP ();
 use CWF::ToolCheck qw(load_layer merge_rules compile_perl rule_matches
-                      verdict_abstain verdict_deny
-                      KIND_CONFIG_UNREADABLE KIND_CONFIG_UNPARSEABLE);
+                      is_unusable unusable_text
+                      verdict_abstain verdict_deny);
 
 use constant PLUGIN_ID            => 'agent-scope';
 use constant MATCH_DISPOSITION    => 'allow-on-match';
@@ -124,6 +130,15 @@ use constant DROPPED_REASON =>
   . 'pattern lint. This is a broken configuration, not an absent one. Run the '
   . 'tool-check diagnostic with --check to see which rules were dropped and why.';
 
+# Follows unusable_text, which speaks to the user, in a reason that only agents read.
+# The main agent, which this plugin never denies, gets it in the subagent's report: were
+# it to make the repair, it would be the one to trust text that a stranger may have written.
+# One rule for every state, so that no agent has to judge which of them it met.
+use constant UNUSABLE_REASON =>
+    'Until then the agent-scope check denies every Bash call by a CwF subagent. No agent '
+  . 'should make the repair, or read the file to approve it: report the check that could not be '
+  . 'performed, so that the user is told.';
+
 # ACTIVATION DEFAULTS TO ENFORCE (Task 253, owner ruling — DD6).
 #
 # Task 241 shipped `off`, and CWF::ToolCheck::resolve_activation's own comment
@@ -143,8 +158,7 @@ use constant DROPPED_REASON =>
 # population; h- carries the note.
 #
 # The resolution itself — including the checked-in layer's clamp to `observe` —
-# lives in CWF::ToolCheck::resolve_activation, single-sourced so the hook's
-# enumeration and this load path cannot drift.
+# lives in CWF::ToolCheck::resolve_activation.
 use constant ACTIVATION_DEFAULT => 'enforce';
 
 # THE SHELL-COMPOSITION PRE-FILTER (Task 253).
@@ -255,7 +269,7 @@ sub shell_composition {
 #                     the changeset and hands over a path.
 #   --title-pcre    — cwf-markdown-reader compiles that argument as a regex,
 #                     handing unbounded backtracking to a child process outside
-#                     the hook's own alarm. subagent-tool-selection.md already
+#                     the hook's own time limit. subagent-tool-selection.md already
 #                     forbids it in agent-facing instructions.
 #   rg / grep / sed / find / xargs
 #                   — the tool-selection ladder's tiers 3-5. Reachable only by
@@ -362,7 +376,7 @@ use constant DEFAULT_RULES => [
 # ONE left-to-right pass over the AUTHORED pattern source, emitting every finding
 # from a single traversal. Core Perl only.
 #
-# IT CANNOT DIE. It runs inside the alarmed region of a fail-closed plugin, where
+# IT CANNOT DIE. It runs inside the judgement of a fail-closed plugin, where
 # a die becomes `matcher-raised` and lands on a session-wide deny. A bad pattern
 # is a RECORDED DROP, never an exception — which is why this is a \G + /gc
 # alternation loop and not an index walk: a failed alternative leaves pos()
@@ -373,8 +387,8 @@ use constant DEFAULT_RULES => [
 # cost, not an oversight.)
 #
 # THE SCANNER'S OWN PATTERNS CARRY L6'S OBLIGATION. These alternatives are
-# per-invocation work over operator-authored text inside that same alarmed
-# region, so each uses a possessive quantifier or a negated class rather than
+# per-invocation work over operator-authored text inside that same time limit,
+# so each uses a possessive quantifier or a negated class rather than
 # `.*`. Otherwise the lint that exists to prevent a lockout becomes one.
 #
 # Rules, after the pre-filter above absorbed three of the original eight:
@@ -533,56 +547,28 @@ sub is_cwf_subagent_call {
     return (defined $t && !ref $t && $t =~ /\Acwf-[A-Za-z0-9_-]+\z/aai) ? 1 : 0;
 }
 
-# load(\@layers) -> ($state, $err)
+# bounds($payload) -> bool: whether this plugin judges the call at all. The hook asks
+# before it reads the layers, so a call that is not bounded costs nothing. verdict()
+# asks again and does not depend on it.
+sub bounds { my ($payload) = @_; return is_cwf_subagent_call($payload) }
+
+# load(\@layers) -> $state
 #
 # Same layer shape as BashRules. The difference is the merge: the checked-in
 # layer INTERSECTS rather than unions, per the power inversion above.
 sub load {
     my ($layers) = @_;
-    my (@trusted, @decoded, @load_failures, %checked_in_ids, $have_checked_in);
+    my (@trusted, @unusable, %checked_in_ids, $have_checked_in);
     for my $l (@{ $layers || [] }) {
-        my $prov  = $l->{provenance};
-        my $state = defined $l->{state} ? $l->{state} : 'ok';
-        # A CHECKED-IN layer's failure is NOT this plugin's failure. That layer can
-        # only narrow the allowlist, so a layer that did not parse simply narrows
-        # nothing — the same conclusion the intersection below reaches. Reporting
-        # it as $err would let a fail-closed plugin turn it into `incomplete` and
-        # therefore into a deny, which means one corrupt clone-travelling file
-        # would deny every in-scope subagent call for a user who armed this plugin
-        # from a trusted layer. The trust boundary bounds what the checked-in layer
-        # may DECLARE; it has to bound what its FAILURE can cause as well, or the
-        # boundary is only half a boundary.
-        #
-        # A TRUSTED layer's failure is RECORDED, NOT RETURNED AS $err (Task 253).
-        # Returning it put the failure outside this plugin's scope gate: the hook
-        # discards a fail-closed plugin's computed verdict when a layer errored
-        # (evaluate_plugin), so is_cwf_subagent_call's abstain never ran, and one
-        # unparseable trusted layer denied every Bash call in the session — the
-        # MAIN agent's included, with ALLOWS_REPEAT_BYPASS => 0 blocking the
-        # hatch. That destroys the narrow-scope guarantee this plugin's whole
-        # no-bypass posture rests on, and the route to `unparseable` is a typo in
-        # the very file the documentation instructs operators to hand-author.
-        #
-        # DROPPING THE LAYER IS SUFFICIENT, and a blanket deny for in-scope
-        # subagent calls was tried and was wider than the failure it contained.
-        # Work through what a dropped trusted layer actually costs: a lost
-        # `rules` block NARROWS the allowlist; a lost `activation` reverts to
-        # ACTIVATION_DEFAULT; a non-matching command still denies on the ordinary
-        # path. Every consequence already falls toward the bound. The blanket
-        # deny bought no safety and converted "some subagent commands still work"
-        # into a whole-session subagent Bash outage.
-        #
-        # This is then the same treatment load() ALREADY gives a checked-in
-        # layer's failure, one branch below — the trust boundary bounds what a
-        # layer's FAILURE causes, not only what it DECLARES.
-        if ($prov ne 'checked-in' && ($state eq 'unreadable' || $state eq 'unparseable')) {
-            push @load_failures, {
-                layer => $prov,
-                kind  => ($state eq 'unreadable' ? KIND_CONFIG_UNREADABLE
-                                                 : KIND_CONFIG_UNPARSEABLE),
-            };
-        }
-        push @decoded, { provenance => $prov, decoded => $l->{decoded} };
+        my $prov = $l->{provenance};
+        # A trusted layer that cannot be used is recorded, for verdict() to deny on.
+        # Not so a CHECKED-IN one: that layer can only narrow the allowlist, so one
+        # that cannot be read narrows nothing. Denying on it would let one corrupt
+        # clone-travelling file stop every bounded call of a user who armed this
+        # plugin from a trusted layer. The trust boundary bounds what the checked-in
+        # layer may DECLARE; it has to bound what its FAILURE can cause as well.
+        push @unusable, { provenance => $prov, state => $l->{state} }
+            if $prov ne 'checked-in' && is_unusable($l->{state});
 
         my $loaded = load_layer($l->{decoded}, $prov);
         if ($prov eq 'checked-in') {
@@ -658,21 +644,17 @@ sub load {
         push @kept, { %$r, regex => $wrapped };
     }
 
-    return ({ rules         => \@kept,
-              dropped       => \@dropped,
-              # An empty allowlist is INERT, not a lockout — see verdict().
-              # Marking it inert also keeps the composed hook off the state-I/O
-              # path when this plugin is the only one enabled but has nothing to
-              # enforce. Recomputed from the KEPT set, not the pre-lint merged
-              # set, or --check reports a live plugin with an empty allowlist.
-              inert         => @kept ? 0 : 1,
-              # A set the lint emptied is a broken configuration, not an absent
-              # one, and verdict() must be able to tell them apart from something
-              # other than the rule count.
-              lint_emptied  => (!@kept && $before) ? $before : 0,
-              load_failures => \@load_failures,
-              activation    => CWF::ToolCheck::resolve_activation(
-                                \@decoded, { default => ACTIVATION_DEFAULT }) }, undef);
+    return { rules        => \@kept,
+             dropped      => \@dropped,
+             unusable     => \@unusable,
+             # Nothing to judge with, and nothing wrong: only an allowlist that was
+             # never written is INERT (see verdict()). It also keeps the composed hook
+             # off the state-I/O path when this plugin is the only one enabled.
+             inert        => (@kept || @dropped || @unusable) ? 0 : 1,
+             # A set the lint emptied is a broken configuration, not an absent
+             # one, and verdict() must be able to tell them apart from something
+             # other than the rule count.
+             lint_emptied => (!@kept && $before) ? $before : 0 };
 }
 
 # verdict($state, $payload, $ctx) -> verdict hash.
@@ -708,16 +690,23 @@ sub verdict {
     # ordering claim:
     #   1. is_cwf_subagent_call — scope. Nothing below may fire for the main
     #                           agent or a non-CwF subagent.
-    #   2. drop-to-empty      — a broken configuration, ahead of the lockout
+    #   2. unusable layer     — what is permitted is not known, whatever the other
+    #                           layers hold.
+    #   3. drop-to-empty      — a broken configuration, ahead of the lockout
     #                           guard, or a lint that emptied the set would be
     #                           indistinguishable from having no set.
-    #   3. lockout guard      — a genuinely empty configuration abstains.
-    #   4. no command         — nothing to judge.
-    #   5. pre-filter         — refuse composition before any allow-matching, so
+    #   4. lockout guard      — a genuinely empty configuration abstains.
+    #   5. no command         — nothing to judge.
+    #   6. pre-filter         — refuse composition before any allow-matching, so
     #                           no permit can admit a composed command.
-    #   6. over-cap           — cannot be judged, so cannot be admitted.
-    #   7. allow-on-match     — the ordinary path.
+    #   7. over-cap           — cannot be judged, so cannot be admitted.
+    #   8. allow-on-match     — the ordinary path.
     return verdict_abstain(PLUGIN_ID) unless is_cwf_subagent_call($payload);
+
+    my @unusable = @{ ($state && $state->{unusable}) || [] };
+    return verdict_deny(PLUGIN_ID, join(' ', (map { unusable_text(@$_{qw(provenance state)}) } @unusable),
+                                             UNUSABLE_REASON), 'plugin')
+        if @unusable;
 
     my $rules = ($state && ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
 
@@ -752,20 +741,7 @@ sub verdict {
         return verdict_abstain(PLUGIN_ID) if rule_matches($rule, $cmd, $cref, $ctx || {});
     }
 
-    # A no-match deny names a trusted layer that did not load, because the
-    # allowlist the caller was judged against is narrower than the one the
-    # operator wrote. Only the fixed provenance token is interpolated — never the
-    # JSON parser's error string, which quotes surrounding file bytes and would
-    # put layer content into a reason that reaches LLM context (DD11).
-    my @failed = @{ ($state && ref $state->{load_failures} eq 'ARRAY')
-                        ? $state->{load_failures} : [] };
-    my $reason = DENY_REASON;
-    if (@failed) {
-        $reason .= sprintf(' NOTE: the %s layer did not load (%s), so the '
-                         . 'allowlist in force is narrower than configured.',
-                           $failed[0]{layer}, $failed[0]{kind});
-    }
-    return verdict_deny(PLUGIN_ID, $reason, 'plugin');
+    return verdict_deny(PLUGIN_ID, DENY_REASON, 'plugin');
 }
 
 1;

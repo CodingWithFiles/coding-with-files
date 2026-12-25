@@ -69,12 +69,12 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use Digest::SHA qw(sha256_hex);
-use Time::HiRes ();
 use CWF::Common qw(find_git_root append_diagnostic);
 use CWF::ToolCheck qw(load_layer
                       resolve_activation fold_verdicts normalise_verdict
-                      plugin_share verdict_incomplete
+                      is_unusable unusable_text plugin_share verdict_incomplete
                       KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED PLUGIN_MAX);
+use CWF::ToolCheck::Layer qw(read_layer);
 use CWF::ToolCheck::Plugin::BashRules ();
 use CWF::ToolCheck::Plugin::AgentScope ();
 use CWF::ToolCheck::Plugin::TrustFiles ();
@@ -95,16 +95,14 @@ use constant PLUGINS => [
     'CWF::ToolCheck::Plugin::OwnerTap',
 ];
 
-# Best-effort in-process wall-clock bound, now shared across plugins. The
-# GUARANTEED bound is still the registration `timeout => 5` SIGKILL (a hook
-# killed for running long does not block the call — fail-open at the harness
-# layer); this alarm just trims the common case well below it. Alarm pre-emption
-# mid-regex is build-dependent, so safety never rests on it.
+# Seconds of judging time, shared across plugins. Each plugin is judged in a child
+# that is killed when its share is up, so this limit holds whatever a rule does,
+# and the registration `timeout => 5` (which allows the call) is not reached.
 #
 # BUDGET_TOTAL lives here and nowhere else: plugin_share($total, $n) takes the
 # total as an argument and owns no number of its own. One number, one home.
 use constant BUDGET_TOTAL => 2;
-use CWF::IO qw(decode_text encode_text init_script is_content_fault read_bytes read_json read_stdin_bytes write_bytes);
+use CWF::IO qw(call_in_child decode_json_text decode_text encode_text init_script read_bytes read_stdin_bytes write_bytes);
 init_script();
 
 # The three layer specs for one plugin, low -> high precedence. user-global lives
@@ -131,56 +129,18 @@ sub plugin_dir {
     return $id eq 'bash-rules' ? 'bash' : $id;
 }
 
-# Read + parse one layer file. Returns ($decoded_or_undef, $state) where $state
-# is 'absent' | 'unreadable' | 'unparseable' | 'ok'.
-#
-# The two failure states used to be one ('error'). They are separated because a
-# fail-CLOSED plugin turns a layer failure into a deny, and its operator has to
-# know which failure to fix — an undef cannot distinguish "I could not open it"
-# from "it is not JSON". On the hot path both still degrade to "this layer
-# contributes nothing", exactly as before.
-# NO OWNERSHIP PREDICATE HERE, and that is a REVERSAL recorded rather than
-# quietly dropped. Task 256 first applied `owned_and_private` to the trusted
-# layers on this path, reasoning that they are the one input whose `perl` rules
-# reach compile_perl's eval. The reasoning about the threat was right; the
-# failure mode was backwards, for the plugin that matters most:
-#
-# On an armed host the user-global layer is the ONLY agent-scope layer. Dropping
-# it leaves @kept == 0, which is `inert` (AgentScope.pm:622), which the lockout
-# guard turns into ABSTAIN (:688) — fail-OPEN. So a single mode drift on that
-# file does not narrow the allowlist, it removes the bound entirely and every
-# bounded call goes unjudged. The same file already knows this: the checked-in
-# clamp at AgentScope.pm:563-576 says "narrowing to empty is not narrowing, it
-# is a full disarm" and refuses it. This path had no equivalent, and it does not
-# reach `lint_emptied` either, so nothing would have surfaced outside --check.
-#
-# It also silently voided the per-project disarm hatch the same task advertises:
-# `settings.local.json` is created by hand, and a default umask makes it 0644.
-#
-# Doing this properly means the plugin distinguishing "layer refused for hygiene"
-# from "no layer" and DENYING on the former — a change to AgentScope.pm's load/
-# verdict contract, not a predicate at the read. Recorded in BACKLOG.
-sub read_layer_file {
-    my ($path) = @_;
-    # read_json decodes the octets strictly before parsing: the shipped
-    # agent-scope `guidance` strings contain em-dashes, which a parse of raw
-    # octets would mojibake. It also refuses a symlink or non-regular file,
-    # which reads here as unreadable.
-    my ($json, $why) = read_json($path);
-    return ($json, 'ok') if ref $json eq 'HASH';
-    return (undef, 'unparseable') if defined $json || is_content_fault($why);
-    return (undef, $why eq 'absent' ? 'absent' : 'unreadable');
-}
-
 # Read one plugin's layers in ONE pass. Returns an arrayref of
 # { provenance, path, decoded, state } in low -> high precedence order — the
 # shape every plugin's load() takes. One pass, no second stat/read (NFR1).
+#
+# A layer that cannot be used keeps its state and has no `decoded`: `bash-rules`
+# does without it, and `agent-scope` denies every bounded call until it is repaired.
 sub read_layers {
     my ($root, $plugin_id) = @_;
     my @layers;
     for my $spec (layer_paths($root, plugin_dir($plugin_id))) {
         my ($prov, $path) = @$spec;
-        my ($decoded, $state) = read_layer_file($path);
+        my ($decoded, $state) = read_layer($path, $prov);
         push @layers, { provenance => $prov, path => $path,
                         decoded => $decoded, state => $state };
     }
@@ -202,10 +162,14 @@ sub activation_default {
 # (TrustFiles, OwnerTap): its activation is `enforce` whatever any layer says.
 sub always_on { my ($pkg) = @_; return $pkg->can('ALWAYS_ON') && $pkg->ALWAYS_ON ? 1 : 0 }
 
+# ($activation, $by): the state, and the layer (or `default`) that decided it.
 sub activation_of {
     my ($pkg, $layers) = @_;
-    return 'enforce' if always_on($pkg);
-    return resolve_activation($layers, { default => activation_default($pkg) });
+    return ('enforce', 'code') if always_on($pkg);
+    return resolve_activation($layers, {
+        default     => activation_default($pkg),
+        fail_closed => $pkg->FAILURE_DISPOSITION eq 'closed',
+    });
 }
 
 sub scope_covers {
@@ -338,67 +302,41 @@ sub emit_deny {
     exit 0;
 }
 
-# --- one plugin, under its own alarm ----------------------------------------
-# evaluate_plugin($pkg, $layers, $payload, $ctx, $share) -> ($verdict, $state)
+# --- one plugin, in a child of its own ---------------------------------------
+# evaluate_plugin($pkg, $layers, $payload, $ctx, $share) -> ($verdict, $inert)
 #
-# load AND verdict run inside the SAME guarded region. That is not tidiness:
-# compiling a `perl` rule runs BEGIN{} blocks at compile time, so a trusted-layer
-# rule containing `BEGIN{sleep 3600}` would hang unbounded until the harness
-# SIGKILL if either half sat outside the alarm.
+# load AND verdict run in the child. A `perl` rule runs code as it compiles, and a
+# pattern can take hours to compile or to match; perl holds an alarm back until
+# either is done, so only killing the process bounds them. It also means that
+# nothing a rule does to this process's variables reaches the next plugin.
 #
-# The completion idiom has three constraints, each from a real failure mode:
-#   - control flow never tests $@ for truthiness (a clobbered or falsy $@ reads
-#     as "completed, found nothing", which under fail-closed silently converts a
-#     deny into an allow) — an explicit $done flag decides;
-#   - $@ is copied into a lexical immediately, before any further call can
-#     clobber it, so `matcher-raised` can carry its cause;
-#   - the guarded block must NOT `return` — a return inside eval BLOCK returns
-#     from the eval, leaving $done == 0 and fabricating an `incomplete`, which
-#     under fail-closed is a spurious deny on a plugin that actually completed.
-#
-# alarm(0) runs on BOTH the success and the recovery path. Today's single
-# alarm(0) is skipped when the handler dies, harmless only because the process
-# then exits; in a loop it would leave an armed alarm to fire inside the next
-# plugin, inside the state writes, or inside emit_deny.
+# Whatever is not a well-formed verdict is `incomplete`, and the plugin's
+# FAILURE_DISPOSITION decides what that means: a child that died, was killed or
+# answered nonsense never reads as "completed, found nothing".
 sub evaluate_plugin {
     my ($pkg, $layers, $payload, $ctx, $share) = @_;
-    my ($done, $err) = (0, undef);
-    my ($state, $lerr, $verdict);
-    {
-        local $SIG{ALRM} = sub { die "tool-check-budget\n" };
-        Time::HiRes::alarm($share);
-        eval {
-            ($state, $lerr) = $pkg->can(q{load})->($layers);
-            $verdict = $pkg->can(q{verdict})->($state, $payload, $ctx);
-            $done = 1;
-            1;
-        } or $err = $@;
-        Time::HiRes::alarm(0);
+    my $judge = sub {
+        my $state = $pkg->can('load')->($layers);
+        return { verdict => $pkg->can('verdict')->($state, $payload, $ctx),
+                 inert   => $state->{inert} ? 1 : 0 };
+    };
+    # `ascii` escapes every other character, so the text is its own bytes.
+    my ($bytes, $why) = call_in_child(sub { JSON::PP->new->ascii->encode($judge->()) }, $share);
+    my $answer;
+    if (defined $bytes) {
+        ($answer) = decode_json_text($bytes);
     }
-
-    unless ($done) {
-        # Three cases, discriminated rather than folded together: the alarm's own
-        # die, a structured load error, and anything else. An unrecognised error
-        # maps to matcher-raised with its cause retained — never silently
-        # absorbed into a known kind.
-        my $kind = (defined $err && $err eq "tool-check-budget\n")
-                 ? KIND_BUDGET_EXHAUSTED
-                 : (ref $err eq 'HASH' && defined $err->{kind}) ? $err->{kind}
-                 : KIND_MATCHER_RAISED;
-        my $layer = (ref $err eq 'HASH') ? $err->{layer} : undef;
-        my $v = verdict_incomplete($pkg->PLUGIN_ID, $kind, $layer);
-        $v->{cause} = (ref $err eq 'HASH') ? undef : $err;
-        return ($v, $state);
+    elsif ($why eq 'not-started' && always_on($pkg)) {
+        # On a host that cannot start a child, an always-on plugin is judged here,
+        # with NO time limit: its rules are ours, not a layer's.
+        $answer = eval { $judge->() };
     }
-
-    # A layer that failed to load is REPORTED by every plugin but only acted on
-    # by a fail-closed one: for a fail-open plugin the other layers still apply,
-    # which is exactly today's behaviour (a symlinked project-local layer
-    # contributes nothing rather than failing the whole check).
-    if ($lerr && $pkg->FAILURE_DISPOSITION eq 'closed') {
-        return (verdict_incomplete($pkg->PLUGIN_ID, $lerr->{kind}, $lerr->{layer}), $state);
-    }
-    return ($verdict, $state);
+    my $verdict = ref $answer eq 'HASH' ? $answer->{verdict} : undef;
+    return ($verdict, $answer->{inert})
+        if ref $verdict eq 'HASH'
+        && ($verdict->{outcome} // '') =~ /\A(?:abstain|deny|incomplete)\z/;
+    return (verdict_incomplete($pkg->PLUGIN_ID, ($why // '') eq 'timeout' ? KIND_BUDGET_EXHAUSTED
+                                                                         : KIND_MATCHER_RAISED), 0);
 }
 
 # --- hot path ---------------------------------------------------------------
@@ -423,7 +361,7 @@ sub run_hook {
     # only assertion guarding the constant was arithmetic and never exercised that
     # branch. The invariant is enforced where it can actually fire: over the
     # SHIPPED plugin list, in t/tool-check-compose.t. Here, the per-plugin floor
-    # bounds each share and the registration `timeout => 5` remains the guaranteed
+    # bounds each share and the registration `timeout => 5` remains the
     # backstop — which is fail-open at the harness layer either way, so allowing
     # deliberately buys nothing that the backstop does not already provide.
 
@@ -448,17 +386,20 @@ sub run_hook {
 
     my @results;
     for my $pkg (@applicable) {
-        my $layers = read_layers($root, $pkg->PLUGIN_ID);
-        # Activation is resolved from the ALREADY-DECODED layers, outside the
-        # guarded region. If it were resolved inside, a plugin whose load died
-        # would lose its activation state too, and a fail-closed plugin's
-        # `incomplete` would be silently dropped instead of acted on.
-        my $activation = activation_of($pkg, $layers);
-        next if $activation eq 'off';                 # no compile, no match, no I/O
+        next if $pkg->can('bounds') && !$pkg->can('bounds')->($data);
+        my $layers = [];
+        unless (always_on($pkg)) {
+            $layers = read_layers($root, $pkg->PLUGIN_ID);
+            next unless grep { $_->{state} ne 'absent' } @$layers;
+        }
+        # Resolved here, not in the child: a fail-closed plugin whose child gave no
+        # answer still has its activation, so its `incomplete` is acted on.
+        my ($activation) = activation_of($pkg, $layers);
+        next if $activation eq 'off';                 # no compile, no match
 
-        my ($verdict, $state) = evaluate_plugin($pkg, $layers, $data, $ctx, $share);
+        my ($verdict, $inert) = evaluate_plugin($pkg, $layers, $data, $ctx, $share);
         push @results, { pkg => $pkg, activation => $activation,
-                         verdict => $verdict, state => $state };
+                         verdict => $verdict, inert => $inert };
     }
 
     # Nothing engaged: every live plugin reported it has nothing to judge. Return
@@ -466,7 +407,7 @@ sub run_hook {
     # hook being absent.
     # An always-on plugin that abstained has nothing to judge either: it never
     # bypasses, so it needs no repeat state.
-    return unless grep { !($_->{state} && $_->{state}{inert})
+    return unless grep { !$_->{inert}
                          && !(always_on($_->{pkg}) && ($_->{verdict}{outcome} // '') eq 'abstain') }
                   @results;
 
@@ -587,18 +528,10 @@ sub run_check {
             next;
         }
         my $layers = read_layers($root, $id);
-        my $activation = activation_of($pkg, $layers);
-        my ($by) = grep {
-            ref $_->{decoded} eq 'HASH'
-            && defined $_->{decoded}{activation}
-            && !ref $_->{decoded}{activation}
-            && $_->{decoded}{activation} =~ /\A(?:off|observe|enforce)\z/a
-            && $_->{provenance} ne 'checked-in'
-        } reverse @$layers;
-        printf "  activation: %-8s (from %s)\n", $activation,
-            defined $by ? $by->{provenance} : 'default';
+        my ($activation, $by) = activation_of($pkg, $layers);
+        printf "  activation: %-8s (from %s)\n", $activation, $by;
 
-        my ($state, $err) = $pkg->can(q{load})->($layers);
+        my $state = $pkg->can('load')->($layers);
         # The kill-switch line keeps its original wording: it is asserted by
         # t/pretooluse-bash-tool-check.t, which FR6 freezes.
         printf "  Effective active: %s\n",
@@ -631,7 +564,7 @@ sub run_check {
 
         print "  layers:\n";
         for my $l (@$layers) {
-            $exit = 1 if $l->{state} ne 'absent' && $l->{state} ne 'ok';
+            $exit = 1 if is_unusable($l->{state});
             my $a = (ref $l->{decoded} eq 'HASH' && exists $l->{decoded}{active}
                         && JSON::PP::is_bool($l->{decoded}{active}))
                   ? ($l->{decoded}{active} ? 'true' : 'false')
@@ -642,6 +575,7 @@ sub run_check {
             my $note = $l->{provenance} eq 'checked-in' ? ' (active ignored)' : '';
             printf "    %-13s  %-11s  active=%-5s  %s%s\n",
                 $l->{provenance}, $l->{state}, $a, $l->{path}, $note;
+            printf "      %s\n", unusable_text($l->{provenance}, $l->{state}) if is_unusable($l->{state});
         }
 
         # The controls, named as INTENDED CONTROLS rather than as remediation.
@@ -654,7 +588,11 @@ sub run_check {
         # tool-check-rules.md's escalation ladder — observe is the graduated
         # response, and the user-global layer is "a deliberate choice rather
         # than the default remedy for a refusal met in one repo".
-        if ($activation eq 'enforce' && !$state->{inert}) {
+        #
+        # Not while a trusted layer is unusable: the repair above comes first, and
+        # switching the check down is no remedy for a broken file.
+        if ($activation eq 'enforce' && !$state->{inert}
+            && !grep { $_->{provenance} ne 'checked-in' && is_unusable($_->{state}) } @$layers) {
             my ($ug) = grep { $_->{provenance} eq 'user-global'   } @$layers;
             my ($pl) = grep { $_->{provenance} eq 'project-local' } @$layers;
             print "  to change this, set \"activation\" to \"observe\" (records "
@@ -662,27 +600,6 @@ sub run_check {
                 . "  nothing) or \"off\", in:\n";
             printf "    %s   (this project only — start here)\n", $pl->{path} if $pl;
             printf "    %s   (this host, every project)\n",       $ug->{path} if $ug;
-        }
-
-        if ($err) {
-            printf "  LOAD ERROR: kind=%s layer=%s\n", $err->{kind}, $err->{layer};
-            $exit = 1 if $activation ne 'off';
-        }
-
-        # The `layers:` block above already prints each layer's state, so
-        # `unreadable`/`unparseable` is visible — but the state token alone does
-        # not say what the failure CAUSES. For a fail-closed allow-on-match
-        # plugin the answer is specific and worth a sentence: the layer is
-        # dropped, the allowlist in force is narrower than the one that was
-        # written, and an ordinary no-match deny will say so.
-        for my $lf (@{ (ref $state->{load_failures} eq 'ARRAY')
-                        ? $state->{load_failures} : [] }) {
-            printf "  TRUSTED LAYER DROPPED: %s (%s) — its rules are NOT in force; "
-                 . "the effective\n"
-                 . "  allowlist is narrower than configured. Fix the file, or "
-                 . "expect denials.\n",
-                 $lf->{layer}, $lf->{kind};
-            $exit = 1 if $activation ne 'off';
         }
 
         # A checked-in `perl` rule is dropped before any compile — report it, so
@@ -774,7 +691,7 @@ sub run_check {
         # a total in-scope outage if it denied on non-match. It abstains instead —
         # flag it, because "active but enforcing nothing" is not what the operator
         # who turned it on expects.
-        if ($pkg->MATCH_DISPOSITION eq 'allow-on-match' && $activation ne 'off' && !@$rules) {
+        if ($pkg->MATCH_DISPOSITION eq 'allow-on-match' && $activation ne 'off' && $state->{inert}) {
             print "  WARNING: active with an EMPTY allowlist — abstaining (no calls are "
                 . "allowed OR denied by this plugin). Add rules or set activation to off.\n";
         }
@@ -790,6 +707,6 @@ if (@ARGV && $ARGV[0] eq '--check') {
     exit run_check();
 }
 
-# Hot path, fail-open: any exception (incl. the alarm) -> empty stdout, exit 0.
+# Hot path, fail-open: any exception -> empty stdout, exit 0.
 eval { run_hook(); 1 };
 exit 0;

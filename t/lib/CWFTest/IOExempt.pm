@@ -84,6 +84,11 @@ our %EXEMPT = (
           call => qr/\AEncode::decode\('UTF-8', \$pending, Encode::FB_QUIET\(\)\)\z/ },
         { sub => 'text_sink', call => qr/\AEncode::FB_QUIET\(\)\z/ },
     ],
+    't/lib/CWFTest/NoChild.pm' => [
+        # Stands in for the builtin so that it can be made to fail; the call it
+        # passes on is CWF::IO::call_in_child's own.
+        { sub => '', call => qr/\Apipe\(\$_\[0\], \$_\[1\]\)\z/ },
+    ],
     't/migrate-v21-to-v22.t' => [
         # The answer is typed only once the prompt is up, after a change made
         # during the wait; run_cmd writes all of stdin before the child starts.

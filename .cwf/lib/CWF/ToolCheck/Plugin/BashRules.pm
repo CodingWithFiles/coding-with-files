@@ -22,8 +22,7 @@ use warnings;
 use utf8;
 use CWF::ToolCheck qw(load_layer merge_rules compile_perl rule_matches
                       resolve_active trusted_layers
-                      verdict_abstain verdict_deny
-                      KIND_CONFIG_UNREADABLE KIND_CONFIG_UNPARSEABLE);
+                      verdict_abstain verdict_deny);
 
 use constant PLUGIN_ID            => 'bash-rules';
 use constant MATCH_DISPOSITION    => 'deny-on-match';
@@ -39,34 +38,17 @@ use constant SCOPE                => ['Bash'];
 # live in .cwf/tool-check/bash/settings.json, with no new config key.
 use constant ACTIVATION_DEFAULT => 'enforce';
 
-# load(\@layers) -> ($state, $err)
+# load(\@layers) -> $state
 #
 # @layers are { provenance, path, decoded, state } in low -> high precedence
-# order, as the hook's single read pass produced them.
-#
-# $err is a structured { kind, layer } for the FIRST layer that failed, or undef.
-# It is REPORTED, not fatal, and $state is always usable: a bad layer still
-# contributes nothing while every other layer applies, which is exactly today's
-# behaviour (t/pretooluse-bash-tool-check.t pins a symlinked project-local layer
-# degrading to "contributes nothing", not to "the whole check fails"). A
-# fail-CLOSED plugin's caller converts $err into an `incomplete`; a fail-open one
-# like this ignores it on the hot path and surfaces it in --check.
-#
-# Returning the kind rather than a bare undef is what lets the caller avoid
-# re-deriving what this callee already knew — an undef cannot distinguish
-# config-unreadable from config-unparseable.
+# order, as the hook's single read pass produced them. An unusable layer has no
+# `decoded`, so it contributes nothing while every other layer applies; --check
+# reports it.
 sub load {
     my ($layers) = @_;
-    my (@loaded, @decoded, $err);
+    my (@loaded, @decoded);
     for my $l (@{ $layers || [] }) {
-        my $prov  = $l->{provenance};
-        my $state = defined $l->{state} ? $l->{state} : 'ok';
-        if (!$err && $state eq 'unreadable') {
-            $err = { plugin => PLUGIN_ID, kind => KIND_CONFIG_UNREADABLE, layer => $prov };
-        }
-        elsif (!$err && $state eq 'unparseable') {
-            $err = { plugin => PLUGIN_ID, kind => KIND_CONFIG_UNPARSEABLE, layer => $prov };
-        }
+        my $prov = $l->{provenance};
         push @decoded, { provenance => $prov, decoded => $l->{decoded} };
         push @loaded,  load_layer($l->{decoded}, $prov);   # undef decoded -> []
     }
@@ -74,14 +56,19 @@ sub load {
     # user-global; checked-in excluded), single-sourced in CWF::ToolCheck so the
     # hook, the seed helper and this plugin cannot drift.
     my $merged = merge_rules(\@loaded);
+    # The user's own rules are matched first. The plugin has one time limit for all
+    # its rules, and a slow rule in the checked-in layer would otherwise use it up
+    # before a rule of the user's could deny.
+    my @rules = ((grep { $_->{provenance} ne 'checked-in' } @$merged),
+                 (grep { $_->{provenance} eq 'checked-in' } @$merged));
     my $active = resolve_active(trusted_layers(\@decoded));
     # `inert` is the hook's signal that this plugin has nothing to judge, so the
     # composed hook can skip ALL state I/O — preserving today's strict no-op when
     # no rule files exist anywhere (NFR1, and t/pretooluse-bash-tool-check.t's
     # "identical to the hook being absent").
-    return ({ rules  => $merged,
-              active => $active,
-              inert  => (@$merged && $active) ? 0 : 1 }, $err);
+    return { rules  => \@rules,
+             active => $active,
+             inert  => (@rules && $active) ? 0 : 1 };
 }
 
 # verdict($state, $payload, $ctx) -> verdict hash.
@@ -89,9 +76,9 @@ sub load {
 # First-match-wins over the merged rules. The reason is the matched rule's
 # `guidance` VERBATIM — never a reflected tool_input value.
 #
-# The caller MUST invoke this inside its alarmed guarded region: compile_perl
-# runs BEGIN{} blocks at compile time, and that hazard is contained by the
-# alarm, not by anything here.
+# The caller MUST invoke this in a child it can kill: compile_perl runs BEGIN{}
+# blocks at compile time, and that hazard is contained by the kill, not by
+# anything here.
 sub verdict {
     my ($state, $payload, $ctx) = @_;
     my $rules = ($state && ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];

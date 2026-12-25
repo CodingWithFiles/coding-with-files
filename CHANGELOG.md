@@ -2,6 +2,78 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 342: re check trusted tool check layers when used
+
+### Status: Complete (2026-12-25)
+### Impact: The tool-check hook runs code from the user's own settings files, and never checked who could change them. A file another account could change is now ignored, and CwF's subagents are denied Bash until the user repairs it.
+
+### Changes
+- A user-global or project-local layer is ignored when another account owns it, or when its group or others can write to it
+- The same goes for a damaged one: over 64 KB, unreadable, or not a JSON object. Before, a damaged `agent-scope` layer left the subagents unbounded
+- The main agent and other subagents are never denied for it
+- To see the state of each layer and the repair, run `.cwf/scripts/hooks/pretooluse-bash-tool-check --check`
+- You may meet this without an attack: a layer made by hand under umask `0002`, or a container whose user does not own the mounted file
+- `tool-check-seed on`, `off` and `seed` refuse such a file. `off` used to overwrite a broken one
+- Each plugin now runs in a child process with its own time limit. A slow pattern could hold the hook until it was killed, which allowed the call
+- Rules in the user's own layers are judged before the repository's
+- Not covered: write access to the folder that holds the file, and access-control lists. See "When a layer cannot be used" in `tool-check-rules.md`
+
+### Retired Backlog Items
+#### Trusted tool-check layer is never re-checked at the point of use, and the obvious fix disarms the plugin
+
+<!-- UID: G0LgyWuvMrG3c_qsFEuPsg -->
+<!-- Security-Impact: Medium; fixed -->
+
+A trusted tool-check layer file that becomes foreign-owned or group-writable
+after it is seeded is still read, and its `perl` rules still reach
+`compile_perl`'s `eval` on every bounded Bash call. The seeder checks ownership
+once, at write time; nothing checks at the point of use.
+
+**Why this is High, and why the priority changed with Task 256.** The residual
+itself pre-dates that task, but its *scale* does not. Before it, `agent-scope`
+was inert on essentially every host, so
+`~/.cwf/tool-check/agent-scope/settings.json` was rarely a real input to
+`compile_perl`'s `eval`. After it, **every installed and upgraded host** carries
+a permanently-present, predictably-pathed, always-read layer file whose
+ownership and mode are checked once at write time and never again. That is the
+difference between a rare exposure and a universal one.
+
+Task 256 implemented the obvious fix — apply `owned_and_private` to the trusted
+layers in `pretooluse-bash-tool-check`'s `read_layer_file` — and then **reversed
+it**, because the failure mode inverts the safety direction for the plugin that
+matters most:
+
+- On an armed host the user-global layer is the ONLY `agent-scope` layer.
+- Dropping it leaves `@kept == 0`, which is `inert` (`AgentScope.pm:622`), which
+  the lockout guard turns into **abstain** (`:688`) — fail-OPEN.
+- So a single mode drift does not narrow the allowlist. It removes the bound
+  entirely and every bounded call goes unjudged, silently: the drop does not
+  reach `lint_emptied`, so `DROPPED_REASON` never fires and nothing surfaces
+  outside `--check`.
+
+`AgentScope.pm:563-576` already states the principle for the checked-in clamp —
+"narrowing to empty is not narrowing, it is a full disarm" — and refuses it. The
+read path needs the same treatment.
+
+It also silently voided the per-project disarm hatch the same task advertises:
+`settings.local.json` is created by hand, and a default `umask 0022` makes it
+`0644`.
+
+**What a correct version needs**: the plugin must distinguish "layer refused for
+hygiene" from "no layer" and DENY on the former, rather than falling through to
+the lockout guard. That is a change to `load`/`verdict`'s contract in
+`AgentScope.pm`, not a predicate at the read — which is why it was not done
+inside Task 256's scope.
+
+`t/pretooluse-bash-tool-check.t` TC-U10 currently asserts the REVERSAL (a 0644
+layer is still read), so a re-introduction has to argue with a test rather than
+with a comment.
+
+Found by the Task 256 implementation-exec robustness reviewer; the security
+reviewer independently found the `settings.local.json` half.
+
+<!-- Note: Settled as: deny on any trusted agent-scope layer that cannot be used, damaged ones included, whatever the other layer holds. A 0644 layer still works. The folder that holds the file is not checked, by the owner's decision. -->
+
 ## Task 341: keep credentials out of preserved review reports
 
 ### Status: Complete (2026-12-24)

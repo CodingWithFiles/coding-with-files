@@ -109,7 +109,7 @@ use constant ANSWERED =>
     'This question arrived with an answer already filled in. Only the owner answers a question: '
   . 'ask it again without `answers`.';
 
-sub load { return ({ inert => 0 }, undef) }
+sub load { return { inert => 0 } }
 
 sub verdict {
     my ($state, $payload) = @_;

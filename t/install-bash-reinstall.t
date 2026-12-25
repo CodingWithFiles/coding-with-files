@@ -237,8 +237,9 @@ subtest 'TC-I4/TC-I1 (Task 256): exit 4 warns and continues; exit 1 aborts' => s
         # branch -- so an unqualified "installed successfully" as the last line
         # the operator reads is the wrong thing for it to say.
         my ($tail) = $out =~ /(installed successfully.*)\z/s;
-        like($tail // '', qr/agent-scope: NOT armed on this host/,
-             'the closing summary states the host was not armed');
+        like($tail // '', qr/agent-scope: NOT set up on this host/,
+             'the closing summary says agent-scope was not set up');
+        unlike($tail // '', qr/unbounded/, 'and claims nothing about what is in force');
         like($tail // '', qr/--check/, 'and points at the diagnostic');
     }
     # exit 1 -- a genuine failure. This one SHOULD stop, before the version file
