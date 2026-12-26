@@ -35,6 +35,6 @@
 **Checkpoint Commit**: See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `e-testing-plan.md`
 
 **Transition Triggers**:
-- **Primary → Testing Execution**: Test plan complete, ready to execute `/cwf-testing-exec`
+- **Primary → Implementation Execution**: Test plan complete: do the planned subtasks first, if there are any ([the order](../decomposition-guide.md#parent-first-then-subtasks-in-turn)), then `/cwf-implementation-exec`
 - **Alternative → Implementation**: Planning reveals implementation gaps
 - **Alternative → Requirements**: Test plan reveals missing acceptance criteria

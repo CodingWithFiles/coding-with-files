@@ -31,6 +31,10 @@ non-negative integer, or `unknown: <reason>`, and nothing else in the value. Cho
 for them `**Existing code (from a-)**` answers for a-'s touched code in the way
 `design.md`'s **Existing code** paragraph describes. Other task types write "see c-".
 
+**Planned subtasks**: under `## Planned Subtasks`, list the subtasks this plan calls for, in the order they
+are to be done, or write `none`. CwF reads the section and holds the exec phases until each one has ended; its
+form and the order are in [the decomposition guide](../decomposition-guide.md#parent-first-then-subtasks-in-turn).
+
 **Key Questions**:
 - What files need creation or modification?
 - What is step-by-step implementation approach?
@@ -44,6 +48,6 @@ for them `**Existing code (from a-)**` answers for a-'s touched code in the way
 **Checkpoint Commit**: See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `d-implementation-plan.md`
 
 **Transition Triggers**:
-- **Primary → Implementation Execution**: Plan complete, ready to execute `/cwf-implementation-exec`
+- **Primary → Testing Planning**: Plan complete; the planned subtasks, if any, come after `e-` and before the exec
 - **Alternative → Design**: Planning reveals design gaps
-- **Alternative → Decomposition**: Planning shows task too complex, create subtasks
+- **Alternative → Decomposition**: Planning shows task too complex: list its subtasks under `## Planned Subtasks`

@@ -79,7 +79,7 @@ has not ended; on any other branch, empty; on a detached HEAD, the stack with
 
 | Act | Effect |
 |-----|--------|
-| Creating a task (`/cwf-new-task`, `/cwf-new-subtask`) | Refused unless a top-level task meets an empty stack, or a subtask its parent on top; then the branch checkout puts it on top |
+| Creating a task (`/cwf-new-task`, `/cwf-new-subtask`) | Refused unless a top-level task meets an empty stack, or a subtask its parent on top; a subtask out of order also needs a reason ([the order](../workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn)); then the branch checkout puts it on top |
 | Switching branch (`git checkout`, `git switch`, `git worktree add`) | The post-checkout part (`.githooks/post-checkout.d/10-cwf-task-stack`) makes the stack what HEAD implies; a detached HEAD pushes `DETACHED` |
 | Ending a task (the status write that makes it ended, through `cwf-set-status` or `cwf-checkpoint-commit`) | Pops it; refused unless it is the top |
 | Deleting a task (`/cwf-delete-task`) | Refused unless it is the top; pops it as the last step, leaving `DETACHED` over the parent, as HEAD is left detached |

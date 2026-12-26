@@ -2,6 +2,35 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 344: finish parent plans first then subtasks in turn
+
+### Status: Complete (2026-12-26)
+### Impact: A task's subtasks could be created before its plans were finished, and its exec could start before they existed. The order is now stated in one place and checked: parent plans first, then subtasks one at a time, then the parent's exec.
+
+### Changes
+- A parent's `d-` lists its planned subtasks under `## Planned Subtasks`, or says `none`. A new task cannot enter `f-` until the section is filled in
+- The parent's exec phases, their commits and the squash are refused while a listed subtask is not in the checkout or has not ended. A list that cannot be read holds the parent too, with the cause
+- `workflow-manager control` names the next planned subtask before the parent's exec, and after a subtask's last phase it says what the parent does next
+- Creating a subtask before the parent's planning is closed, or beside another that is not finished, exits 5 until `--out-of-order-reason-file` gives a reason. The reason is recorded in the subtask's `a-`
+- The decomposition guide has a section, "Parent First, Then Subtasks in Turn", that the skills and phase docs link to. Its advice on parallel work is gone
+- `control` no longer asks for a commit after a subtask's squash
+- A plan without the section, as in every earlier task, is held only by the subtasks that exist, as before
+
+### Retired Backlog Items
+#### Subtask gate passes vacuously before planned subtasks exist
+
+<!-- UID: Y3nOSQLVJ5h1n1HWdD_iXg -->
+
+`workflow-manager gate --phase=f` refuses a parent's exec only while an **existing** child subtask is non-terminal (`CWF::SubtaskGate::nonterminal_children`). A parent whose `d-` plans subtasks that have not been created yet has no children, so the gate passes vacuously, and `workflow-manager control` after `e-` names `/cwf-implementation-exec` rather than subtask creation.
+
+Seen in Task 302: `d-` plans five subtasks (302.1–302.5), none created, and `gate --task-num=302 --phase=f` exited 0. The owner caught it before f- ran.
+
+Subtasks are created in sequence (each branches from the previous one's tip, and the task stack requires the parent on top), so the same vacuous pass recurs between subtasks: after 302.n is terminal and before 302.n+1 exists, the parent gate is open again.
+
+Shape to decide: the gate (and `control`) need a record of the **planned** subtask set, written by code from `d-`'s Subtasks table (deterministic process, per the owner's process-in-code rule), and must refuse while any planned subtask is absent or non-terminal.
+
+<!-- Note: The list is a section of d- that a person or an agent writes and code reads, not a record that code writes from a table. -->
+
 ## Task 343: stop v22 migration running target repo programs
 
 ### Status: Complete (2026-12-25)

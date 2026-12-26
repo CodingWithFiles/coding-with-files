@@ -47,4 +47,4 @@ to elicit still has a b-phase; it is short.
 **Transition Triggers**:
 - **Primary → Design**: Requirements clear and approved
 - **Alternative → Planning**: Requirements reveal scope issues, return to planning
-- **Alternative → Decomposition**: Requirements too complex, create focused subtasks
+- **Alternative → Decomposition**: Requirements too complex: go on planning, plan subtasks, and list them in `d-implementation-plan.md` ([the order](../decomposition-guide.md#parent-first-then-subtasks-in-turn))

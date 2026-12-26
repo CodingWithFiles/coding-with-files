@@ -12,6 +12,7 @@ allowed-tools:
 
 **This step**: Create a subtask within an existing parent task, on its own git branch.
 **Not this step**: Planning, design, or implementation of the subtask.
+**When**: after all the parent's planning phases, one subtask at a time, unless there is a very strong benefit: [parent first, then subtasks in turn](../../../.cwf/docs/workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn).
 
 ## Context
 
@@ -100,6 +101,10 @@ create no directory and check out no branch.
     --description-file=<injected-scratch-parent>/task-<num>/description.txt
   ```
   The script removes the file once the subtask is created.
+- **Exit 5: the subtask is out of order.** Nothing was created; stderr says what comes first. Do that
+  instead. Only if creating it now has a very strong benefit that you can name: write the benefit, as one line, to
+  `<injected-scratch-parent>/task-<num>/reason.txt`, run the command again with
+  `--out-of-order-reason-file=<that path>`, and tell the user the reason you gave
 - The script sets `{{parentTask}}` to the parent task number, and prints the task's
   branch on a `Branch:` line
 - **If the command exits non-zero, or prints no `Branch:` line, STOP**: report its

@@ -2,6 +2,8 @@
 
 Centralized blocker handling guidance for all CWF workflow phases. This document consolidates common blockers, reversion strategies, and decomposition signals that were previously duplicated across workflow commands.
 
+**Where a subtask is suggested while the parent is still being planned**: finish the parent's plans and list the subtask in its `d-`; the subtasks are then done in turn. Creating one sooner needs a very strong benefit and a reason: see [Parent First, Then Subtasks in Turn](decomposition-guide.md#parent-first-then-subtasks-in-turn).
+
 ## By Workflow Phase
 
 ### Planning Phase (a-task-plan.md)
@@ -11,7 +13,7 @@ Centralized blocker handling guidance for all CWF workflow phases. This document
 - Conflicting stakeholder goals → Revert to goal alignment before continuing
 - Too many unknowns to estimate → Recommend creating discovery/spike task first
 - Dependencies cannot be resolved → Update status to "Blocked", document blockers
-- Decomposition needed but unclear how → Create investigation subtask to explore options
+- Decomposition needed but unclear how → Go on planning and settle it in the design
 
 **Reversion Guidance**:
 - If reverting to earlier phase: call `/cwf-task-plan` to restart planning
@@ -29,7 +31,7 @@ Centralized blocker handling guidance for all CWF workflow phases. This document
 - Requirements reveal scope is much larger than planned → Revert to planning, consider task decomposition
 - External dependencies discovered that change feasibility → Update a-task-plan.md with new constraints
 - Conflicting requirements that cannot be reconciled → Revert to stakeholder alignment
-- Missing domain knowledge to specify requirements → Create discovery subtask or research spike
+- Missing domain knowledge to specify requirements → Create a discovery task before this one
 
 **Reversion Guidance**:
 - If reverting to planning: call `/cwf-task-plan` then `/cwf-requirements-plan`
@@ -45,8 +47,8 @@ Centralized blocker handling guidance for all CWF workflow phases. This document
 - Multiple design approaches with no clear winner → Create spike task to prototype alternatives
 - Design reveals requirements are incomplete/incorrect → Revert to b-requirements-plan.md to clarify
 - Technical constraints make all approaches infeasible → Revert to a-task-plan.md to reconsider scope
-- Missing expertise to make design decisions → Consult expert or create research subtask
-- Design shows task is too complex for one phase → Revert to planning, decompose into subtasks
+- Missing expertise to make design decisions → Consult an expert, or create a short research subtask now, with its reason
+- Design shows task is too complex for one phase → Plan subtasks: finish the plans and list them in `d-`
 
 **Reversion Guidance**:
 - If reverting to requirements: call `/cwf-requirements-plan` then `/cwf-design-plan`
@@ -62,8 +64,8 @@ Centralized blocker handling guidance for all CWF workflow phases. This document
 **Common Blockers**:
 - Design proves insufficient during planning → Revert to c-design-plan.md to address gaps
 - Implementation reveals missing requirements → Revert to b-requirements-plan.md to clarify
-- Discovered technical debt blocks planned approach → Create cleanup subtask first
-- Complexity exceeds estimation, needs decomposition → Revert to a-task-plan.md, create subtasks
+- Discovered technical debt blocks planned approach → List a cleanup subtask first in `d-`
+- Complexity exceeds estimation, needs decomposition → List the subtasks in `d-`; revert to a-task-plan.md if the goal changes
 - Missing tools/libraries not in design → Revert to design to evaluate alternatives
 
 **Reversion Guidance**:
@@ -96,11 +98,11 @@ Centralized blocker handling guidance for all CWF workflow phases. This document
 ### Testing Planning Phase (e-testing-plan.md)
 
 **Common Blockers**:
-- Test environment cannot be set up → Create infrastructure subtask or escalate to ops
+- Test environment cannot be set up → List an infrastructure subtask in `d-`, or escalate to ops
 - Requirements lack testable acceptance criteria → Revert to b-requirements-plan.md to add criteria
 - Design makes testing extremely difficult → Revert to c-design-plan.md to improve testability
 - Implementation incomplete, tests cannot be planned → Wait for d-implementation-plan.md completion
-- Missing test data or test doubles → Create test infrastructure subtask first
+- Missing test data or test doubles → List a test infrastructure subtask first in `d-`
 
 **Reversion Guidance**:
 - If reverting to requirements: call `/cwf-requirements-plan` then `/cwf-testing-plan`

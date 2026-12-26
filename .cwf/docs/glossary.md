@@ -10,6 +10,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - Status values (Backlog, Finished, Skipped, …) → `.cwf/docs/workflow/phases.md#status-values`
 - Task type → `workflow-preamble.md`
 - Decomposition / subtask / parent context → `workflow-overview.md`
+- Planned subtask / out-of-order subtask → [Parent First, Then Subtasks in Turn](workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn)
 
 ## Index
 
@@ -1692,7 +1693,8 @@ warning until v2.1 (`v2.0.314` is the last release that accepts them). The old
 `--phase` takes what it always took: a review token on classify and
 `review-report-preserve`, a phase group or glob (read as `--phase-glob`) on the
 resolvers. `workflow-manager control` names the next phase on a `Next phase:`
-line.
+line, or, when a subtask comes before that phase, the subtask on a `Next subtask:`
+line ([the order](workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn)).
 
 **See**: [wf](#wf), [phase set](#phase-set), [layout](#layout), [phase group](#phase-group), [review token](#review-token)
 

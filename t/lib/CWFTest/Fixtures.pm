@@ -44,7 +44,7 @@ use File::Temp ();
     $CWF::ReportPreserve::HOME_OF = sub { $ENV{CWFTEST_PRIVACY_HOME} };
 }
 
-our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_task_chain create_v20_task create_git_repo git_must git_output create_config
+our @EXPORT_OK = qw(run_printed_line strip_runtime_files create_task_dir create_task_chain close_planning create_v20_task create_git_repo git_must git_output create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
@@ -740,6 +740,17 @@ sub create_task_chain {
         push @dirs, $dir;
     }
     return @dirs;
+}
+
+# close_planning($dir) - mark a task's planning phases (a- to e-) Skipped, which
+# counts as closed, so that creating a subtask of it is in order (Task 344). The
+# later phases stay as they are: the task itself has not ended.
+sub close_planning {
+    my ($dir) = @_;
+    for my $f (glob "$dir/[a-e]-*.md") {
+        write_file($f, must_read_text($f) =~ s/^\*\*Status\*\*: .*$/**Status**: Skipped/mr);
+    }
+    return;
 }
 
 # create_v20_task($dir, $status)

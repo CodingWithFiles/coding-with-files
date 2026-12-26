@@ -20,7 +20,8 @@
 #
 # Output format:
 #   <action>
-#   <human-readable-message>   (on Finished: the next skill, or why none is named)
+#   <human-readable-message>   (on Finished: the next skill, the planned subtask
+#                              that comes before it, or why none is named)
 
 use strict;
 use warnings;
@@ -36,6 +37,7 @@ use CWF::TaskPath qw(resolve_arg reason_class);
 use CWF::TaskState qw(status_get finding_resolution_refusal third_round_refusal owner_question
                       round_family resolves_findings limit_decision);
 use CWF::TaskLayout ();
+use CWF::SubtaskGate ();
 use CWF::WorkflowFiles qw(phase_letter_of);
 use CWF::ArtefactHelpers qw(one_line);
 use CWF::IO qw(init_script);
@@ -192,6 +194,63 @@ if ($resolves) {
     }
 }
 
+# --- The subtask that comes before the next phase (Task 344) ------------------
+#
+# Only for a task whose plan lists its planned subtasks: with no list, `control`
+# names the phase as before. Fixed words and task numbers only, never plan text.
+
+# The two lines to print instead of phase $letter of $task, or undef when the
+# gate lets that phase in.
+sub held_step {
+    my ($task, $letter) = @_;
+    return undef unless CWF::SubtaskGate::phase_is_gated($letter);
+    my $first = eval {
+        defined CWF::SubtaskGate::planned_subtasks($task)
+            ? [ CWF::SubtaskGate::nonterminal_children($task->{num}) ] : [];
+    };
+    my $num = $task->{num};
+    return [ 'ask-user', "The subtasks of task $num could not be checked, so no step is named; to see why, run: workflow-manager gate"
+                       . " --task-num=$num --phase=$letter" ]
+        unless $first;
+    return undef unless @$first;
+
+    my $item = $first->[0];
+    return [ 'ask-user', "The planned subtasks of task $num cannot be read: $item->{damaged}" ]
+        if defined $item->{damaged};
+    my $sub = "Next subtask: $item->{num}";
+    return [ 'continue', "$sub is unfinished: go on with it on its branch" ] unless $item->{absent};
+    return [ 'ask-user', "$sub: merge its branch if it has one, otherwise create it"
+                       . ' (the local branches could not be read)' ] unless defined $item->{branch};
+    return [ 'ask-user', "$sub is on its own branch: end it there, then merge it" ] if $item->{branch};
+    return [ 'continue', "Next subtask: /cwf-new-subtask $num $item->{num}"
+                       . " (described under \"Planned Subtasks\" in the parent's d-)" ];
+}
+
+# What the parent of the ended subtask $task does next, as the end of a line, or
+# undef when it has no parent, no list, or nothing left to do.
+sub parent_step {
+    my ($task) = @_;
+    my $num = CWF::TaskPath::get_parent($task->{num});
+    return undef unless defined $num;
+    my $out = eval {
+        my $parent = CWF::TaskPath::resolve($num) or die "no parent\n";
+        return '' unless defined CWF::SubtaskGate::planned_subtasks($parent);
+        my $next = "once it is merged into $num, next:";
+        my $layout = CWF::TaskLayout::resolve($parent->{full_path}, $parent->{type});
+        return "$next the phases of task $num cannot be determined, so no phase is named"
+            unless $layout->{determined};
+        my ($file) = grep { !CWF::TaskState::status_is_terminal(status_get("$parent->{full_path}/$_")) }
+                     @{ $layout->{files} };
+        return '' unless defined $file;
+        my $step = held_step($parent, phase_letter_of($file));
+        return "$next " . ($step ? $step->[1]
+                                 : 'Next phase: /cwf-' . CWF::WorkflowFiles::phase_stem_of($file) . " $num");
+    };
+    return "the next step of task $num could not be worked out; to see why, run:"
+         . " workflow-manager gate --task-num=$num --phase=f" unless defined $out;
+    return length $out ? $out : undef;
+}
+
 # Return guidance based on status
 if ($status eq 'Finished') {
     # The successor comes from this task's own phase set, so a skill never names a
@@ -206,6 +265,14 @@ if ($status eq 'Finished') {
     my $layout = CWF::TaskLayout::resolve($task_dir, $task_info->{type});
     my $next   = CWF::TaskLayout::next_phase($layout, $current_phase);
     my $named  = !$next->{last} && !$next->{unknown} && $next->{stem} && ($layout->{version} // '') eq '2.1';
+    if (my $step = $named ? held_step($task_info, $next->{letter}) : undef) {
+        print "$_\n" for @$step;
+        exit 0;
+    }
+    if (my $then = $next->{last} ? parent_step($task_info) : undef) {
+        print "ask-user\nTask complete: no further workflow phase; $then\n";
+        exit 0;
+    }
     print $named ? "continue\n" : "ask-user\n";
     print $next->{last}    ? "Task complete: no further workflow phase\n"
         : $next->{unknown} ? "Current phase is not a phase of this task's type; cannot name the next phase\n"

@@ -32,7 +32,10 @@ system('cp', "$LIVE/implementation-guide/cwf-project.json", "$ig/cwf-project.jso
 # Parents at the pool's version: a subtask is refused under any other (Task 302.6).
 require CWF::WorkflowFiles;
 $CWFTest::Fixtures::CHAIN_VERSION = CWF::WorkflowFiles::pool_version();
-create_task_chain($ig, '7-chore-parent', '7.1-chore-child');
+# The planning closed and the child ended, so that no subtask here is out of
+# order (Task 344; t/planned-subtasks.t tests that check).
+create_task_chain($ig, '7-chore-parent', ['7.1-chore-child', 'Finished']);
+CWFTest::Fixtures::close_planning("$ig/7-chore-parent");
 create_task_chain($ig, '8-chore-other');
 
 sub stack  { write_file("$repo/.cwf/task-stack", join '', map { "$_\n" } @_) }

@@ -221,7 +221,8 @@ subtest 'TC-4.8: phase skills defer to control' => sub {
         my @primary = grep { /\*\*Primary\*\*/ } @lines;
         is(scalar @primary, 1, "cwf-$s: one Primary line");
         unlike($primary[0] // '', qr{/cwf-[a-z]}, "cwf-$s: Primary names no fixed skill");
-        like($primary[0] // '', qr/workflow-manager control/, "cwf-$s: Primary defers to control");
+        like($primary[0] // '', qr/workflow-manager control.*`Next phase: ….*`Next subtask: …/,
+             "cwf-$s: Primary defers to control, for a phase and for a subtask");
         like($_, qr/if this task type has a design phase/, "cwf-$s: design Alt qualified")
             for grep { m{\*\*Alt\*\*.*/cwf-design-plan} } @lines;
     }

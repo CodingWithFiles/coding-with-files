@@ -60,7 +60,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `c-design-plan.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`, or do as its `Next subtask: …` line says; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to requirements if design reveals gaps
 - **Alt**: Create spike/prototype if uncertainty is high
 

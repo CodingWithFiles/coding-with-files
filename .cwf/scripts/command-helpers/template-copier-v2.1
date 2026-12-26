@@ -18,6 +18,10 @@
 #   --description-file=PATH  The description, from a one-line file under the CwF
 #                        scratch directory (CWF::Common::read_free_text_file);
 #                        removed on success. Exactly one of the two forms.
+#   --out-of-order-reason-file=PATH  Why a subtask is created out of order (its parent's
+#                        planning open, or another subtask under way), from a one-line
+#                        file like --description-file's. Recorded in the subtask's a-
+#                        when it is needed; removed on success either way.
 #   --baseline-commit=SHA Optional; defaults to HEAD (resolved internally). 40-char git SHA
 #                        recorded in a-task-plan.md as the anchor for security-review
 #                        changeset construction. Explicit values pass through verbatim.
@@ -42,6 +46,8 @@
 #   4 - Refused by the task stack rule (CWF::TaskStack::create_allowed): a
 #       top-level task needs an empty stack, a subtask its parent on top. No
 #       task directory is created.
+#   5 - The subtask is out of order and no reason was given
+#       (CWF::SubtaskGate::out_of_order). No task directory is created.
 #
 # Warnings:
 #   [CWF] WARNING: an entry in .cwf/templates/<type>/ that is not a valid phase
@@ -62,11 +68,12 @@ use CWF::TaskPath qw(validate get_parent resolve_any format_branch format_dirnam
                      enumerate_tasks trap_unreadable diag_path);
 use CWF::WorkflowFiles qw(load_config phase_entry_name phase_stem_of duplicate_phase_letters);
 use CWF::Common qw(generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section
-                   read_free_text_file printable $LINE_BREAKING);
+                   read_free_text_file record_free_text_ok printable $LINE_BREAKING);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
 # CWF::Validate::Templates exports one of its own.
 use CWF::Validate::Templates qw(classify_entry);
 use CWF::TaskStack ();
+use CWF::SubtaskGate ();
 use CWF::IO qw(display init_script read_text write_text);
 init_script();
 
@@ -109,6 +116,8 @@ sub parse_parameters {
             $params{description} = $1;
         } elsif ($arg =~ /\A--description-file=(.+)\z/s) {
             $params{description_file} = $1;
+        } elsif ($arg =~ /\A--out-of-order-reason-file=(.+)\z/s) {
+            $params{reason_file} = $1;
         } elsif ($arg =~ /\A--baseline-commit=(.+)\z/s) {
             $params{baseline_commit} = $1;
         } elsif ($arg =~ /\A--format=(.+)\z/s) {
@@ -140,6 +149,18 @@ sub parse_parameters {
             (my $err = $@) =~ s/\n\z//;
             die_msg($err);
         }
+    }
+
+    if (exists $params{reason_file}) {
+        my $flag = '--out-of-order-reason-file';
+        $params{reason} = eval { read_free_text_file($params{reason_file}, flag => $flag, single_line => 1) };
+        unless (defined $params{reason}) {
+            (my $err = $@) =~ s/\n\z//;
+            die_msg($err);
+        }
+        die_msg("$flag: the reason must be one line of at most $CWF::Common::MASKED_FREE_TEXT_MAX bytes, "
+              . 'with no invisible characters, code fence or HTML comment')
+            unless record_free_text_ok($params{reason});
     }
 
     for my $required (qw(task_type task_num description)) {
@@ -208,6 +229,9 @@ Parameters:
   --description=DESC   Task description (slugified)
   --description-file=PATH  The description, read verbatim from a one-line UTF-8
                        file under the CwF scratch directory; removed on success
+  --out-of-order-reason-file=PATH  Why a subtask is created before its parent's
+                       planning is finished, or beside another subtask; a one-line
+                       file like the one above. Needed only then (exit 5).
   --baseline-commit=SHA Optional; defaults to HEAD (resolved internally). 40-char git SHA
                        recorded in a-task-plan.md as the anchor for security-review
                        changeset construction. Explicit values pass through verbatim.
@@ -223,6 +247,8 @@ Exit codes:
   1 - Invalid arguments
   2 - Not found
   3 - Permission error
+  4 - Refused by the task stack rule
+  5 - A subtask out of order, and no reason given
 USAGE
     return;
 }
@@ -804,9 +830,52 @@ sub splice_standing_requirements {
     return join '', @lines;
 }
 
+# Refuse a subtask that is out of order, unless there is a reason to record.
+# Returns the reason to record, or undef when the subtask is in order. Runs
+# before anything is written.
+sub order_preflight {
+    my ($params, $templates) = @_;
+    return undef unless $params->{task_num} =~ /\./;
+
+    my $why = eval { [ CWF::SubtaskGate::out_of_order($params->{task_num}, task_root()) ] }
+        or refuse_create('cannot judge whether the subtask is in order: ' . trap_unreadable($@));
+    unless (@$why) {
+        warn_msg("subtask $params->{task_num} is in order: the reason is not needed and is not recorded")
+            if defined $params->{reason};
+        return undef;
+    }
+
+    my $what = "subtask $params->{task_num} is out of order:\n" . join('', map { "  - $_\n" } @$why);
+    unless (defined $params->{reason}) {
+        print STDERR "[CWF] ERROR: $what"
+            . "Finish the parent's plans first, then do its subtasks in turn: "
+            . ".cwf/docs/workflow/decomposition-guide.md\n"
+            . "If there is a strong benefit in creating it now, write the benefit to a file, as one line, and pass\n"
+            . "  --out-of-order-reason-file=<path>\n"
+            . "Task not created.\n";
+        exit 5;
+    }
+
+    # Checked here, because copy_templates finds out only after it has written.
+    my ($plan) = grep { $_->{wf_file} eq 'a-task-plan.md' } @$templates;
+    my ($text) = $plan ? read_text($plan->{pool_file}) : ();
+    refuse_create('the reason cannot be recorded: the a-task-plan.md template is missing '
+                . 'or has no usable "## Task Reference" section')
+        unless defined $text && defined reason_index([ split /^/, $text ]);
+    warn_msg($what . 'Creating it all the same; the reason goes in its a-task-plan.md.');
+    return $params->{reason};
+}
+
+# Where the reason's line goes: after the last field of "## Task Reference".
+sub reason_index {
+    my ($lines) = @_;
+    my $loc = CWF::WorkflowFiles::task_reference_locate($lines, qr/^- \*\*Out-of-order Reason\*\*:/);
+    return defined $loc->{cut} ? undef : $loc->{insert};
+}
+
 # Copy templates to destination with variable substitution
 sub copy_templates {
-    my ($templates, $dest, $vars, $standing) = @_;
+    my ($templates, $dest, $vars, $standing, $reason) = @_;
 
     my @created;
     my @overwritten;
@@ -850,6 +919,13 @@ sub copy_templates {
         # Then, and only then, splice the standing requirements in.
         $content = splice_standing_requirements($content, $standing, $dest_file)
             if $standing && $filename eq 'b-requirements-plan.md';
+
+        # After the substitution, so that nothing in the reason reads as a variable.
+        if (defined $reason && $filename eq 'a-task-plan.md') {
+            my @lines = split /^/, $content;
+            splice @lines, reason_index(\@lines), 0, "- **Out-of-order Reason**: $reason\n";
+            $content = join '', @lines;
+        }
 
         # Check if file exists (for idempotency tracking)
         my $exists = -f $dest_file;
@@ -952,15 +1028,16 @@ sub main {
         print STDERR "[CWF] ERROR: $@";
         exit 4;
     }
+    my $reason = order_preflight(\%params, \@templates);
     my %variables = compute_variables(\%params, \@templates);
     # Before copy_templates, which creates the destination directory: every
     # standing-requirements failure must abort with no task on disk.
     my $standing = standing_requirements_preflight(\@templates, $templates_dir);
-    my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $standing);
+    my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $standing, $reason);
     output_results(\%params, $created, $overwritten, $variables{branchName});
     # One-shot: a left-over file would be the next task's description.
-    if (exists $params{description_file} && !unlink $params{description_file}) {
-        warn_msg("template-copier: could not remove " . printable($params{description_file}) . ": $!");
+    for my $file (grep { defined } @params{qw(description_file reason_file)}) {
+        unlink $file or warn_msg("template-copier: could not remove " . printable($file) . ": $!");
     }
     return;
 }

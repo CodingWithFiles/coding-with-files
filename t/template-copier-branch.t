@@ -36,12 +36,12 @@ sub make_repo {
     system('chmod', '-R', 'u+w', "$repo/.cwf") == 0 or die "chmod: $?";
     # Not this checkout's task stack: creation checks it (Task 283.2).
     unlink "$repo/.cwf/task-stack", "$repo/.cwf/task-stack.lock";
-    make_path("$repo/implementation-guide/7-chore-parent");
+    make_path("$repo/implementation-guide");
     # At the pool's version: a subtask is refused under any other (Task 302.6).
     require CWF::WorkflowFiles;
-    CWFTest::Fixtures::write_file("$repo/implementation-guide/7-chore-parent/a-task-plan.md",
-        "# parent\n\n## Task Reference\n- **Template Version**: "
-            . CWF::WorkflowFiles::pool_version() . "\n");
+    local $CWFTest::Fixtures::CHAIN_VERSION = CWF::WorkflowFiles::pool_version();
+    CWFTest::Fixtures::close_planning($_)
+        for CWFTest::Fixtures::create_task_chain("$repo/implementation-guide", '7-chore-parent');
     system('cp', "$LIVE/implementation-guide/cwf-project.json",
            "$repo/implementation-guide/cwf-project.json") == 0 or die "cp config: $?";
     return $repo;

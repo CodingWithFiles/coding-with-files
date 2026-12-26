@@ -40,7 +40,7 @@ allowed-tools:
 - **Avoid**: Design rationale, business requirements, deployment strategies
 - Workflow: Patterns first → Test → Minimal impl → Refactor green → Commit explains "why"
 
-**Step 7**: Check decomposition signals. See `.cwf/docs/workflow/decomposition-guide.md`.
+**Step 7**: Check decomposition signals, and fill in `## Planned Subtasks`: the subtasks in order, or `none`. The exec phases wait for them. See [parent first, then subtasks in turn](../../../.cwf/docs/workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn).
 
 **Step 8**: Plan review. Read `.cwf/docs/skills/plan-review.md` and follow the plan review procedure for plan type `implementation`. Finish the plan before the round, then commit it first: `.cwf/scripts/command-helpers/cwf-seal work <task-num> d --co-developed-by='<Model> <model-id>'` (name a new file with `--add=<path>`); the producer refuses `uncommitted` work under review. An edit after the round refuses closure (`work changed since the last review or waiver`) until a fix round re-reviews it.
 
@@ -60,9 +60,9 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `d-implementation-plan.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`, or do as its `Next subtask: …` line says; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to design if implementation reveals gaps
-- **Alt**: Create subtasks if too complex
+- **Alt**: If too complex, list the subtasks under `## Planned Subtasks`; they are created after `e-`
 
 ## Success Criteria
 - [ ] Implementation file opened and updated

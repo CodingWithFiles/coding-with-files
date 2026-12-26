@@ -87,7 +87,7 @@ create no directory and check out no branch.
 - Slug: the script slugifies the description file's text verbatim (lowercase, spaces to hyphens, remove special chars) and rejects overlong descriptions (>50 chars) with `[CWF] ERROR:`. Do not pre-truncate.
 - The script builds the directory; do not compose it yourself:
   - Top-level: `implementation-guide/<num>-<type>-<slug>/`
-  - Subtask: nested inside parent directory (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`)
+  - Subtask: nested inside parent directory (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`). Use `/cwf-new-subtask` for one: it says when a subtask may be created
 
 ### 3. Copy Template Files
 

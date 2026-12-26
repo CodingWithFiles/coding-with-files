@@ -32,7 +32,9 @@ a reused gap, since the number becomes a release-tag and branch-name component.
 ### `/cwf-new-subtask <parent-num> <num> [<type>] "description"`
 Create a nested subtask inside an existing task, inheriting parent context via
 structural maps. The subtask directory nests under the parent (e.g. task `1.1` →
-`implementation-guide/1-feature-parent/1.1-bugfix-slug/`).
+`implementation-guide/1-feature-parent/1.1-bugfix-slug/`). Finish the parent's plans first, then do its
+subtasks one at a time; creating one out of that order needs a reason
+([the order](.cwf/docs/workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn)).
 
 ### `/cwf-delete-task <task-num> [--force]`
 Delete the most-recently-created task (the reverse of `/cwf-new-task`). Refuses to
@@ -139,6 +141,7 @@ closure reads only seal commits; see the glossary's [seal](.cwf/docs/glossary.md
 
 1. **Set up**: `/cwf-init`
 2. **Create a task**: `/cwf-new-task 1 feature "major feature"`
-3. **Decompose** (if the decomposition signals fire): `/cwf-new-subtask 1 1.1 "first component"`
-4. **Work the phases** in order: `/cwf-task-plan 1` → `/cwf-requirements-plan 1` → … → `/cwf-retrospective 1`
-5. **Track progress**: `/cwf-status` and `/cwf-extract` as needed
+3. **Plan it**: `/cwf-task-plan 1` → `/cwf-requirements-plan 1` → … → `/cwf-testing-plan 1`
+4. **Do its subtasks**, if the plan lists any, one at a time: `/cwf-new-subtask 1 1.1 "first component"`, through to its merge, then the next
+5. **Carry it out**: `/cwf-implementation-exec 1` → … → `/cwf-retrospective 1`
+6. **Track progress**: `/cwf-status` and `/cwf-extract` as needed

@@ -14,7 +14,7 @@ use FindBin;
 use Cwd qw(abs_path);
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(create_git_repo write_file read_file run_cmd repo_root);
+use CWFTest::Fixtures qw(create_git_repo create_task_chain write_file read_file run_cmd repo_root);
 use CWF::TaskPath qw(resolve_any);
 use JSON::PP ();
 
@@ -29,12 +29,12 @@ sub make_repo {
     system('cp', '-a', "$LIVE/.cwf", "$repo/.cwf") == 0 or die "cp .cwf: $?";
     system('chmod', '-R', 'u+w', "$repo/.cwf") == 0 or die "chmod: $?";
     unlink "$repo/.cwf/task-stack", "$repo/.cwf/task-stack.lock";
-    make_path("$repo/implementation-guide/7-chore-parent");
+    make_path("$repo/implementation-guide");
     # At the pool's version: a subtask is refused under any other (Task 302.6).
     require CWF::WorkflowFiles;
-    write_file("$repo/implementation-guide/7-chore-parent/a-task-plan.md",
-               "# parent\n\n## Task Reference\n- **Template Version**: "
-             . CWF::WorkflowFiles::pool_version() . "\n");
+    local $CWFTest::Fixtures::CHAIN_VERSION = CWF::WorkflowFiles::pool_version();
+    CWFTest::Fixtures::close_planning($_)
+        for create_task_chain("$repo/implementation-guide", '7-chore-parent');
     my $cfg = JSON::PP->new->decode(read_file("$LIVE/implementation-guide/cwf-project.json") // die "cwf-project.json: $!");
     $edit->($cfg) if $edit;
     write_file("$repo/implementation-guide/cwf-project.json", JSON::PP->new->pretty->encode($cfg));

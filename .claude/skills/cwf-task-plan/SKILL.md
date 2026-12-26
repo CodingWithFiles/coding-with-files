@@ -39,8 +39,8 @@ allowed-tools:
 **Step 8**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `a-task-plan.md`
 
 **Step 9 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
-- **Alt**: Create subtasks if decomposition triggered → `/cwf-new-subtask`
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`, or do as its `Next subtask: …` line says; if it names none, report its line to the user — do not guess a successor
+- **Alt**: If decomposition triggered, go on planning, and list the subtasks in `d-implementation-plan.md`: [parent first, then subtasks in turn](../../../.cwf/docs/workflow/decomposition-guide.md#parent-first-then-subtasks-in-turn)
 - **Alt**: Request clarification if planning reveals missing context
 - **Alt**: Recommend spike if risks too high
 

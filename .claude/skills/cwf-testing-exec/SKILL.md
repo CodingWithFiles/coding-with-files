@@ -212,7 +212,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`, and only paths outside the exec chain besides, as [Script (primary method)](../../../.cwf/docs/skills/checkpoint-commit.md#script-primary-method) names them.
 
 **Step 10 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`, or do as its `Next subtask: …` line says; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Bug fixes, added tests and plan revisions found during g- go into g-'s own work: a closed phase refuses a second checkpoint (`already closed`), so commit them with g-'s `cwf-seal work` and let its round review them
 
 ## Success Criteria

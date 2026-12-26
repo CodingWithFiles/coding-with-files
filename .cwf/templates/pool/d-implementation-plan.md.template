@@ -17,6 +17,9 @@ Implement {{description}} following the approved design and requirements.
 - **Expected size**: <n | unknown: reason>
 - **Existing code (from a-)**: <chore and hotfix only: each a- item: stays | changes | goes — trade-off; other types write "see c-">
 
+## Planned Subtasks
+<none | one line per subtask, in order: - {{taskNum}}.1: what it covers>
+
 ## Workflow
 Patterns first → Test → Minimal impl → Refactor green → Commit message explains "why"
 

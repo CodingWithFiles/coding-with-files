@@ -58,6 +58,8 @@ Tasks should be decomposed into subtasks when any 2+ of these signals trigger:
 - **Risk**: Contains high-risk components needing isolation
 - **Independence**: Parts can be worked on separately without coordination
 
+The parent's plans come first, then its subtasks one at a time, then its exec: see [Parent First, Then Subtasks in Turn](decomposition-guide.md#parent-first-then-subtasks-in-turn).
+
 Decomposition creates hierarchical task structure (1 → 1.1 → 1.1.1) where each subtask inherits parent context but has focused scope. Context inheritance via structural maps (not full file reads) provides token efficiency while preserving LLM agency.
 
 ## Dynamic Workflow Transitions

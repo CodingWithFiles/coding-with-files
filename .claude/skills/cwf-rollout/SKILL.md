@@ -39,7 +39,7 @@ allowed-tools:
 **Step 7**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `h-rollout.md`
 
 **Step 8 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`, or do as its `Next subtask: …` line says; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Execute rollback if issues detected
 - **Alt**: Extend monitoring if uncertainty remains
 

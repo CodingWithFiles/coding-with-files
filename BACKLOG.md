@@ -10144,21 +10144,6 @@ Either way, check the install manifest for the file and the skill.
 
 **Impact is limited.** A malicious source already controls the code that runs at install, and INSTALL says a pass shows the copy is intact, not that the source is genuine. The gap is that the guard promises more than it checks. INSTALL now notes that a chain of links is not caught; drop that caveat when this ships.
 
-## Task: Subtask gate passes vacuously before planned subtasks exist
-
-### UID: Y3nOSQLVJ5h1n1HWdD_iXg
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 302
-
-`workflow-manager gate --phase=f` refuses a parent's exec only while an **existing** child subtask is non-terminal (`CWF::SubtaskGate::nonterminal_children`). A parent whose `d-` plans subtasks that have not been created yet has no children, so the gate passes vacuously, and `workflow-manager control` after `e-` names `/cwf-implementation-exec` rather than subtask creation.
-
-Seen in Task 302: `d-` plans five subtasks (302.1–302.5), none created, and `gate --task-num=302 --phase=f` exited 0. The owner caught it before f- ran.
-
-Subtasks are created in sequence (each branches from the previous one's tip, and the task stack requires the parent on top), so the same vacuous pass recurs between subtasks: after 302.n is terminal and before 302.n+1 exists, the parent gate is open again.
-
-Shape to decide: the gate (and `control`) need a record of the **planned** subtask set, written by code from `d-`'s Subtasks table (deterministic process, per the owner's process-in-code rule), and must refuse while any planned subtask is absent or non-terminal.
-
 ## Task: Support phase-revert skill calls across the task hierarchy (child to parent, parent to child)
 
 ### UID: _83VJY4F9aJ88gldAd56gg

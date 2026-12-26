@@ -112,6 +112,7 @@ subtest 'a new task, and a subtask of it, are at the pool version' => sub {
     is($rc, 0, 'top-level task created') or diag $err;
     is(CWF::TaskPath::detect_format("$ig/7-feature-fresh"), $POOL, "top-level task is v$POOL");
     stack($repo, '7-feature-fresh');
+    CWFTest::Fixtures::close_planning("$ig/7-feature-fresh");
     ($rc, undef, $err) = create($repo, '7.1', 'child', 'feature');
     is($rc, 0, 'subtask created') or diag $err;
     is(CWF::TaskPath::detect_format("$ig/7-feature-fresh/7.1-feature-child"), $POOL, "subtask is v$POOL");

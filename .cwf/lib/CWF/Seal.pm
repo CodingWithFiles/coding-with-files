@@ -595,9 +595,11 @@ sub find_squash {
                                 : 'no previous task closed before this one (no squash commit in its history)');
 }
 
-# The D2 mark of a candidate: ($num, $task_dir_rel) or (undef, $why).
+# The D2 mark of a candidate: ($num, $task_dir_rel) or (undef, $why). $rel: take
+# only that directory, which a subtask's is inside its parent's. A review's start
+# passes none: only a top-level task's squash starts the next task.
 sub _squash_mark {
-    my ($root, $sha) = @_;
+    my ($root, $sha, $rel) = @_;
     my ($parents, $msg) = _git($root, 'log', '-1', '--format=%P%n%B', $sha) =~ /\A([^\n]*)\n(.*)\z/s;
     my ($num) = $msg =~ /\ATask ($CWF::TaskPath::TASK_NUM_RE): \S/
         or return (undef, 'its subject is not "Task <num>: <title>"');
@@ -608,8 +610,9 @@ sub _squash_mark {
         my @seg = split m{/}, $p;
         for my $i (0 .. $#seg - 1) {
             my ($n) = CWF::TaskPath::parse_dirname($seg[$i]) or next;
-            last unless $n eq $num;
             my $dir = join('/', @seg[0 .. $i]);
+            next if defined $rel && $dir ne $rel;
+            last if !defined $rel && $n ne $num;
             # The path goes into glob pathspecs, from a commit anyone can write.
             return (undef, 'its task path contains a glob character') if $dir =~ /[*?\[\]\\]/;
             # Added by this commit, not a file added to a task that already existed.
@@ -860,7 +863,7 @@ sub _closed_by_squash {
     return 0 if !@$c || $c->[-1][0] ne $origin
         || defined CWF::TaskLayout::checkpoint_stem($num, $c->[-1][1])
         || List::Util::any { $_->[1] =~ /\ATask \Q$num\E: / } @$c[0 .. $#$c - 1];
-    return 0 unless ((_squash_mark($root, $origin))[0] // '') eq $num;
+    return 0 unless ((_squash_mark($root, $origin, $rel))[0] // '') eq $num;
     my $j = blob_at($root, $origin, "$rel/j-retrospective.md") // return 0;
     return CWF::TaskState::status_of_lines([split /^/m, $j]) eq 'Finished' ? 1 : 0;
 }

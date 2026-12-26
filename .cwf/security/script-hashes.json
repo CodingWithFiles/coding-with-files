@@ -78,6 +78,11 @@
       "permissions" : "0400",
       "sha256" : "ffff0a831e837170e1bdde37eeabbb8a9d678493f897f28f7ef5d353e99eb54e"
     },
+    "workflow-doc-decomposition-guide" : {
+      "path" : ".cwf/docs/workflow/decomposition-guide.md",
+      "permissions" : "0400",
+      "sha256" : "69e039d8a54ec9168637b1858b0facddbaf747f61e0ab97485e02e995d7635d0"
+    },
     "workflow-doc-phases" : {
       "path" : ".cwf/docs/workflow/phases.md",
       "permissions" : "0400",
@@ -96,7 +101,7 @@
     "workflow-doc-phases-implementation-planning" : {
       "path" : ".cwf/docs/workflow/phases/implementation-planning.md",
       "permissions" : "0400",
-      "sha256" : "897ddb752e278c8efe24a9ed120a0fb66f74eed49db8dadfc42ed0740de5d0bf"
+      "sha256" : "25827ab1afa69f294799d8cf6bf38965d563cf9a91465517021879d950da37ab"
     },
     "workflow-doc-phases-maintenance" : {
       "path" : ".cwf/docs/workflow/phases/maintenance.md",
@@ -106,12 +111,12 @@
     "workflow-doc-phases-planning" : {
       "path" : ".cwf/docs/workflow/phases/planning.md",
       "permissions" : "0400",
-      "sha256" : "e17ba3fe9cabcd76714d641f90651dac18587284e868a5b6a9e6f13b90127900"
+      "sha256" : "5052692fdd97b0a458d79acad4e433ed0516fc241ce0f1679e18632e22bd021c"
     },
     "workflow-doc-phases-requirements" : {
       "path" : ".cwf/docs/workflow/phases/requirements.md",
       "permissions" : "0400",
-      "sha256" : "f8f28daa5b0f6136a7e180a6104157c196e92a50359c11a701d6c7df5ca074ae"
+      "sha256" : "0ca0ca643073cf9d2e73cd1479341d0b61dc8afda54efd8fd5e73e3cafebaec7"
     },
     "workflow-doc-phases-retrospective" : {
       "path" : ".cwf/docs/workflow/phases/retrospective.md",
@@ -131,7 +136,7 @@
     "workflow-doc-phases-testing-planning" : {
       "path" : ".cwf/docs/workflow/phases/testing-planning.md",
       "permissions" : "0400",
-      "sha256" : "d2992c069dcbc0423b55d5fa3268fb719b169095fef4c588dda8c174ed2f40c2"
+      "sha256" : "95c43a921bfbeb425e6bb7bafb272c43bfde0639476250f53db0e1a72710bbfe"
     },
     "rule-owner-questions" : {
       "path" : ".claude/rules/cwf-owner-questions.md",
@@ -271,12 +276,12 @@
     "helper-reference-cwf-markdown-reader" : {
       "path" : ".cwf/docs/reference/cwf-markdown-reader.md",
       "permissions" : "0400",
-      "sha256" : "79311326128807599bb7229e2fe00f1e73d19173c551e6a35062a8d7d4fdaf37"
+      "sha256" : "0ba50def30bd97abecc65cabae9c7a080dce49bb030d584ccdf696c646ffec8a"
     },
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "25c52a470af13ae78df67051d017d29053ed063de28a7cff3157c727e08a0c2a"
+      "sha256" : "1bbb355cb9bce811f67a8973fa2b74ab36be053ec22ba747b37305eda1d7c120"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -382,7 +387,7 @@
     },
     "CWF::Seal" : {
       "path" : ".cwf/lib/CWF/Seal.pm",
-      "sha256" : "1f5c8dcc68df82e2ef7c16fea295dd0893a66405c83063df750999b507d6c29a"
+      "sha256" : "aa892bfa14643890e06d7ed6d97a62aaa93854c9220a9e9ba4375dffafacade7"
     },
     "CWF::StatusAggregator::Core" : {
       "path" : ".cwf/lib/CWF/StatusAggregator/Core.pm",
@@ -390,7 +395,7 @@
     },
     "CWF::SubtaskGate" : {
       "path" : ".cwf/lib/CWF/SubtaskGate.pm",
-      "sha256" : "bc764bafef55a4dc606d0d03c85b9b2aabcc5ec65f0e1db59fff3cf556196f25"
+      "sha256" : "4106826fb03284523283e03458e393c5947c9ecc3cb6f5bf923b8e6ec51ef575"
     },
     "CWF::TaskContextInference" : {
       "path" : ".cwf/lib/CWF/TaskContextInference.pm",
@@ -820,7 +825,7 @@
     "template-copier-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/template-copier-v2.1",
       "permissions" : "0700",
-      "sha256" : "12b05d33aa4b517f5845968356dd4aa472f69d27cfc508d0ce86d02fbd5c94b0"
+      "sha256" : "fa72c66b93fe8f5ad750a396e05ce06808c87ebadad7961434f3876d06fbda0e"
     },
     "userpromptsubmit-context-inject" : {
       "path" : ".cwf/scripts/hooks/userpromptsubmit-context-inject",
@@ -835,7 +840,7 @@
     "workflow-manager.d/control" : {
       "path" : ".cwf/scripts/command-helpers/workflow-manager.d/control",
       "permissions" : "0500",
-      "sha256" : "7e15f4779e3d00abdf3bcc04f53d8d8bdb286801e5fec9f01e07ba65324ed679"
+      "sha256" : "188ddc239d78f18e1017757b472578b1159669768100526ee3d26ab389e8cc62"
     },
     "workflow-manager.d/gate" : {
       "path" : ".cwf/scripts/command-helpers/workflow-manager.d/gate",

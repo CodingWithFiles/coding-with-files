@@ -239,7 +239,7 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `f-implementation-exec.md`, and only paths outside the exec chain besides, as [Script (primary method)](../../../.cwf/docs/skills/checkpoint-commit.md#script-primary-method) names them.
 
 **Step 10 (Next Steps)**:
-- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
+- **Primary**: Run the skill `workflow-manager control` names (`Next phase: …`) with `<task-num>`, or do as its `Next subtask: …` line says; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Document blockers, update status to "Blocked"
 - **Alt**: Plan revisions found during f- go into the current phase's work: a closed plan phase refuses a second checkpoint (`already closed`), so commit the plan edit with this phase's `cwf-seal work` and let its round review it
 

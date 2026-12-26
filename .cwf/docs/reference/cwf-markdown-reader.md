@@ -385,6 +385,7 @@ on each.
 | `.cwf/lib/CWF/Common.pm` (`md_section`) | **unchanged by delegation** — shells out to the reader | **unchanged, with reason** (below) |
 | `.cwf/lib/CWF/SecurityReview.pm` (`_read_verdict`, `_findings_list`; was in `security-review-classify`) | **unchanged, with reason** — deliberately independent; since Task 305 the count check skips any backtick or tilde fence by the same length rule | **its own, with reason** (Task 305) — `## Findings` runs from that level-2 heading to the next heading of level 2 or above, outside fences; only its top-level `<n>. **` lines are counted. Independent of `heading_extent` for the same trust-boundary reason |
 | `.cwf/scripts/command-helpers/security-review-changeset` (`read_verdicts`) | **unchanged, with reason** (below) | **lens terminator widened** (Task 275.3) to any heading, `\A[ ]{0,3}#{1,6}(?:[ \t]\|\z)`, matching `_collect_review_states`; not converged, for the independence reason below |
+| `.cwf/lib/CWF/SubtaskGate.pm` (`planned_subtasks`) | **converged** (Task 344) — `fence_map`; a heading found only inside a fence, closed or not, is an error, never "no section" | **converged** — `headings` + `heading_extent` |
 | `.cwf/lib/CWF/ContextInheritance/Core.pm` and the two script copies | **converged** (Task 275.3) — the scripts' copies deleted; Core is an adapter over `headings` | **converged** — `heading_extent` |
 
 `cwf-markdown-reader` was the **oracle** until Task 275.3, and stayed unconverged

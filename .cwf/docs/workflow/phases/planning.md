@@ -77,5 +77,5 @@ and survives that change.
 
 **Transition Triggers**:
 - **Primary → Requirements**: Planning complete, objectives clear
-- **Alternative → Decomposition**: 2+ decomposition signals triggered, create subtasks
+- **Alternative → Decomposition**: 2+ decomposition signals triggered: go on planning, plan subtasks, and list them in `d-implementation-plan.md` ([the order](../decomposition-guide.md#parent-first-then-subtasks-in-turn))
 - **Alternative → Clarification**: Objectives unclear, request user input
