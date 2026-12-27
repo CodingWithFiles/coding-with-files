@@ -3750,6 +3750,281 @@ subtest 'TC-1.9: a configured filter no path uses is not refused' => sub {
     unlike($err, qr/clean-filter-configured/, 'no refusal');
 };
 
+# --- Task 345: every changed line of text is shown and counted ---------------
+# An e_repo whose window starts after %files were committed.
+sub window_repo {
+    my (%files) = @_;
+    my ($repo, undef, $task_dir) = e_repo();
+    commit_files($repo, %files);
+    my $start = git_out($repo, 'rev-parse', 'HEAD');
+    my $plan = "$task_dir/a-task-plan.md";
+    put($plan, CWFTest::Fixtures::must_read_text($plan) =~ s/^(- \*\*Baseline Commit\*\*: ).*$/$1$start/mr);
+    git_in($repo, 'commit', '-q', '-am', 'the window starts here');
+    return $repo;
+}
+
+sub u16 { return join '', map { "$_\0" } split //, $_[0] }
+
+sub production_of { return $_[0] =~ /\((\d+) production\)/ ? $1 : undef }
+
+subtest 'TC-345-4: no attribute, size limit or replacement object hides a changed line' => sub {
+    my $attrs = sub { my ($line) = @_; return sub { put("$_[0]/.git/info/attributes", "$line\n") } };
+    my @routes = (
+        [ 'nothing hidden', {}, sub { } ],
+        [ 'committed -diff',  { '.gitattributes' => "t.txt -diff\n" },  sub { } ],
+        [ 'committed binary', { '.gitattributes' => "t.txt binary\n" }, sub { } ],
+        [ 'a configured driver', { '.gitattributes' => "t.txt diff=d\n" },
+          sub { git_in($_[0], 'config', 'diff.d.binary', 'true') } ],
+        [ "the git directory's attributes", {}, $attrs->('t.txt -diff') ],
+        [ 'core.attributesFile', {}, sub {
+              put("$_[0]/.git/other-attributes", "t.txt -diff\n");
+              git_in($_[0], 'config', 'core.attributesFile', "$_[0]/.git/other-attributes") } ],
+        [ 'core.bigFileThreshold', {}, sub { git_in($_[0], 'config', 'core.bigFileThreshold', '1') } ],
+        [ 'a replacement object', {}, sub {
+              git_in($_[0], 'replace', blob_at($_[0], 'HEAD', 't.txt'), blob_at($_[0], 'HEAD~2', 't.txt')) } ],
+    );
+    my $expected;
+    for my $r (@routes) {
+        my ($name, $base, $hide) = @$r;
+        my $repo = window_repo('t.txt' => "old line\n", %$base);
+        commit_files($repo, 't.txt' => "new line\n");
+        $hide->($repo);
+        my ($out, $err, $rc) = run_helper($repo);
+        is($rc, 0, "$name: exit 0") or diag $err;
+        like(changeset_of($out), qr/^-old line\n\+new line$/m, "$name: the lines are shown");
+        $expected //= production_of($err);
+        is(production_of($err), $expected, "$name: and counted");
+    }
+};
+
+subtest 'TC-345-5: a file marked -diff counts toward the cap' => sub {
+    my $repo = window_repo('.gitattributes' => "big -diff\n");
+    commit_files($repo, 'big' => join('', map { "line $_\n" } 1 .. 40));
+    my ($out, $err, $rc) = run_helper($repo, '--max-lines=20');
+    is($rc, 2, 'over the cap') or diag $err;
+};
+
+subtest 'TC-345-6: a file that is not text is one line, and named as not shown' => sub {
+    my $repo = window_repo('t.txt' => "old\n");
+    commit_files($repo, 't.txt' => "new\nBinary files a/x and b/x differ\n");
+    my ($clean) = run_helper($repo);
+    unlike(block_of($clean), qr/^\# note not-shown/m, 'no such file, no note');
+    commit_files($repo, 'blob' => "\0SECRET-BYTES\n");
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'exit 0') or diag $err;
+    my $cs = changeset_of($out);
+    is(scalar(() = $cs =~ /^Binary files .*blob differ$/mg), 1, 'one line');
+    unlike($cs, qr/SECRET-BYTES/, 'none of its bytes');
+    like(block_of($out), qr/^\# note not-shown 1$/m, 'the block counts it');
+    like(block_of($out), qr/^\#   \(not-shown: .*$/m, 'and its legend says what that means');
+};
+
+subtest 'TC-345-7: a file the project marks as text is shown and counted' => sub {
+    my %u16 = ('a.u' => u16("old\n"), "t\tab.u" => u16("old\n"));
+    my $repo = window_repo('.gitattributes' => "*.u diff\n", %u16);
+    my (undef, $before) = run_helper($repo);
+    commit_files($repo, map { ($_ => u16("new\n")) } keys %u16);
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'exit 0') or diag $err;
+    is(scalar(() = changeset_of($out) =~ /^\0?\+n\0e\0w\0$/mg), 2, 'both files show their lines');
+    unlike(changeset_of($out), qr/^(?:Binary files|\# note not-shown)/m, 'and neither is named as not shown');
+    is(production_of($err) - production_of($before), 4, 'and both are counted');
+};
+
+# Refused: exit 1, $why on stderr, no changeset, live index unchanged.
+sub refused_ok {
+    my ($repo, $why, $name) = @_;
+    my $live = index_sha($repo);
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 1, "$name: exit 1");
+    like($err, $why, "$name: the file is named");
+    is(out_path($out), undef, "$name: no changeset");
+    is(index_sha($repo), $live, "$name: live index unchanged");
+    return $err;
+}
+
+subtest 'TC-345-8: a conversion that hides a committed change refuses the round' => sub {
+    my $hidden = sub { qr/^security-review-changeset: conversion-hides-change \Q$_[0]\E$/m };
+    # Each change is committed first and the conversion turned on after it.
+    my $attrs = sub { my ($repo, $line) = @_; put("$repo/.git/info/attributes", "$line\n") };
+
+    my $repo = window_repo('f' => "old\n");
+    commit_files($repo, 'f' => "new\n");
+    $attrs->($repo, 'f filter=back');
+    git_in($repo, 'config', 'filter.back.clean', 'echo old');
+    put("$repo/f", "new\nedit\n");
+    refused_ok($repo, qr/^security-review-changeset: clean-filter-configured f back$/m, 'a filter prints the old content');
+
+    $repo = window_repo('f' => "\$Id\$\n");
+    commit_files($repo, 'f' => "\$Id: a hidden change \$\n");
+    $attrs->($repo, 'f ident');
+    put("$repo/f", "\$Id: another \$\n");
+    refused_ok($repo, $hidden->('f'), 'ident');
+
+    $repo = window_repo('f' => "one\ntwo\n");
+    commit_files($repo, 'f' => "one\r\ntwo\r\n");
+    $attrs->($repo, 'f text');
+    put("$repo/f", "one\r\ntwo\n");
+    refused_ok($repo, $hidden->('f'), 'line endings');
+
+    $repo = window_repo('f' => "\$Id\$\nold\n");
+    commit_files($repo, 'f' => "\$Id: a hidden change \$\nnew\n");
+    $attrs->($repo, 'f ident');
+    put("$repo/f", "\$Id: a hidden change \$\nnew\nedit\n");
+    refused_ok($repo, $hidden->('f'), 'one change visible, one hidden');
+};
+
+subtest 'TC-345-9: a round opens when no conversion hides a committed change' => sub {
+    my $opens = sub {
+        my ($repo, $name, $seen) = @_;
+        my ($out, $err, $rc) = run_helper($repo);
+        is($rc, 0, "$name: exit 0") or diag $err;
+        like(changeset_of($out), $seen, "$name: the edit is shown") if $seen;
+    };
+    my $repo = window_repo('f' => "old\n", 'gone' => "g\n");
+    commit_files($repo, 'f' => "new\n");
+    git_in($repo, 'rm', '-q', 'gone');
+    git_in($repo, 'commit', '-q', '-m', 'delete');
+    put("$repo/f", "old\n");
+    put("$repo/gone", "g\n");
+    $opens->($repo, 'a change and a deletion undone');
+
+    $repo = window_repo('.gitattributes' => "f text eol=crlf\n", 'f' => "old\n");
+    commit_files($repo, 'f' => "new\r\n");
+    put("$repo/f", "new\r\nedit\r\n");
+    $opens->($repo, 'a CRLF checkout with an edit', qr/^\+new\n\+edit$/m);
+
+    $repo = window_repo('.gitattributes' => "f working-tree-encoding=UTF-16LE\n", 'f' => u16("old\n"));
+    commit_files($repo, 'f' => u16("new\n"));
+    put("$repo/f", u16("new\nedit\n"));
+    $opens->($repo, 'a working-tree-encoding with an edit', qr/^\+new\n\+edit$/m);
+
+    $repo = window_repo('.gitattributes' => "other filter=cf\n", 'other' => "o\n", 'f' => "old\n");
+    commit_files($repo, 'f' => "new\n");
+    git_in($repo, 'config', 'filter.cf.clean', 'cat');
+    put("$repo/f", "new\nedit\n");
+    $opens->($repo, 'a filter on a file with no change', qr/^\+new\n\+edit$/m);
+
+    # A file the project sets aside is not looked at.
+    $repo = window_repo('implementation-guide/cwf-project.json' => cfg_exclude(review => ['f']), 'f' => "\$Id\$\n");
+    commit_files($repo, 'f' => "\$Id: a hidden change \$\n");
+    put("$repo/.git/info/attributes", "f ident\n");
+    put("$repo/f", "\$Id: another \$\n");
+    $opens->($repo, 'an excluded file with a hidden change');
+};
+
+# The rule matches the file that declares it, and the filter keeps that file off
+# the list the floor is checked against.
+subtest 'TC-345-8b: no exclusion rule spares the configuration from the check' => sub {
+    my $config = 'implementation-guide/cwf-project.json';
+    my $repo = window_repo($config => cfg_exclude(review => ['unused']));
+    put("$repo/.git/old-config", cfg_exclude(review => ['unused']));
+    commit_files($repo, $config => cfg_exclude(review => [$config, 'src/**']));
+    put("$repo/.git/info/attributes", "$config filter=back\n");
+    git_in($repo, 'config', 'filter.back.clean', "cat '$repo/.git/old-config'");
+    put("$repo/$config", cfg_exclude(review => [$config, 'src/**', 'more']));
+    refused_ok($repo, qr/^security-review-changeset: clean-filter-configured \Q$config\E back$/m, 'the configuration');
+};
+
+subtest 'TC-345-18: a replaced start commit does not shorten the list of changed files' => sub {
+    my $repo = window_repo('f' => "old\n");
+    my $start = git_out($repo, 'rev-parse', 'HEAD~1');
+    commit_files($repo, 'f' => "new\n");
+    my $files = sub { (run_helper($repo))[1] =~ /^reviewed (\d+) files/m ? $1 : undef };
+    my $expected = $files->();
+    cmp_ok($expected, '>', 1, 'control: files are listed');
+    git_in($repo, 'replace', $start, 'HEAD');
+    is($files->(), $expected, 'the same number with the replacement');
+};
+
+# An over-cap waiver of f- credits its window's end to a later phase.
+subtest 'TC-345-19: a credit that cannot be measured is declined, and the round opens' => sub {
+    require CWF::TaskState;
+    # Rollout keeps no round of its own, and only a feature task has it.
+    my ($repo, undef, undef, $task_dir) =
+        make_cap_repo(config_json => $CFG_NO_TESTPATHS, baseline => 1, type => 'feature');
+    (my $rel = $task_dir) =~ s{\A\Q$repo\E/}{};
+    # Every reviewed phase needs its file: a missing one declines the credit sooner.
+    commit_files($repo, 'f' => "waived\n",
+                 map { ("$rel/$_" => "# Phase\n\n## Task Reference\n- **Template Version**: 2.1\n") }
+                     'f-implementation-exec.md', 'g-testing-exec.md', 'h-rollout.md');
+    my @run = ($repo, '--phase-stem=rollout');
+    my ($first, $ferr) = run_helper(@run);
+    my $w = waived_window_of($first) // return fail("no window record: $ferr");
+    $w =~ s/ phase h / phase f /;
+    my $exec = "$task_dir/f-implementation-exec.md";
+    CWF::TaskState::code_review_disposition_set($exec, kind => 'halted');
+    CWF::TaskState::code_review_disposition_set($exec, kind => 'waived', window => $w, reason => 'ok');
+    commit_files($repo, 'g' => "later\n");
+    my ($tip) = $w =~ / end ([0-9a-f]{40})/;
+    my $short = substr $tip, 0, 12;
+
+    my ($out, $err, $rc) = run_helper(@run);
+    is($rc, 0, 'control: exit 0') or diag $err;
+    like(block_of($out), qr/^\# credited $short\S* waived from task 1 phase f /m, 'control: the credit is taken')
+        or diag block_of($out);
+
+    local $ENV{PATH} = failing_git(qq(*" --numstat "*$tip*));
+    ($out, $err, $rc) = run_helper(@run);
+    is($rc, 0, 'measurement fails: exit 0') or diag $err;
+    like(block_of($out), qr/^\# credited none probe-failed$/m, 'the credit is declined') or diag block_of($out);
+};
+
+subtest 'TC-345-10: a smudge-only filter refuses, and never runs' => sub {
+    my $repo = window_repo('.gitattributes' => "f filter=sm\n", 'f' => "old\n");
+    commit_files($repo, 'f' => "new\n");
+    my $ran = "$CAPTURE_DIR/smudge-ran." . ++$CAPTURE_SEQ;
+    git_in($repo, 'config', 'filter.sm.smudge', "touch '$ran'; cat");
+    put("$repo/f", "new\nedit\n");
+    refused_ok($repo, qr/^security-review-changeset: clean-filter-configured f sm$/m, 'smudge');
+    ok(!-e $ran, 'the command did not run');
+};
+
+# $PATH with a git stand-in first: exit 128 and a two-line error when the whole
+# command line matches the shell pattern $case, else the real git.
+sub failing_git {
+    my ($case) = @_;
+    my $real = real_git();
+    my $dir = "$CAPTURE_DIR/git-stub." . ++$CAPTURE_SEQ;
+    make_path($dir);
+    put("$dir/git", "#!/bin/sh\ncase \" \$* \" in\n  $case) printf 'fatal: a\\nforged: line\\n' >&2; exit 128 ;;\n"
+                  . "esac\nexec '$real' \"\$@\"\n");
+    chmod 0700, "$dir/git" or die $!;
+    return "$dir:$ENV{PATH}";
+}
+
+subtest 'TC-345-11: a round trip that fails refuses, and prints no raw name or error line' => sub {
+    my $name = "a\nforged: name";
+    my $repo = window_repo($name => "old\n");
+    commit_files($repo, $name => "new\n");
+    put("$repo/$name", "new\nedit\n");
+    for my $step ('cat-file', 'hash-object') {
+        local $ENV{PATH} = failing_git($step eq 'cat-file' ? '*" --filters "*' : '*" hash-object "*');
+        my $err = refused_ok($repo, qr/^security-review-changeset: a\?forged\?\?name: git \Q$step\E exited 128: fatal: a\\x\{a\}forged: line$/m,
+                             "$step fails");
+        unlike($err, qr/^forged:/m, "$step fails: no forged line");
+    }
+};
+
+subtest 'TC-345-12: a HEAD that cannot be read refuses the round' => sub {
+    my $repo = window_repo('f' => "old\n");
+    git_in($repo, 'symbolic-ref', 'HEAD', 'refs/heads/chore/1-unborn');
+    my ($out, $err, $rc) = run_helper($repo, '--task-num=1');
+    is($rc, 1, 'exit 1');
+    is(out_path($out), undef, 'no changeset');
+    like($err, qr/HEAD cannot be read/, 'and says why') or diag $err;
+};
+
+subtest 'TC-345-16: with no directory to compare in, no round opens' => sub {
+    my $repo = window_repo('f' => "old\n");
+    commit_files($repo, 'f' => "new\n");
+    local $ENV{PATH} = failing_git('*" --git-path objects "*');
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 1, 'exit 1');
+    is(out_path($out), undef, 'no changeset');
+    like($err, qr/^security-review-changeset: cannot make the directory to compare in: git rev-parse exited 128$/m, 'and says why');
+};
+
 sub cwf_refs { git_out($_[0], 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/cwf/') }
 
 subtest 'TC-1.10: the keepalive ref keeps E through gc --prune=now' => sub {

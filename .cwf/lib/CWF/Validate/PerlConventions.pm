@@ -197,7 +197,11 @@ our %GIT_Z_CALL_EXEMPT = (
         # The changeset body: a patch is captured and written out whole. Nothing
         # splits a path out of it, and -z would change the diff format the
         # reviewers read.
-        { call => qr/\bcapture_git\s*\(\s*'diff'\s*,\s*'--no-color'\s*,\s*'--no-renames'\s*,\s*'--no-ext-diff'\s*,\s*'--no-textconv'\s*,\s*\$anchor\s*,\s*\$end\s*,\s*'--'\s*,\s*\@CHAIN\s*\)/ },
+        { call => qr/\bcapture_git\s*\(\s*{\s*%\$isolated\s*}\s*,\s*'diff'\s*,\s*'--no-color'\s*,\s*'--no-renames'\s*,\s*'--no-ext-diff'\s*,\s*'--no-textconv'\s*,\s*\$anchor\s*,\s*\$end\s*,\s*'--'\s*,\s*\@CHAIN\s*\)/ },
+    ],
+    '.cwf/scripts/command-helpers/plan-round-resolve' => [
+        # The uncommitted plan change: a patch, written out whole as above.
+        { call => qr/\bcapture_git\s*\(\s*\{\s*%\$opt\s*,\s*chdir\s*=>\s*\$deriv\s*,\s*stderr\s*=>\s*'discard'\s*\}\s*,\s*'diff'\s*,\s*'--no-index'\s*,\s*\@LOG_DIFF_HARDENING\s*,\s*'--'\s*,\s*"head\/\$plan_rel"\s*,\s*"work\/\$plan_rel"\s*\)/ },
     ],
 );
 
@@ -1828,10 +1832,8 @@ sub _find_git_captures {
     # `my @a = ('ls-files', @rest)` and passing @a is not matched; and it must be
     # the FIRST one, so a call leading with `-c <setting>` or `-C <dir>` before the
     # subcommand is not matched either. Neither is signalled. Both shapes exist in
-    # the tree today and neither emits a path list, so they are outside the rule on
-    # the merits — but they are outside it by evasion rather than by an exemption
-    # entry carrying its reason, which is a weaker thing and is said here rather
-    # than left to be discovered.
+    # the tree today, and each that lists paths passes -z — but nothing here
+    # checks that, which is said here rather than left to be discovered.
     my $opt_hash = qr/\{ (?: [^{}] | \{ [^{}]* \} )* \}/x;
     while ($code =~ /(capture_git(?:_soft|_lines)?\s*\(\s*(?:$opt_hash\s*,\s*)?['"](?:$PATH_CMDS)['"][^;]*)(?=;|\z)/sg) {
         push @hits, $1;

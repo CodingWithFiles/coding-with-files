@@ -16,7 +16,7 @@ use File::Basename ();
 use File::Spec ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
-our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL REVIEW_RETENTION run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path run_ledger_lock_path capture_lock_path review_state_parent is_run_id review_lock ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $SESSION_ID_RE $TOOL_USE_ID_RE shell_quote $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
+our @EXPORT_OK = qw(resolve_renamed_flag capture_git json_text git_failed status_records status_record_class printable pinned_git isolated_git_opts mark_text_paths format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent encode_project_dir scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL REVIEW_RETENTION run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path run_ledger_lock_path capture_lock_path review_state_parent is_run_id review_lock ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $SESSION_ID_RE $TOOL_USE_ID_RE shell_quote $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
                     @REVIEW_FAMILIES @GIT_LOCATION_VARS read_free_text_file free_text_refusal_is_content $LINE_BREAKING
                     $INVISIBLE_OR_UNASSIGNED);
 
@@ -477,6 +477,76 @@ sub pinned_git {
     return capture_git({ chdir => $git_root, stderr => 'discard',
                          env => { GIT_GRAFT_FILE => '/dev/null' } },
                        '--no-replace-objects', '--literal-pathspecs', @args);
+}
+
+# isolated_git_opts($git_root) - capture_git options for comparing objects of
+# the repository at $git_root with none of its settings: (\%opt, undef), or
+# (undef, $why). Git takes a file for binary, and shows nothing of it, from an
+# attribute or core.bigFileThreshold as well as from its content, and a
+# replacement object swaps the content; with no setting to read, only the real
+# content decides (Task 345).
+#
+# git runs in, and on, an empty bare git directory under the current repository's
+# scratch directory (never $TMPDIR), removed at exit, which borrows the
+# repository's objects. It is written by hand because `git init`
+# copies a template in, and a template can hold attributes. `bare` matters: a
+# git directory that is not bare takes the cwd for a work tree and reads its
+# .gitattributes. EVERY inherited GIT_ variable goes, not a list of the harmful
+# ones: GIT_ATTR_SOURCE is one, and the next git may add another. The location
+# variables are named as well, for a caller that sets one after this call.
+#
+# The directory has no refs, so name commits by id, HEAD included.
+sub isolated_git_opts {
+    my ($git_root) = @_;
+    my ($objects, $code, $detail) = capture_git(
+        { chdir => $git_root, stderr => 'discard', unset => \@GIT_LOCATION_VARS },
+        'rev-parse', '--path-format=absolute', '--git-path', 'objects');
+    return (undef, git_failed('rev-parse', $code, $detail)) if $code;
+    chomp $objects;
+    return (undef, 'git did not name an absolute object directory') unless $objects =~ m{\A/[^\n]*\z};
+    my ($parent, $kind) = _scratch_levels(create => 1);
+    return (undef, "scratch unavailable ($kind)") unless defined $parent;
+    require File::Temp;
+    my $dir = eval {
+        my $d = File::Temp::tempdir('compare-XXXXXXXX', DIR => $parent, CLEANUP => 1);
+        CWF::IO::write_bytes("$d/config", "[core]\n\trepositoryformatversion = 0\n\tbare = true\n", mode => 0600);
+        CWF::IO::write_bytes("$d/HEAD", "ref: refs/heads/none\n", mode => 0600);
+        for my $sub (qw(refs info)) { mkdir "$d/$sub", 0700 or die "mkdir $sub: $!\n" }
+        $d;
+    };
+    return (undef, 'cannot write a temporary git directory: ' . ("$@" =~ s/\s+\z//r)) unless defined $dir;
+    return ({ chdir => $dir,
+              unset => [ @GIT_LOCATION_VARS, grep { /\AGIT_/ } keys %ENV ],
+              env   => { GIT_DIR => $dir, GIT_OBJECT_DIRECTORY => $objects, HOME => $dir, XDG_CONFIG_HOME => $dir,
+                         GIT_CONFIG_NOSYSTEM => 1, GIT_ATTR_NOSYSTEM => 1 } }, undef);
+}
+
+# mark_text_paths(\%opt, $git_root, @paths) - carry over, into the directory of
+# isolated_git_opts' \%opt, the one attribute that shows more: a path the
+# repository marks `diff` is text whatever its bytes, which is how a project
+# has its UTF-16 files reviewed. @paths are bytes, relative to $git_root.
+# Returns undef, or why it failed. Every later call with \%opt sees the marks.
+sub mark_text_paths {
+    my ($opt, $git_root, @paths) = @_;
+    while (my @batch = splice @paths, 0, $ARGV_BATCH) {
+        my ($out, $code, $detail) = capture_git(
+            { chdir => $git_root, stderr => 'discard', unset => \@GIT_LOCATION_VARS },
+            'check-attr', '-z', 'diff', '--', @batch);
+        return git_failed('check-attr', $code, $detail) if $code;
+        my @f = split /\0/, $out;
+        while (my ($path, undef, $value) = splice @f, 0, 3) {
+            next unless $value eq 'set';
+            # A quoted attributes pattern: glob characters are escaped for the
+            # match, then the quoting's own, and every other byte is octal, so
+            # append_text has nothing to encode or escape.
+            $path =~ s/([\\*?\[])/\\$1/g;
+            $path =~ s/([\\"])/\\$1/g;
+            $path =~ s/([^\x20-\x7e])/sprintf '\\%03o', ord $1/ge;
+            my ($ok, $why) = append_text("$opt->{chdir}/info/attributes", qq{"/$path" diff}, create => 1);
+            return "info/attributes: $why" unless $ok;
+        }
+    }
+    return undef;
 }
 
 # head_commit($git_root) - the 40-hex HEAD commit, or undef (unborn, unreadable).

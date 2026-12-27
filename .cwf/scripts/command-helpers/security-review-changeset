@@ -120,7 +120,9 @@
 #   1 error (missing/invalid --phase-stem, unparseable branch, task not found,
 #     unusable trunk, invalid --max-lines, uncreatable scratch dir, .out
 #     write failure, malformed exclusion pattern git rejects, a configured
-#     clean filter on a path in scope (`clean-filter-configured`), a failure
+#     clean filter on a path in scope, or a smudge filter on one that is both
+#     committed and edited (`clean-filter-configured`), a conversion
+#     that hides a committed change (`conversion-hides-change`), a failure
 #     building E, etc.)
 #   2 production-weighted (code) line count exceeds --max-lines. The full .out
 #     and its confirmation are already written, so the caller can recover the
@@ -196,7 +198,9 @@ my $PROG = 'security-review-changeset';
 my $SAFE_PATH = qr{\A[A-Za-z0-9._/-]+\z};
 my $SAFE_RULE = qr{\A[A-Za-z0-9._/*?\[\]-]+\z};
 
-# Hooks are off for EVERY git call this helper makes. CwF sets core.hooksPath to
+# Every git call this helper makes has replacement objects and hooks off.
+# A replaced start commit would empty the list of changed files that the privacy
+# step scans (Task 345). As for hooks: CwF sets core.hooksPath to
 # .githooks, inside the worktree under review, and `update-ref` fires
 # reference-transaction while any index write — including the stat refresh a
 # plain worktree `git diff` makes — fires post-index-change. An untracked hook
@@ -205,7 +209,10 @@ my $SAFE_RULE = qr{\A[A-Za-z0-9._/*?\[\]-]+\z};
 # other git call here must pass it itself.
 # Declared here, above the first git call: a file-scope `my` initialises only
 # when execution reaches it.
-my @NO_HOOKS = ('-c', 'core.hooksPath=/dev/null');
+my @EVERY_CALL = ('--no-replace-objects', '-c', 'core.hooksPath=/dev/null');
+
+# isolated_opts' one directory for this run; declared here for the same reason.
+my $ISOLATED;
 
 # The `.review` exclusions CwF ships with no configuration at all (Task 274).
 #
@@ -695,7 +702,7 @@ my @untracked = $seal_ctx ? () : list_untracked_files();
 my $short = substr($anchor, 0, 7);
 # Dirty probe BEFORE any add (an add of an untracked file would flip this 0->1),
 # and after the privacy step (a fix can make a clean tracked file dirty).
-my (undef, $dirty_rc) = CWF::Common::capture_git({ stderr => 'discard' }, @NO_HOOKS, 'diff', '--quiet', 'HEAD');
+my (undef, $dirty_rc) = CWF::Common::capture_git({ stderr => 'discard' }, @EVERY_CALL, 'diff', '--quiet', 'HEAD');
 
 # @included = tracked changes + untracked. Disjoint by construction (a path is
 # either tracked-changed or untracked, never both), so no dedup. Over-count is
@@ -759,8 +766,9 @@ for my $batch (argv_batches(@untracked)) {
 # The true end tree, before any exclusion resets a path: what CWF::Upstream
 # compares with the release. $wt_top, not $top: in a linked worktree the tree
 # under review is this one, and its HEAD is the one the gate's ancestry needs.
+my $whole_end = write_tree();
 my ($upstream, $rules, $body_specs, $cap_exclude) =
-    assemble_rules($anchor, write_tree(), \@untracked);
+    assemble_rules($anchor, $whole_end, \@untracked);
 my @rules      = @$rules;
 my @body_specs = @$body_specs;
 
@@ -769,6 +777,7 @@ my @body_specs = @$body_specs;
 unless ($seal_ctx) {
     my $stop = CWF::Seal::submodule_refusal($wt_top, 'no review round is opened', ':(top)', @body_specs);
     length $stop and do { warn "$PROG: $stop"; exit 1 };
+    refuse_hidden_changes($round_head, $whole_end, @body_specs);
 }
 
 # --- Prior review verdicts ---------------------------------------------------
@@ -889,8 +898,26 @@ my $out = "$scratch/security-review-changeset-$opt{phase_stem}.out";
 # 275's Step 7. It used to run after the block had been rendered AND the .out
 # written — so by the time the breach was known, the artefact that has to carry
 # the breach record was already on disk. Moving the count up is what makes the
-# `breach` record reachable at all. Still ONE numstat pass.
+# `breach` record reachable at all.
+#
+# mark_text_files serves the body below as well as the count: both compare
+# these two trees.
+mark_text_files($anchor, $end);
 my $production = count_production_lines($anchor, $end, $cap_exclude);
+
+# Tree to tree: the anchor against E. The excluded paths are already absent
+# from E, so no exclude pathspec is needed. Compared with none of the
+# repository's settings, so no attribute, size limit, driver or replacement
+# object hides a line (Task 345).
+my $isolated = isolated_opts();
+my $body = capture_git({ %$isolated }, 'diff', '--no-color', '--no-renames', '--no-ext-diff',
+                       '--no-textconv', $anchor, $end, '--', @CHAIN);
+$body .= "\n" if length $body && $body !~ /\n\z/;
+
+# What the reviewers are not shown: git's one line for a file that is not text.
+# No content can forge it, since every content line opens with a space, a sign
+# or a backslash.
+my $not_shown = () = $body =~ /^Binary files /mg;
 
 # The window identity: the `# window-record` on every run, and the `# breach`
 # record too when the cap was exceeded. One value, so the two records and the
@@ -951,7 +978,8 @@ my %block_args = defined $rel_task_dir
        head       => $round_head,
        masked     => \%masked)
     : ();
-my @base_notes = (@$verdict_notes, upstream_notes($upstream, \@rules));
+my @base_notes = (@$verdict_notes, upstream_notes($upstream, \@rules),
+                  $not_shown ? (['not-shown', $not_shown]) : ());
 refuse_oversize_block(\%block_args, \@base_notes, $out) if %block_args;
 
 my $keepalive_failed = 0;
@@ -980,7 +1008,6 @@ my $keepalive_failed = 0;
         end         => $end,
         # HEAD read before E was built (above): the round records this, so a
         # commit made while E is built or the reviewers run is a commit since.
-        # None (an unborn branch) records none: that phase goes to the owner.
         head        => $round_head,
         extra_sweep => ["security-review-changeset-$opt{phase_stem}-docs.out"],
     );
@@ -993,9 +1020,6 @@ my $keepalive_failed = 0;
        . "no run marker written\n"
         if !defined $run && $opt{verbose};
     $keepalive_failed = keep_end_alive($marker, $task_num, $end) if defined $run;
-    warn "$PROG: warning: HEAD cannot be read (unborn, or git refused); this round "
-       . "records no HEAD commit\n"
-        if defined $run && !defined $marker->{head};
 }
 
 # The block is emitted ALWAYS, including on an empty body. Suppressing it would
@@ -1005,21 +1029,8 @@ my $keepalive_failed = 0;
 # which IS the degraded run the absent-block detector exists to report.
 my $block = %block_args
     ? render_context_block(%block_args,
-          notes => [ @$verdict_notes, $keepalive_failed ? ('keepalive-failed') : (),
-                     upstream_notes($upstream, \@rules) ])
+          notes => [ @base_notes, $keepalive_failed ? ('keepalive-failed') : () ])
     : '';
-
-# Tree to tree: the anchor against E. The excluded paths are already absent
-# from E, so no exclude pathspec is needed. --no-ext-diff --no-textconv: the
-# body is the raw diff, whatever drivers the repository configures.
-#
-# write_bytes uses a same-dir temp + rename, which REPLACES a pre-planted
-# symlink rather than writing through it (referent untouched), and truncates any
-# prior .out. It dies on failure; map that to this script's warn+exit-1
-# convention.
-my $body = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
-                       '--no-textconv', $anchor, $end, '--', @CHAIN);
-$body .= "\n" if length $body && $body !~ /\n\z/;
 
 # THE COUNT IS THE BODY, NOT THE FILE. The block is now unconditional, so a
 # file-line count could never be 0 and the `0 == empty changeset` signal both
@@ -1028,7 +1039,10 @@ $body .= "\n" if length $body && $body !~ /\n\z/;
 my $line_count = ($body =~ tr/\n//);
 my $diff = $block . $body;
 
-# Bytes: the diff body is repository content, never decoded (D5).
+# Bytes: the diff body is repository content, never decoded (D5). write_bytes
+# uses a same-dir temp + rename, which REPLACES a pre-planted symlink rather
+# than writing through it (referent untouched), and truncates any prior .out. It
+# dies on failure; map that to this script's warn+exit-1 convention.
 eval { write_bytes($out, $diff, mode => 0600); 1 } or do {
     warn "$PROG: cannot write $out: $@";
     exit 1;
@@ -1136,7 +1150,7 @@ Options:
   --measure        f-'s size for cwf-exec-size (with --task-num; no
                    --phase-stem): prints one line, `measured <n> <start> <end>`
                    or `measurement failed: anchor missing|anchor rejected`, and
-                   writes nothing. Exit 0, or 1 on a git error or a
+                   leaves nothing behind. Exit 0, or 1 on a git error or a
                    cut-short Task Reference.
   --help           Show this message.
 
@@ -1177,8 +1191,9 @@ USAGE
 # is misconfigured or tampered with. Discarding it would smooth a security signal.
 # ---------------------------------------------------------------------------
 sub capture_git {
+    my $opt = ref $_[0] ? shift : {};
     my ($out, $code, $detail) =
-        CWF::Common::capture_git({ stderr => 'inherit' }, @NO_HOOKS, @_);
+        CWF::Common::capture_git({ stderr => 'inherit', %$opt }, @EVERY_CALL, @_);
     # `!= 0`, never `> 0`: -1 (fork failed) and -2 (signalled) are failures too,
     # and `> 0` would read both as success.
     if ($code != 0) {
@@ -1203,8 +1218,22 @@ sub capture_git {
 # other disposition. $out is DISCARDED on failure and that is the point of the
 # ('', 0) return: a truncated diff is worse than none here.
 sub capture_git_soft {
-    my ($out, $code) = CWF::Common::capture_git({ stderr => 'inherit' }, @NO_HOOKS, @_);
+    my $opt = ref $_[0] ? shift : {};
+    my ($out, $code) = CWF::Common::capture_git({ stderr => 'inherit', %$opt }, @EVERY_CALL, @_);
     return $code == 0 ? ($out, 1) : ('', 0);
+}
+
+# The options every content comparison is made with: the one directory of
+# CWF::Common::isolated_git_opts for this run, made on first use. Without it
+# nothing can be compared honestly, so exit 1, or undef when soft.
+sub isolated_opts {
+    my (%o) = @_;
+    return $ISOLATED if $ISOLATED;
+    ($ISOLATED, my $why) = CWF::Common::isolated_git_opts('.');
+    return $ISOLATED if $ISOLATED;
+    warn "$PROG: cannot make the directory to compare in: $why\n";
+    return undef if $o{soft};
+    exit 1;
 }
 
 # ---------------------------------------------------------------------------
@@ -1280,12 +1309,16 @@ sub upstream_notes {
 # check-attr takes PATHNAMES, not pathspecs: a `:(top,literal)` prefix is read
 # literally and anchored attribute patterns (`/file`, `dir/**`) stop matching.
 # Bare top-relative paths after `--`, then; the cwd is the top.
+#
+# smudge => 1 looks for a smudge command too, for a caller about to check the
+# paths out.
 # ---------------------------------------------------------------------------
 sub refuse_clean_filters {
-    my ($paths) = @_;
+    my ($paths, %o) = @_;
     return unless @$paths;
-    my ($cfg, $code, $detail) = CWF::Common::capture_git({ stderr => 'inherit' }, @NO_HOOKS,
-        'config', '-z', '--get-regexp', '^filter\..*\.(clean|process)$');
+    my $commands = $o{smudge} ? 'clean|process|smudge' : 'clean|process';
+    my ($cfg, $code, $detail) = CWF::Common::capture_git({ stderr => 'inherit' }, @EVERY_CALL,
+        'config', '-z', '--get-regexp', "^filter\\..*\\.($commands)\$");
     return if $code == 1;
     if ($code != 0) {
         warn "$PROG: " . CWF::Common::git_failed('config', $code, $detail) . "\n";
@@ -1295,7 +1328,7 @@ sub refuse_clean_filters {
     my %driver;
     for my $entry (split /\0/, $cfg) {
         my ($key) = split /\n/, $entry, 2;
-        $driver{$1} = 1 if defined $key && $key =~ /\Afilter\.(.+)\.(?:clean|process)\z/s;
+        $driver{$1} = 1 if defined $key && $key =~ /\Afilter\.(.+)\.(?:$commands)\z/s;
     }
     return unless %driver;
     # NUL-separated <path> <attr> <value> triples. Membership in the configured
@@ -1309,6 +1342,67 @@ sub refuse_clean_filters {
            . scrub_token($value) . "\n";
         exit 1;
     }
+}
+
+# ---------------------------------------------------------------------------
+# Refuse a committed change that git's own conversion keeps out of E (Task 345).
+# E is the working tree as a commit would record it, so `ident` or a line-ending
+# conversion can give the staged file its old content back, and the change the
+# author did commit is in no diff the reviewers see. Only a round that takes
+# uncommitted work needs this: under a seal E is HEAD's tree.
+#
+# E can lack a committed change only where the file differs between HEAD and E.
+# When HEAD's content survives a checkout and an add, git's conversion is not
+# why it differs, so the author's own edit is. Lists and ids are read with none
+# of the repository's settings, so a replacement object cannot shorten them.
+#
+# A file a rule sets aside is not checked, except one no rule may set aside: the
+# floor in assemble_rules is judged on a list a filter can keep a file off.
+#
+# An unborn HEAD refuses too: git gives the same answer for a damaged branch.
+# ---------------------------------------------------------------------------
+sub refuse_hidden_changes {
+    my ($head, $tree, @specs) = @_;
+    unless (defined $head) {
+        warn "$PROG: HEAD cannot be read, so no check that every committed change is shown; commit first\n";
+        exit 1;
+    }
+    my $isolated = isolated_opts();
+    my %committed = map { $_ => 1 } split /\0/,
+        capture_git({ %$isolated }, 'diff', '--name-only', '-z', '--no-renames', $anchor, $head, '--', ':(top)', @specs);
+    $committed{$_} = 1 for grep { on_floor($_) } split /\0/,
+        capture_git({ %$isolated }, 'diff', '--name-only', '-z', '--no-renames', $anchor, $head);
+    # -z --raw: `:<mode> <mode> <id> <id> <status>`, NUL, path, NUL.
+    my @raw = split /\0/,
+        capture_git({ %$isolated }, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', $head, $tree);
+    my %blob;
+    while (my ($meta, $path) = splice @raw, 0, 2) {
+        # Git converts regular files only; a path HEAD lacks has mode 000000.
+        $blob{$path} = $1 if $committed{$path} && $meta =~ /\A:100\d{3} \d+ ([0-9a-f]{40}) /;
+    }
+    my @paths = sort keys %blob;
+    refuse_clean_filters(\@paths, smudge => 1);
+    for my $path (@paths) {
+        my $checked_out = converted($path, '', 'cat-file', '--filters', "--path=$path", $blob{$path});
+        my $id = converted($path, $checked_out, 'hash-object', "--path=$path", '--stdin');
+        chomp $id;
+        next if $id eq $blob{$path};
+        warn "$PROG: conversion-hides-change " . scrub_token($path) . "\n";
+        exit 1;
+    }
+}
+
+# One step of the round trip: git's output, or exit 1. CWF::Common::capture_git
+# directly: the wrapper above prints its arguments, and here one is a file name.
+# Git's error can hold the name too, so it goes through display.
+sub converted {
+    my ($path, $stdin, @args) = @_;
+    my ($out, $code, $detail, $err) = CWF::Common::capture_git({ stderr => 'capture', stdin => $stdin },
+        @EVERY_CALL, @args);
+    return $out if $code == 0;
+    warn "$PROG: " . scrub_token($path) . ': ' . CWF::Common::git_failed($args[0], $code, $detail)
+       . ': ' . display($err =~ s/\s+\z//r) . "\n";
+    exit 1;
 }
 
 # ---------------------------------------------------------------------------
@@ -1441,7 +1535,7 @@ sub resolve_anchor_recorded {
         push @$note, 'anchor-malformed';
         return (undef, undef);
     }
-    if (run_quiet('git', @NO_HOOKS, 'merge-base', '--is-ancestor', $sha, 'HEAD') != 0) {
+    if (run_quiet('git', @EVERY_CALL, 'merge-base', '--is-ancestor', $sha, 'HEAD') != 0) {
         push @$note, 'anchor-not-ancestor';
         return (undef, undef);
     }
@@ -1560,7 +1654,7 @@ sub resolve_anchor_end {
     # How much the credit takes out of the window, from the steps 1-3 start. A
     # measurement that fails declines the credit rather than print a number.
     my $ladder_tree = tree_of($ladder_commit);
-    my ($lines, $files) = defined $ladder_tree
+    my ($lines, $files) = defined $ladder_tree && mark_text_files($ladder_tree, $tip, soft => 1)
         ? count_production_lines($ladder_tree, $tip, [], soft => 1) : ();
     return (undef, 'probe-failed') unless defined $lines;
     return ({tip => $tip, kind => $kind_or_why, letter => $from,
@@ -1811,7 +1905,7 @@ sub tree_of {
 sub probe_end {
     my ($r) = @_;
     return unless defined $r->{end};
-    my $rc = run_quiet('git', @NO_HOOKS, 'cat-file', '-e', $r->{end});
+    my $rc = run_quiet('git', @EVERY_CALL, 'cat-file', '-e', $r->{end});
     if ($rc != 0) {
         $r->{decline} = $rc == 1 ? 'tree-absent' : 'probe-failed';
         return;
@@ -2014,7 +2108,8 @@ sub derived_stub_rules {
 # --measure (Task 312.4): f-'s production edit-lines over its whole window, on
 # the cap's counting basis, for cwf-exec-size. Runs before the round stop, the
 # scratch directory, the private index and the run boundary, and every git call
-# here compares two commits, so it writes nothing. Prints exactly one line:
+# here compares two commits, so it writes nothing in the repository and
+# leaves nothing in scratch. Prints exactly one line:
 #   measured <n> <start40> <end40>
 #   measurement failed: anchor missing | anchor rejected
 # and exits 0; a git failure or a cut-short Task Reference exits 1.
@@ -2070,7 +2165,7 @@ sub measure_and_exit {
         warn "$PROG: git log did not name a commit\n";
         exit 1;
     }
-    my (undef, $code) = CWF::Common::capture_git({ stderr => 'inherit' }, @NO_HOOKS,
+    my (undef, $code) = CWF::Common::capture_git({ stderr => 'inherit' }, @EVERY_CALL,
                                                  'merge-base', '--is-ancestor', $start, $end);
     if ($code == 1 || $start eq $end) {
         print "measurement failed: anchor rejected\n";
@@ -2082,6 +2177,7 @@ sub measure_and_exit {
     }
 
     my (undef, undef, undef, $cap_exclude) = assemble_rules($start, $end, [], match_end => $end);
+    mark_text_files($start, $end);
     my $lines = count_production_lines($start, $end, $cap_exclude);
     print "measured $lines $start $end\n";
     exit 0;
@@ -2123,29 +2219,11 @@ sub assemble_rules {
     my @cap_only_rules = declared_rules('cap', 'declared-cap');
     my (@body_specs, @cap_specs);
 
-    # The floor: two paths a review exclusion may never remove. The first is the
-    # difference between "adding a glob is a reviewable diff" and "adding a glob
-    # turns this phase's review off"; the second closes self-exclusion, since the
-    # whole first bound on this feature's evasion risk is that the config is
-    # committed and therefore reviewable.
-    #
-    # Re-including them does NOT work — git's exclude magic beats a positive
-    # pathspec, verified rather than assumed — so the floor is enforced over each
+    # Re-including the floor (on_floor) does NOT work — git's exclude magic beats a
+    # positive pathspec, verified rather than assumed — so it is enforced over each
     # rule's own match set instead, which is a call the per-rule disclosure already
     # makes. A violating rule is DROPPED and disclosed as dropped: the offending
     # rule only, never the whole run.
-    my %protected = map { $_ => 1 } grep { defined }
-        ($phase_file, defined $top ? 'implementation-guide/cwf-project.json' : undef);
-
-    # And the two owner-only stores (Task 307, D9), by NAME: a phase baseline can
-    # hide an approval, so an approval added and baselined in one commit must reach
-    # the reviewer as a diff, not only as a count. The baseline store sits at the
-    # fixed implementation-guide/, the approvals store under the task base path, so
-    # a name test covers both under any base-path at either end of the window, with
-    # no config read. The names come from their definitions, so a rename cannot
-    # empty the floor; a same-named file elsewhere only keeps more in the review.
-    my %protected_name = map { $_ => 1 } (CWF::PhaseBaseline::store_file(), CWF::PhaseSetHistory::approvals_file());
-
     my @kept;
     for my $r (@rules) {
         my ($matched, $ok) = rule_matches($anchor, $r, $match_end);
@@ -2157,7 +2235,7 @@ sub assemble_rules {
             push @kept, $r;
             next;
         }
-        if (my ($hit) = grep { $protected{$_} || $protected_name{ basename($_) } } @$matched) {
+        if (grep { on_floor($_) } @$matched) {
             $r->{dropped} = 'floor';
             push @kept, $r;
             next;
@@ -2174,6 +2252,29 @@ sub assemble_rules {
     @cap_specs  = (@body_specs, map { $_->{spec} } @cap_only_rules);
     my $doc = doc_pathspec();
     return ($upstream, \@rules, \@body_specs, [@cap_specs, (defined $doc ? $doc : ())]);
+}
+
+# ---------------------------------------------------------------------------
+# Whether a path is on the floor: no review exclusion may remove it.
+#
+# The phase file is the difference between "adding a glob is a reviewable diff"
+# and "adding a glob turns this phase's review off". The configuration closes
+# self-exclusion, since the whole first bound on this feature's evasion risk is
+# that the config is committed and therefore reviewable.
+#
+# The two owner-only stores (Task 307, D9) go by NAME: a phase baseline can hide
+# an approval, so an approval added and baselined in one commit must reach the
+# reviewer as a diff, not only as a count. The baseline store sits at the fixed
+# implementation-guide/, the approvals store under the task base path, so a name
+# test covers both under any base-path at either end of the window, with no
+# config read. The names come from their definitions, so a rename cannot empty
+# the floor; a same-named file elsewhere only keeps more in the review.
+sub on_floor {
+    my ($path) = @_;
+    return 1 if defined $phase_file && $path eq $phase_file;
+    return 1 if defined $top && $path eq 'implementation-guide/cwf-project.json';
+    my $name = basename($path);
+    return $name eq CWF::PhaseBaseline::store_file() || $name eq CWF::PhaseSetHistory::approvals_file();
 }
 
 # ---------------------------------------------------------------------------
@@ -2427,6 +2528,8 @@ sub context_block_records {
         '#   note agent-closed <phase> <run-dir> <label>...|none',
         '#   note agent-closed undetermined <phase>',
         '#   (agent-closed: applied findings are in <run-dir>; no round has checked their fixes)',
+        '#   note not-shown <n>',
+        '#   (not-shown: <n> files are not text; each is a `Binary files ... differ` line below, its content unread)',
         '#   cap production <n> cap <n> breach <yes|no>',
         '#   end <sha>   (the reviewed end commit, which the seal commit\'s parent must be)',
         '# See .cwf/docs/skills/security-review.md for what each field means.',
@@ -2683,7 +2786,7 @@ sub _baseline_of {
     }
 
     # Validate SHA points at a real commit reachable in this repo.
-    my $rc = run_quiet('git', @NO_HOOKS, 'rev-parse', '--verify', '--quiet', "${found_sha}^{commit}");
+    my $rc = run_quiet('git', @EVERY_CALL, 'rev-parse', '--verify', '--quiet', "${found_sha}^{commit}");
     unless ($rc == 0) {
         warn "$PROG: warning: Baseline Commit '$found_sha' is not a valid commit object; falling back to merge-base\n";
         return undef;
@@ -2714,7 +2817,7 @@ sub resolve_anchor_from_fallback {
         exit 1;
     }
     my ($base, $code, $detail) =
-        CWF::Common::capture_git({ stderr => 'discard' }, @NO_HOOKS, 'merge-base', 'HEAD', $ref);
+        CWF::Common::capture_git({ stderr => 'discard' }, @EVERY_CALL, 'merge-base', 'HEAD', $ref);
     chomp $base;
     if ($code != 0 || $base !~ /\A[0-9a-f]{40}\z/) {
         warn "$PROG: cannot find the merge-base of HEAD and trunk '$shown' ("
@@ -2834,6 +2937,9 @@ sub config_max_lines {
 # `:(top)`, not `.`, so the whole tree is counted wherever the pathspec is read
 # from. Binary files (numstat reports `-`) count as 0. A malformed exclude
 # pattern makes git fatal => capture_git exits 1 (safe fail).
+#
+# Call mark_text_files over the same two trees first: a file the project marks
+# as text counts only once it is marked.
 # ---------------------------------------------------------------------------
 #
 # In list context also the file count. `soft => 1` (step 0's credit measure)
@@ -2841,15 +2947,10 @@ sub config_max_lines {
 sub count_production_lines {
     my ($anchor, $end, $exclude, %o) = @_;
 
-    my @argv = ('diff', '--numstat', '-z', '--no-color', '--no-renames',
-                '--no-textconv', $anchor, $end, '--', @CHAIN, @$exclude);
-    my ($out, $ok) = $o{soft} ? capture_git_soft(@argv) : (scalar capture_git(@argv), 1);
-    return () unless $ok;
+    my $rows = numstat_rows($anchor, $end, $exclude, %o) // return ();
     my ($total, $files) = (0, 0);
-    for my $row (split /\0/, $out) {
-        # -z numstat row (no renames): <added>\t<deleted>\t<path>. We only read
-        # the two numeric columns, so the path cannot misclassify.
-        my ($added, $deleted) = split /\t/, $row;
+    for my $row (@$rows) {
+        my ($added, $deleted) = @$row;
         next unless defined $added && defined $deleted;
         $added   = 0 if $added   eq '-';   # binary
         $deleted = 0 if $deleted eq '-';
@@ -2858,4 +2959,29 @@ sub count_production_lines {
         $files++;
     }
     return wantarray ? ($total, $files) : $total;
+}
+
+# `git diff --numstat` of two trees as [added, deleted, path] rows, with none of
+# the repository's settings; undef on a failure when soft. The split stops at
+# three fields, so a tab in a name stays in the name.
+sub numstat_rows {
+    my ($anchor, $end, $exclude, %o) = @_;
+    my $isolated = isolated_opts(%o) // return undef;
+    my @argv = ({ %$isolated }, 'diff', '--numstat', '-z', '--no-color', '--no-renames',
+                '--no-textconv', $anchor, $end, '--', @CHAIN, @$exclude);
+    my ($out, $ok) = $o{soft} ? capture_git_soft(@argv) : (scalar capture_git(@argv), 1);
+    return $ok ? [ map { [ split /\t/, $_, 3 ] } split /\0/, $out ] : undef;
+}
+
+# Mark, for every later comparison of this run, the files git calls binary
+# between two trees that the project's attributes call text. True on success;
+# a failure exits 1, or returns false when soft.
+sub mark_text_files {
+    my ($anchor, $end, %o) = @_;
+    my $rows = numstat_rows($anchor, $end, [], %o) // return 0;
+    my @binary = map { $_->[2] } grep { $_->[0] eq '-' } @$rows;
+    my $why = CWF::Common::mark_text_paths(isolated_opts(), '.', @binary) // return 1;
+    warn "$PROG: cannot mark the files the project's attributes call text: $why\n";
+    return 0 if $o{soft};
+    exit 1;
 }

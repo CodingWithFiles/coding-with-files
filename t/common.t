@@ -939,4 +939,79 @@ unlike($_, $CWF::Common::TOOL_USE_ID_RE, 'tool-use id refused: ' . CWF::Common::
 is(CWF::Common::shell_quote('a b'), q('a b'), 'shell_quote: plain');
 is(CWF::Common::shell_quote(q(it's)), q('it'\''s'), 'shell_quote: embedded quote');
 
+# --- isolated_git_opts and mark_text_paths (Task 345) ------------------------
+# A repository whose commits hold %from, then %to: ($dir, $from_id, $to_id).
+sub _two_commit_repo {
+    my ($from, $to) = @_;
+    my $dir = CWFTest::Fixtures::create_git_repo(File::Temp::tempdir(CLEANUP => 1), unborn => 1)
+        // die 'no repository';
+    CWFTest::Fixtures::git_must($dir, 'config', 'commit.gpgsign', 'false');
+    my @ids;
+    for my $files ($from, $to) {
+        CWFTest::Fixtures::write_file_bytes("$dir/$_", $files->{$_}) for keys %$files;
+        push @ids, CWFTest::Fixtures::commit_all($dir, 'c');
+    }
+    return ($dir, @ids);
+}
+
+subtest 'isolated_git_opts() - no setting, committed or inherited, reaches the diff' => sub {
+    my ($dir, $from, $to) = _two_commit_repo({ 'a.txt' => "one\n", '.gitattributes' => "* -diff\n" },
+                                             { 'a.txt' => "two\n" });
+    my $trap = File::Temp::tempdir(CLEANUP => 1);
+    CWFTest::Fixtures::write_file_bytes("$trap/info/attributes", "* -diff\n");
+    CWFTest::Fixtures::write_file_bytes("$trap/shallow", "$to\n");
+    local @ENV{qw(GIT_ATTR_SOURCE GIT_SHALLOW_FILE GIT_TEMPLATE_DIR)} = ($from, "$trap/shallow", $trap);
+
+    my ($opt, $why) = do {
+        # Another repository's objects would answer for this one.
+        local $ENV{GIT_OBJECT_DIRECTORY} = $trap;
+        CWF::Common::isolated_git_opts($dir);
+    };
+    ok($opt, 'options made') or return diag $why;
+    my $saved = Cwd::getcwd();
+    chdir $dir or die "chdir: $!";
+    my ($plain) = CWF::Common::capture_git({}, 'diff', $from, $to);
+    my ($out, $code) = CWF::Common::capture_git({ %$opt }, 'diff', $from, $to);
+    my ($log) = CWF::Common::capture_git({ %$opt }, 'log', '--format=%H', $to);
+    chdir $saved or die "chdir: $!";
+    like($plain, qr/^Binary files /m, 'control: the settings do hide it');
+    is($code, 0, 'the diff ran');
+    like($out, qr/^-one\n\+two$/m, 'the changed lines show');
+    is($log, "$to\n$from\n", 'the inherited shallow file does not cut history');
+
+    # A location variable set after the options were made is dropped too.
+    local $ENV{GIT_INDEX_FILE} = "$trap/no-such-index";
+    is((CWF::Common::capture_git({ %$opt }, 'diff', $from, $to))[0], $out, 'a later GIT_INDEX_FILE changes nothing');
+    my ($status) = CWF::Common::capture_git({ chdir => $dir, unset => [ 'GIT_INDEX_FILE', 'GIT_ATTR_SOURCE' ] },
+                                            'status', '--porcelain');
+    is($status, '', 'the repository is unchanged');
+};
+
+subtest 'isolated_git_opts() - outside a repository there are no options, and a reason' => sub {
+    local $ENV{GIT_CEILING_DIRECTORIES} = File::Spec->tmpdir;
+    my ($opt, $why) = CWF::Common::isolated_git_opts(File::Temp::tempdir(CLEANUP => 1));
+    is($opt, undef, 'no options');
+    like($why, qr/\Agit rev-parse exited \d+\z/, 'and why');
+};
+
+subtest 'mark_text_paths() - a file marked `diff` is text, whatever its name' => sub {
+    my @names = ('a b', 'back\\slash', 'q"uote', 'st*r', 'wh?t', '[x]', '!bang', '#hash', "t\tab", "new\nline",
+                 "\xc3\xa9", 'end ');
+    my $u16 = sub { join '', map { "$_\0" } split //, $_[0] };
+    # `plain` has the same bytes and no mark.
+    my ($dir, $from, $to) = _two_commit_repo(
+        { (map { ("$_.u" => $u16->("one\n")) } @names), 'plain' => $u16->("one\n"), '.gitattributes' => "*.u diff\n" },
+        { (map { ("$_.u" => $u16->("two\n")) } @names), 'plain' => $u16->("two\n") });
+    my ($opt, $why) = CWF::Common::isolated_git_opts($dir);
+    ok($opt, 'options made') or return diag $why;
+    my @paths = map { "$_.u" } @names;
+    is(CWF::Common::mark_text_paths($opt, $dir, @paths[0 .. 5], 'plain'), undef, 'the first half is marked');
+    is(CWF::Common::mark_text_paths($opt, $dir, @paths[6 .. $#paths]), undef, 'and the second');
+    my ($out) = CWF::Common::capture_git({ %$opt }, 'diff', '--numstat', '-z', $from, $to);
+    my %added = map { my ($n, undef, $p) = split /\t/, $_, 3; ($p => $n) } split /\0/, $out;
+    is($added{$_}, 1, 'counted: ' . CWF::Common::printable($_)) for @paths;
+    is($added{plain}, '-', 'the unmarked file is still binary');
+    like(CWF::Common::mark_text_paths($opt, "$dir/none", 'x'), qr/\Agit check-attr exited 127\z/, 'a failure says why');
+};
+
 done_testing();

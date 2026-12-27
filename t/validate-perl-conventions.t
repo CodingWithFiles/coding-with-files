@@ -741,10 +741,10 @@ use utf8;
 my ($anchor, $end) = @ARGV;
 my @CHAIN = (':(top)');
 my $exclude = [];
-my $body = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
+my $body = capture_git({ %$isolated }, 'diff', '--no-color', '--no-renames', '--no-ext-diff',
                        '--no-textconv', $anchor, $end, '--', @CHAIN);
 my $numstat = capture_git('diff', '--numstat', $anchor, '--', @$exclude);
-my $names = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
+my $names = capture_git({ %$isolated }, 'diff', '--no-color', '--no-renames', '--no-ext-diff',
                         '--no-textconv', '--name-only', $anchor, $end, '--', @CHAIN);
 PERL
     my @v = grep { $_->{field} eq 'git_z' } validate($root);
@@ -752,6 +752,29 @@ PERL
     like($v[0]{actual} . $v[1]{actual}, qr/numstat/, 'the numstat call, no longer exempt');
     like($v[0]{actual} . $v[1]{actual}, qr/name-only/,
          'and a call copying the body flags plus --name-only is not exempt');
+};
+
+subtest 'TC-345-17: the uncommitted plan change is exempt, a variant of it is not' => sub {
+    plan tests => 2;
+    local %FIXTURE_GIT_Z = %REAL_GIT_Z;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/command-helpers/plan-round-resolve', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my ($opt, $deriv, $plan_rel) = ({}, @ARGV);
+my @LOG_DIFF_HARDENING = ();
+my ($body, $code) = capture_git({ %$opt, chdir => $deriv, stderr => 'discard' },
+    'diff', '--no-index', @LOG_DIFF_HARDENING,
+    '--', "head/$plan_rel", "work/$plan_rel");
+my ($names) = capture_git({ %$opt, chdir => $deriv, stderr => 'discard' },
+    'diff', '--no-index', '--name-only', @LOG_DIFF_HARDENING,
+    '--', "head/$plan_rel", "work/$plan_rel");
+PERL
+    my @v = grep { $_->{field} eq 'git_z' } validate($root);
+    is(scalar @v, 1, 'one of the two calls is reported');
+    like($v[0]{actual}, qr/name-only/, 'the one that lists names');
 };
 
 subtest 'TC-14d: the exemption does not leak to another file' => sub {

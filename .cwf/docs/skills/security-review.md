@@ -306,6 +306,7 @@ enumerates the record types:
 # window-record window <40-hex anchor> phase f production 412 cap 1000 files 31 end <40-hex tree>
 # unrepresentable .bashrc 1 paths
 # note keepalive-failed
+# note not-shown 2
 # note upstream-ref v2.0.309
 # note upstream-release <40-hex release commit>
 # note upstream-residual forged-local-commit-undetected
@@ -317,7 +318,15 @@ enumerates the record types:
 **The diff is anchor → E, the end tree** (Task 302.1). E is the working tree as a
 commit would record it — every tracked change and every untracked, non-ignored
 file, with excluded paths reset to the anchor — built in the private index by
-`git add` and `git write-tree`. Three records carry it:
+`git add` and `git write-tree`.
+
+The two trees are compared with none of the repository's settings, for the body and
+the line counts (Task 345): no attribute, diff driver, size limit or replacement
+object hides a line. One attribute is kept because it shows more: a file the project
+marks `diff` is text whatever its bytes. A file that is not text is one `Binary files
+… differ` line, and counts as 0.
+
+These records carry the end tree, and what the reviewers are not shown:
 
 - **`window-record`** — on every run whose phase letter resolves: the `breach`
   identity plus `end <tree>`, the tree this round's reviewers were handed. The run
@@ -334,6 +343,9 @@ file, with excluded paths reset to the anchor — built in the private index by
 - **`note keepalive-failed`** — `refs/cwf/<task>/<run-key>`, which keeps E
   reachable, could not be written. The round is sound; a later round may be unable
   to diff from E.
+- **`note not-shown <n>`** — `<n>` changed files are not text. Each is a `Binary files
+  … differ` line in the body, and no reviewer has read its content. Absent when there
+  are none.
 - **`note wf-undecodable <path>`** — an earlier phase's wf file holds a line that
   is not valid UTF-8 outside any `Summary:` line. Its decodable verdicts are still
   carried; the undecodable line is not.
@@ -533,7 +545,7 @@ The full changeset is always written to the `.out` file for the subagent. Indepe
 
 **Two discount layers.** On top of that *configurable* `max-lines-exclude-paths` list, the helper **always** discounts task-doc markdown under `directory-structure.base-path` (the `<base-path>/**/*.md` glob), independent of any configuration (Task 223). The rationale: CWF authors the a–j workflow markdown, and a consumer's cap must never be billed for CWF-authored process prose. The discount is **markdown-only** — a code file under the task-doc tree still counts (it is not a doc), which is what stops a `base-path` from becoming a whole-tree cap-bypass. The derivation is fail-safe toward *counting*: an absent, empty, or adversarial `base-path` (wildcards, `..`, absolute, `.cwf`, a trailing `/`, or a value carrying pathspec-magic) yields **no** discount, so ambiguity never widens the exclusion. A present-but-malformed value emits a one-line diagnostic (naming the key and that markdown will count as production); an absent one is silent.
 
-Contract: the cap counts the **code** portion only (task-doc markdown under `directory-structure.base-path` is discounted), and exceeding it **is** a hard stop. The helper exits `2` with the full `.out` and its confirmation already written — so the caller can recover the path and read the `# breach` record — and **no reviewer runs, on any artefact**. Nothing is recorded; the exec SKILL stops for the owner to pick a route (see § "Over-cap: the phase stops, and no reviewer runs"). Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, a malformed `max-lines-exclude-paths` pattern git rejects, a failure building E, or `clean-filter-configured <path> <driver>` — a path in scope whose `filter` attribute names a configured clean driver, refused before any add so E matches what a commit records; this is **not** an execution control, since the worktree diffs before it can already run a configured filter) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
+Contract: the cap counts the **code** portion only (task-doc markdown under `directory-structure.base-path` is discounted), and exceeding it **is** a hard stop. The helper exits `2` with the full `.out` and its confirmation already written — so the caller can recover the path and read the `# breach` record — and **no reviewer runs, on any artefact**. Nothing is recorded; the exec SKILL stops for the owner to pick a route (see § "Over-cap: the phase stops, and no reviewer runs"). Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, a malformed `max-lines-exclude-paths` pattern git rejects, a failure building E, `conversion-hides-change <path>` — git's own conversion (`ident`, line endings) would keep a committed change out of E, so no reviewer would see it; commit the file as git stores it — or `clean-filter-configured <path> <driver>` — a path in scope whose `filter` attribute names a configured clean driver, refused before any add so E matches what a commit records, or, in a round not under a seal, a file both committed and edited whose driver has a `smudge` command; this is **not** an execution control, since the worktree diffs before it can already run a configured filter) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
 
 Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` defaults unset, so with no configuration there is no discount and the cap measures raw production lines (no regression for any repo). Any layout that is unconfigured or unmatched counts as *production* — the cap fires earlier, never later. Directory-based test layouts (e.g. `t/**`, `tests/**`) are covered cleanly; co-located suffix conventions (`**/*_test.go`, `**/*.spec.ts`) are expressible as globs but not exhaustively pursued. An uncovered test file is a *coverage* gap (counts as production), never an *unsafe* one. The helper (`.cwf/scripts/command-helpers/security-review-changeset`) is the source of truth for this count.
 

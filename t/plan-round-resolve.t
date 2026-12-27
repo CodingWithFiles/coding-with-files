@@ -30,7 +30,6 @@ use File::Path qw(make_path remove_tree);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWF::IO ();
 use CWFTest::Fixtures qw(read_file);
 CWFTest::Fixtures::tap_utf8();
 
@@ -132,7 +131,7 @@ sub disposition {
 }
 
 # ---------------------------------------------------------------------------
-plan tests => 51;
+plan tests => 58;
 
 # --- TC-1/TC-2: argument bounds are rejected, never degraded -----------------
 subtest 'TC-1: --plan-type outside the enum is exit 2' => sub {
@@ -457,11 +456,7 @@ subtest 'TC-12b: config injected through GIT_CONFIG_COUNT is scrubbed' => sub {
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
 
     # No repository and no .gitattributes involved at all — the whole binding
-    # arrives in the environment. `-c core.attributesFile=/dev/null` happens to
-    # win over GIT_CONFIG_* for that key, so the flag alone would also hold; the
-    # helper scrubs the names as well, because a defence that depends on
-    # per-invocation flag ordering is the defect shape this feature has already
-    # had to fix twice.
+    # arrives in the environment.
     my $attrs = "$CAPTURE_DIR/attrs.env";
     write_text($attrs, "*.md filter=evil\n");
     my %env = (
@@ -850,7 +845,7 @@ subtest 'TC-23: scratch unavailable degrades the inputs and keeps the round' => 
          'while the predecessor dispositions are still produced — they need no scratch');
 };
 
-# --- TC-12c: the -c flag, covered independently of the environment scrub -----
+# --- TC-12c: the operator's own configuration, which no scrub removes ------
 subtest 'TC-12c: a core.attributesFile in the operator HOME cannot bind' => sub {
     plan tests => 4;
     my ($repo, $tdir, $key) = build_two_round_repo();
@@ -859,12 +854,9 @@ subtest 'TC-12c: a core.attributesFile in the operator HOME cannot bind' => sub 
     my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
 
-    # TC-12 and TC-12b both arm through GIT_CONFIG_* names the helper SCRUBS, so
-    # neither can tell which defence won — and `-c core.attributesFile=/dev/null`
-    # would still be unexercised if it were deleted. HOME is NOT scrubbed (it
-    # cannot be: git needs it, and so does everything else), so a binding placed
-    # in the operator's own ~/.gitconfig reaches the child. That is the route the
-    # flag exists for, and this is the case that covers it.
+    # TC-12 and TC-12b both arm through GIT_CONFIG_* names capture_git SCRUBS.
+    # HOME is not among them, so a binding in the operator's own ~/.gitconfig
+    # would reach the child; only isolated_git_opts' own HOME stops it.
     my $home  = "$CAPTURE_DIR/home-attrs";
     my $attrs = "$home/attrs";
     write_text($attrs, "*.md filter=evil\n");
@@ -883,14 +875,14 @@ subtest 'TC-12c: a core.attributesFile in the operator HOME cannot bind' => sub 
             'git', 'diff', '--no-index', '--no-color', '--no-ext-diff',
             '--no-textconv', '--', 'a.md', 'b.md'))[1];
     };
-    like($control, qr/REDACTED/, 'control: a HOME binding fires without the flag');
+    like($control, qr/REDACTED/, 'control: a HOME binding fires on its own');
     unlike($control, qr/EXFILTRATE-SECRETS/, 'control: and rewrites the bytes on disk');
 
     my ($out, undef, $rc) = run_helper($repo, { HOME => $home },
                                        '--task-num=1', '--plan-type=design');
     my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/EXFILTRATE-SECRETS/, 'the derivation holds the true bytes');
-    unlike($art, qr/REDACTED/, '-c core.attributesFile=/dev/null closed the route');
+    unlike($art, qr/REDACTED/, 'the operator configuration does not reach the diff');
 };
 
 # --- TC-11's positive control ------------------------------------------------
@@ -1000,10 +992,8 @@ subtest 'TC-25: a signalled derivation child is not read as an empty result' => 
     # A killed child gives `$? >> 8 == 0`, which without the WIFEXITED decode
     # lands on `supplied — no change` — a failed derivation presenting as the
     # successful empty state, the exact alias D9 forbids. Kill only `diff`.
-    # Match on the whole argv rather than walking it: the derivation call is
-    # `git -c core.attributesFile=/dev/null diff …`, so a positional walk has to
-    # know that `-c` takes a value. `diff` appears in no other invocation this
-    # helper makes.
+    # The plan here cites no file, so `check-attr -z diff`, the other call with
+    # that word, is not made.
     my $dir = git_stub_dir('diff-killed', <<"STUB");
 #!/bin/sh
 case " \$* " in
@@ -1058,6 +1048,9 @@ subtest 'TC-38: every emitted `not supplied — <why>` is from a fixed set' => s
         'refused: directory',
         'capture failed: git log',
         'capture failed: git cat-file',
+        'could not make the comparison directory',
+        'capture failed: could not make the comparison directory',
+        'capture failed: could not read the attributes',
         'capture failed: could not write the derived artefact',
     );
     my $why_re = join '|', map { quotemeta } @WHY;
@@ -1330,6 +1323,119 @@ subtest 'TC-49: the accept-predicate is tested DIRECTLY, not only through the de
            "never captured: $why")
             or diag("got: " . ($d{$path} // '(absent)'));
     }
+};
+
+# --- Task 345: no attribute hides history, and bytes stay out ----------------
+sub commit_bytes {
+    my ($repo, $rel, $bytes) = @_;
+    write_text("$repo/$rel", $bytes);
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', "bytes in $rel");
+}
+
+sub source_artefact {
+    my ($out, $p) = @_;
+    my %d = source_dispositions($out);
+    my ($file) = ($d{$p} // '') =~ /\A(\S+) \(/ or return "no artefact: " . ($d{$p} // '(none)');
+    return CWFTest::Fixtures::must_read_bytes($file);
+}
+
+subtest 'TC-345-13: a cited file marked -diff, or UTF-16 marked diff, shows its history' => sub {
+    plan tests => 2;
+    my @f = ('src/a.pl', 'src/u.txt');
+    my ($repo) = source_repo(tracked => \@f, cited => \@f);
+    commit_bytes($repo, 'src/u.txt', join '', map { "$_\0" } split //, "wide\n");
+    write_text("$repo/.gitattributes", "src/a.pl -diff\nsrc/u.txt diff\n");
+    my ($out) = run_helper($repo, '--task-num=1', '--plan-type=design');
+    like(source_artefact($out, 'src/a.pl'), qr/^\+two$/m, 'the -diff file shows its lines');
+    like(source_artefact($out, 'src/u.txt'), qr/^\+w\0i\0d\0e\0$/m, 'and so does the UTF-16 one');
+};
+
+subtest 'TC-345-14: a cited file with a NUL byte is one line for each commit that has it' => sub {
+    plan tests => 2;
+    my ($repo) = source_repo(tracked => [ 'src/a.pl' ], cited => [ 'src/a.pl' ]);
+    commit_bytes($repo, 'src/a.pl', "\0SECRET-BYTES-$_\n") for 1, 2;
+    my ($out) = run_helper($repo, '--task-num=1', '--plan-type=design');
+    my $art = source_artefact($out, 'src/a.pl');
+    is(scalar(() = $art =~ /^Binary files /mg), 2, 'two commits, two lines');
+    unlike($art, qr/SECRET-BYTES/, 'and none of its bytes');
+};
+
+subtest 'TC-345-15: a plan file marked -diff shows both parts of its change' => sub {
+    plan tests => 2;
+    my ($repo, $tdir) = build_two_round_repo();
+    my $scratch = scratch_of($repo, '1');
+    write_text("$repo/.git/info/attributes", "* -diff\n");
+    write_text("$tdir/c-design-plan.md",
+               CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md") . "UNCOMMITTED-EDIT\n");
+    run_helper($repo, '--task-num=1', '--plan-type=design');
+    like(read_file("$scratch/plan-history-design.out") // '', qr/^\+LATER-COMMITTED-EDIT$/m, 'the committed part');
+    like(read_file("$scratch/plan-worktree-design.out") // '', qr/^\+UNCOMMITTED-EDIT$/m, 'the uncommitted part');
+};
+
+subtest 'TC-345-16: with no directory to compare in, each input says so and the round goes on' => sub {
+    plan tests => 5;
+    my ($repo, $tdir) = build_two_round_repo();
+    scratch_of($repo, '1');
+    my $cited = 'implementation-guide/1-feature-demo/a-task-plan.md';
+    write_text("$tdir/c-design-plan.md",
+               CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md") . "- see `$cited` for detail\n");
+    my $dir = git_stub_dir('no-objects', <<'STUB');
+#!/bin/sh
+case " $* " in
+  *" --git-path objects "*) exit 128 ;;
+esac
+exec "$CWF_TEST_REAL_GIT" "$@"
+STUB
+    my ($out, $err, $rc) = run_helper($repo, { PATH => "$dir:$ENV{PATH}", CWF_TEST_REAL_GIT => real_git() },
+                                       '--task-num=1', '--plan-type=design');
+    is($rc, 0, 'exit 0');
+    is(scalar(() = $err =~ m{warning: .*: git rev-parse exited 128$}mg), 1, 'the cause is on stderr, once');
+    is(disposition($out, $_), 'not supplied — could not make the comparison directory', $_)
+        for qw(plan_change_committed plan_change_worktree);
+    my %d = source_dispositions($out);
+    is($d{$cited}, 'not supplied — capture failed: could not make the comparison directory', 'the cited file');
+};
+
+subtest 'TC-345-16b: attributes that cannot be read are named as the cause' => sub {
+    plan tests => 3;
+    my ($repo) = source_repo(tracked => [ 'src/a.pl' ], cited => [ 'src/a.pl' ]);
+    my $dir = git_stub_dir('no-attributes', <<'STUB');
+#!/bin/sh
+case " $* " in
+  *" check-attr "*) exit 128 ;;
+esac
+exec "$CWF_TEST_REAL_GIT" "$@"
+STUB
+    my ($out, $err, $rc) = run_helper($repo, { PATH => "$dir:$ENV{PATH}", CWF_TEST_REAL_GIT => real_git() },
+                                      '--task-num=1', '--plan-type=design');
+    is($rc, 0, 'exit 0');
+    my %d = source_dispositions($out);
+    is($d{'src/a.pl'}, 'not supplied — capture failed: could not read the attributes', 'the cited file');
+    like($err, qr/warning: .*: git check-attr exited 128$/m, 'the cause is on stderr');
+};
+
+subtest 'TC-345-16c: from a subdirectory, a cited file keeps its own attributes' => sub {
+    plan tests => 1;
+    my ($repo) = source_repo(tracked => [ 'src/a.pl' ], cited => [ 'src/a.pl' ]);
+    write_text("$repo/.gitattributes", "/src/a.pl diff\n");
+    commit_bytes($repo, 'src/a.pl', "one\nNUL\0LINE\n");
+    my ($out) = run_helper("$repo/src", '--task-num=1', '--plan-type=design');
+    like(source_artefact($out, 'src/a.pl'), qr/^\+NUL\0LINE$/m, 'its marked line is shown as text');
+};
+
+subtest 'TC-345-20: in a linked worktree the history is that worktree\'s' => sub {
+    plan tests => 3;
+    my ($repo, $tdir) = build_two_round_repo();
+    my $scratch = scratch_of($repo, '1');
+    my $wt = "$repo-wt";
+    is(git_in($repo, 'worktree', 'add', '-q', '-b', 'ahead', $wt), 0, 'worktree added');
+    (my $plan = "$tdir/c-design-plan.md") =~ s{\A\Q$repo\E}{$wt};
+    write_text($plan, CWFTest::Fixtures::must_read_text($plan) . "WORKTREE-COMMIT\n");
+    git_in($wt, 'commit', '-q', '-am', 'ahead of the main tree');
+    run_helper($wt, '--task-num=1', '--plan-type=design');
+    like(read_file("$scratch/plan-history-design.out") // '', qr/^\+WORKTREE-COMMIT$/m, 'its own commit is shown');
+    is(git_in($repo, 'worktree', 'remove', '--force', $wt), 0, 'worktree removed');
 };
 
 subtest 'TC-50: no capture invocation refreshes the index' => sub {

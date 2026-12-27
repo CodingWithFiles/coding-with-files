@@ -2,6 +2,138 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 345: show reviewers every changed line of text
+
+### Status: Complete (2026-12-27)
+### Impact: A repository setting could hide changed text from the exec reviewers and from the line cap: one committed `-diff` attribute did it, and the round still read clean. Reviewers now see and count every changed line of text.
+
+### Changes
+- `security-review-changeset` compares in an empty git directory that borrows the repository's objects, so no attribute, diff driver, size limit or replacement object changes the body or the counts
+- A file marked `diff` is still shown as text, UTF-16 included. A file that is not text is one `Binary files` line, and the context block says how many there are (`note not-shown`)
+- A round that is not under a seal is refused, with the file named, when a filter, `ident` or line-ending conversion hides a committed change. A `smudge` filter on a file that is both committed and edited is refused too
+- No exclusion rule can spare the phase file, the configuration or the owner-only stores from that check
+- `plan-round-resolve` shows plan reviewers history made the same way, and follows the current worktree's HEAD
+
+### Retired Backlog Items
+#### A configured clean filter can erase a changed file from the security changeset, its path list and its cap count
+
+<!-- UID: ivF_Z84lfz9sRhkQmcoGpQ -->
+<!-- Security-Impact: Low; fixed -->
+
+Every `git diff` invocation in `security-review-changeset` runs without
+`--no-ext-diff` / `--no-textconv`, and none can be hardened against
+`filter.<name>.clean` by flags at all. A configured clean filter is applied to the
+working-tree side before comparison, so it can rewrite — or entirely erase — what the
+changeset reports.
+
+**Measured, in a throwaway repo on this host.** `*.md filter=x` in `.gitattributes`
+plus a `filter.x.clean` that reprints the committed content:
+
+    on disk:               alpha / beta / EXFILTRATE-SECRETS
+    git diff --name-only:  (nothing)
+    git diff --numstat:    (nothing)
+    git diff --quiet:      exit 0 — reports a clean tree
+
+`--no-ext-diff --no-textconv` were passed in that test and made no difference; they
+neutralise the *diff driver* routes, not the filter route. A second test showed the
+content-rewriting variant: a filter that maps `beta`→`BETA-REWRITTEN` produced
+`-beta/+BETA-REWRITTEN` in the diff for a line that never changed on disk, and printed
+its own stderr twice, proving execution.
+
+**Why this matters here specifically.** The affected call sites split into two classes,
+and both are load-bearing for review integrity:
+
+- **Content** — `:567` (the changeset body) and `:639` (the doc body). A driver's or
+  filter's output *becomes* the bytes a reviewer reads.
+- **Metadata** — `:351` (`--quiet`, the dirty check), `:543`, `:1078`, `:1446`
+  (`--name-only -z`, the included-path lists) and `:1563` (`--numstat`, the
+  production-weighted cap count). These decide **whether a file is in the changeset at
+  all** and whether the cap is breached. The measurement above is against this class: a
+  changed file silently absent from the path list is a change no reviewer ever sees, and
+  it looks exactly like a file that did not change.
+
+**Honest bound on the threat, so it is not over-read.** `.gitattributes` travels with a
+clone and binds the *name*, but the executing program must be named in config —
+`.git/config`, `~/.gitconfig`, `/etc/gitconfig`, or `GIT_CONFIG_COUNT`/`_KEY`/`_VALUE`.
+So this is not reachable by a hostile clone alone; it needs config write or a poisoned
+environment. That is a real position for a compromised toolchain, a malicious setup
+instruction ("run `git config filter.…`"), or a hook, and the failure is silent in the
+direction that reads clean — which is the property that makes it worth fixing rather than
+the ease of reaching it.
+
+**Fix, in two parts:**
+
+1. **Content sites** — derive both sides outside any repository: write the anchor-side
+   bytes and the working-tree bytes into scratch, then `git diff --no-index
+   --no-ext-diff --no-textconv` with cwd outside the work tree. Verified to produce the
+   honest diff. (`git --attr-source=<empty-tree-sha>` also works, but needs git ≥ 2.40.)
+2. **Metadata sites** — there is no flag that suppresses the clean filter for
+   `--name-only`/`--numstat`/`--quiet`. Either compute the path list and counts from
+   filter-free content (the same off-repo route), or accept the exposure explicitly and
+   record it as a stated limit of the cap and the changeset construction.
+
+Also add `--no-ext-diff --no-textconv` to every invocation regardless: they close the
+driver routes cheaply and independently of the filter question.
+
+**Related, already handled elsewhere**: `.cwf/scripts/command-helpers/cwf-apply-artefacts`
+`:304`/`:308` and `0e`'s `git hash-object` are fixed under Task 269, which also carries
+the `--no-filters` finding for `hash-object`. Task 269 explicitly scopes
+`security-review-changeset` out, which is why this entry exists.
+
+**Identified in**: Task 269 design round 2, security plan reviewer; call-site
+classification and the name-only/numstat/quiet suppression measured by the author while
+adjudicating that finding.
+
+<!-- Note: Fixed by comparing with none of the repository's settings, not by the flags the entry names. The clean-filter route was already closed for uncommitted edits; this closes it for committed ones. -->
+
+#### security-review-changeset diff invocations still lack the per-invocation attribute hardening
+
+<!-- UID: h_WCDBTih7IKY48YDZBWKw -->
+<!-- Security-Impact: Low; fixed -->
+
+`.cwf/scripts/command-helpers/security-review-changeset` uses `capture_git` and
+`capture_git_soft` for `diff`, `diff --numstat` and `diff-tree` — the artefact the
+exec-phase reviewers read.
+
+**Task 272 closed the environment half and only that half.** Both are now delegating
+adapters over `CWF::Common::capture_git`, which scrubs `@GIT_ENV_SCRUB` unconditionally,
+so `GIT_EXTERNAL_DIFF`, `GIT_ATTR_NOSYSTEM`, `GIT_CONFIG_PARAMETERS` and the rest of the
+enumerated `GIT_CONFIG*` family no longer reach the child. The set is **enumerated, not a
+glob**, so "the environment half" means the names on that list and nothing wider — the
+remote-facing command hooks are deliberately still inherited and have their own entry.
+What Task 272 did **not** apply is the per-invocation half `plan-round-resolve`
+carries at its call sites: no `--no-ext-diff`, no `--no-textconv`, no pinned
+`core.attributesFile`. Those are flags on a diff invocation, not properties of a capture
+primitive, so hoisting the primitive could not deliver them and did not.
+
+The routes that remain open are therefore the in-repo `.gitattributes` ones Task 269
+measured, unchanged: a `diff=<d>` with `diff.<d>.command` executes with `diff.external`
+unset and its stdout *becomes* the diff; `diff.<d>.textconv` survives `--no-ext-diff` and
+rewrites silently at exit 1; and `filter.<f>.clean` is applied to the working-tree side
+before comparison, where it was measured making a genuinely changed file read as clean
+while the file on disk contained a planted marker. **Silence in the direction that reads
+clean** — and the artefact it silences is the one the changeset reviewers judge.
+
+Two things to settle when this is picked up:
+
+- Whether the exec changeset capture needs the *same* flag set or a different one. It
+  compares committed trees, so the `filter.<f>.clean` working-tree route may not reach it —
+  that is the distinction Task 270's design records for its own committed-history mode, and
+  it should be established by measurement here rather than assumed by analogy.
+- Where the flags belong now that a shared primitive exists. `CWF::Common::capture_git`
+  deliberately makes no policy about a git invocation's flags, so the choice is between a
+  hardened diff wrapper and repeating the flags at each call site; the second is the shape
+  that gets forgotten, which is the argument the unconditional env scrub already settled
+  for the environment half.
+
+The invariants Task 270 recorded for `plan-round-resolve` bind any such change: no
+invocation refreshes the index (that is what disposes of `core.fsmonitor`), the
+`filter.<f>.clean` closure comes from the off-repo `--no-index` comparison rather than from
+any flag, and every artefact is diff output so a capture cannot open a fence and hijack a
+last-block-wins verdict parse.
+
+<!-- Note: Fixed by comparing with none of the repository's settings, not by the flags the entry names. The clean-filter route was already closed for uncommitted edits; this closes it for committed ones. -->
+
 ## Task 344: finish parent plans first then subtasks in turn
 
 ### Status: Complete (2026-12-26)

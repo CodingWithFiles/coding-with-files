@@ -97,6 +97,7 @@ never write or remove it by hand.
 | `review-capture-record-changeset`, `review-capture-record-plan` | The capture record. It vouches for reports across rounds, so it must outlive the round that wrote a line. |
 | `review-ledger.lock`, `review-capture-changeset.lock`, `review-capture-plan.lock` | Locks for the ledger and the capture records. A lock must be one path for every process that touches the file. |
 | `review-runs/<run-id>/` | Each run's archived marker and any held reports. A late report belongs to its own run, not to a task leaf, and is removed at retention. |
+| `compare-XXXXXXXX/` | The empty git directory a diff is made in (`CWF::Common::isolated_git_opts`). Its caller may have no task. It is removed at exit; a killed run leaves one, which nothing reads. |
 
 ## Sandbox alignment
 

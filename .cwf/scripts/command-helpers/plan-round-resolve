@@ -98,8 +98,8 @@
 #   |                                   | when cwd is inside a work tree
 #   | --no-index                        | otherwise the index/worktree
 #   |                                   | comparison applies it regardless of cwd
-#   | GIT_ATTR_NOSYSTEM=1 plus          | a global or system attributes file
-#   | -c core.attributesFile=/dev/null  | binds the name even from outside
+#   | the git directory of              | a global or system attributes file
+#   | CWF::Common::isolated_git_opts    | binds the name even from outside
 #
 # So the bytes are written into scratch and compared there, with the cwd inside
 # no repository. That last condition is INHERITED from CWF::Common's pinned
@@ -110,43 +110,30 @@
 #
 # THE HARDENING FLAG SET, AND WHERE IT ACTUALLY LIVES
 # ----------------------------------------------------
-# @LOG_DIFF_HARDENING (--no-color --no-ext-diff --no-textconv) for every log and
-# diff invocation, @PICKAXE_HARDENING (--no-textconv) for the -S search, and
-# `-c core.attributesFile=/dev/null` inline at the one off-repo comparison that
-# needs it. THREE NAMES, NOT ONE: an earlier version of this paragraph promised
-# a single `%GIT_HARDENING` constant "below" and no such constant was ever
-# written — the wrong half of a comment to leave standing in a section whose own
-# thesis is that a per-invocation list is how an invocation gets missed. Named
-# accurately here so the next reader looks for what exists.
+# Every capture that shows a diff — the committed plan change, the uncommitted
+# one and a cited file's history — runs in the empty git directory of
+# CWF::Common::isolated_git_opts (Task 345), so no attribute, driver, size limit
+# or replacement object of the repository, committed or configured, hides a line.
+# That directory is the defence; @LOG_DIFF_HARDENING (--no-color --no-ext-diff
+# --no-textconv) stays on the three as a second one. The -S search still runs in
+# the repository, under @PICKAXE_HARDENING (--no-textconv).
 #
 # The config keys that can execute a program on these paths: diff.external,
 # GIT_EXTERNAL_DIFF, diff.<d>.command, diff.<d>.textconv, filter.<f>.clean,
-# filter.<f>.smudge, core.fsmonitor. Flags close the diff-driver routes; only
-# the off-repo route closes the filter routes. The recurring defect in this area
+# filter.<f>.smudge, core.fsmonitor. The recurring defect in this area
 # is a per-invocation list that misses one invocation — including the `--root`
 # fallback, which is a second derivation point for the same artefact, and the
 # source-history capture, which is a third.
 #
 # `include.path` / `includeIf` IS AN ACCEPTED RESIDUAL, stated rather than
 # closed. Repo-local config is read unconditionally and no flag or environment
-# scrub reaches it, so a `.git/config` that includes a file setting one of the
-# keys above is not covered by anything here. It is accepted on the bound that
+# scrub reaches it, so the calls that still run in the repository (the -S search
+# and the probes) are not covered against a `.git/config` that includes a file
+# setting one of the keys above. It is accepted on the bound that
 # the repository being read is the reviewer's own checkout — the same repository
 # whose plan is under review — and not an arbitrary hostile clone. IF THAT BOUND
 # EVER STOPS HOLDING THIS BECOMES A DEFECT. Recorded at the point of derivation
 # so the next reader does not read silence as coverage.
-#
-# A COMMITTED `.gitattributes` IS A SECOND RESIDUAL ON THE SAME BOUND. Marking a
-# file `-diff` or `diff=binary` replaces its history body with `Binary files …
-# differ` while the disposition still reports the commit count — the same
-# reads-as-less silence this header documents at length for filter.<f>.clean,
-# in a capture no flag closes (the attributes file that binds is the repository's
-# own, and -c core.attributesFile=/dev/null only displaces the GLOBAL one). It is
-# accepted because `.gitattributes` is committed and therefore inside the very
-# changeset under review, and because the substituted line is visible in the
-# artefact rather than silent to its reader. Same bound as include.path: audit
-# this the moment the capture is pointed at a repository the reviewer does not
-# control.
 #
 # `git cat-file blob` is deliberately unflagged: it was measured to apply
 # neither a smudge filter nor textconv. Do not "harden" it into `git show`,
@@ -159,8 +146,9 @@
 # list ("it does not fire under `log -p` or `log -S`") would tell the next
 # reader there is nothing to check while they add a sixth call. The invocations
 # this helper actually makes are `cat-file -e`, `cat-file blob`, `rev-parse
-# --verify`, `rev-parse --is-inside-work-tree`, `log -S`, `log -p` and
-# `diff --no-index`; none refreshes the index. Measured: it DOES execute under
+# --verify`, `rev-parse --is-inside-work-tree`, `rev-parse --git-path`,
+# `check-attr`, `log -S`, `log -p` and `diff --no-index`; none refreshes the
+# index. Measured: it DOES execute under
 # `git diff HEAD`, which is a second and independent reason that invocation
 # must never come back.
 #
@@ -187,12 +175,9 @@
 # with no repository and no `.gitattributes` involved at all,
 # `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.attributesFile … GIT_CONFIG_KEY_1=
 # filter.evil.clean …` makes `git diff --no-index --no-ext-diff --no-textconv`
-# emit bytes that are not on disk. The `-c core.attributesFile=/dev/null` flag
-# does win over `GIT_CONFIG_*` for that key, so the defence holds either way —
-# but it holds on a precedence property nothing asserts, one flag-ordering edit
-# from regressing in the direction that reads clean. Removing the names is the
-# defence that does not depend on a per-invocation flag list, which is the
-# defect shape this task has already had to fix twice.
+# emit bytes that are not on disk. Removing the names is the defence that does
+# not depend on a per-invocation flag list, and isolated_git_opts removes every
+# GIT_ name for the same reason.
 #
 # Usage:
 #   plan-round-resolve --task-num=NUM --plan-type=TYPE
@@ -258,7 +243,7 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(capture_git find_git_root scratch_dir scratch_fail_hint
+use CWF::Common qw(capture_git isolated_git_opts mark_text_paths find_git_root scratch_dir scratch_fail_hint
                    changeset_reviewers path_contained $RUN_KEY_RE);
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use CWF::TaskPath qw(resolve_arg);
@@ -297,6 +282,12 @@ my %PREV_PLAN_TYPE = (
 # Named once, on purpose. See the header.
 my @LOG_DIFF_HARDENING  = qw(--no-color --no-ext-diff --no-textconv);
 my @PICKAXE_HARDENING   = qw(--no-textconv);
+
+# comparison_opts' one directory, and why an input goes without it: a fixed
+# reason, since the cause would reach the reviewers' prompts. The cause goes to
+# stderr.
+my ($comparison, $comparison_failed);
+my $NO_COMPARISON = 'could not make the comparison directory';
 
 # The environment scrub this file used to own now lives in CWF::Common beside
 # capture_git, which applies it to every git child unconditionally (Task 272).
@@ -647,6 +638,16 @@ sub read_change_bound {
     return $raw + 0;
 }
 
+# The options every diff is captured with, made once, or undef. This and HEAD
+# are of the current worktree, as every git call beside them is; $ROOT is the main one.
+sub comparison_opts {
+    return $comparison if $comparison || $comparison_failed;
+    ($comparison, my $why) = isolated_git_opts('.');
+    $comparison_failed = !$comparison
+        and warn "$PROG: warning: $NO_COMPARISON: $why\n";
+    return $comparison;
+}
+
 # The committed part: the plan file's history since the previous round's own
 # checkpoint.
 sub derive_committed {
@@ -687,7 +688,10 @@ sub derive_committed {
     # compared against.
     my ($parent_sha, $has_parent) = capture_git({ stderr => 'discard' }, 'rev-parse', '--verify', '--quiet',
                                                 "$from~1");
-    my @range_args = $has_parent == 0 ? ("$from~1..HEAD") : ('--root', 'HEAD');
+    # HEAD by id: the comparison directory has no refs.
+    my $head = CWF::Common::head_commit('.');
+    return 'not supplied — could not render the plan file\'s history' unless defined $head;
+    my @range_args = $has_parent == 0 ? ("$from~1..$head") : ('--root', $head);
 
     # --reverse is load-bearing, not cosmetic: bounding cuts the END of the
     # artefact, so without it the first thing a configured bound sheds is the
@@ -695,7 +699,8 @@ sub derive_committed {
     # under a disposition that reads as success. Oldest-first puts the cut on
     # the newest end, where the loss is visible to a reviewer who knows what
     # they just wrote.
-    my ($body, $log_code) = capture_git({ stderr => 'discard' },
+    my $opt = comparison_opts() or return "not supplied — $NO_COMPARISON";
+    my ($body, $log_code) = capture_git({ %$opt, stderr => 'discard' },
         'log', '-p', '--reverse', @LOG_DIFF_HARDENING,
         '--format=COMMIT %h %s', @range_args, '--', $plan_rel);
     return 'not supplied — could not render the plan file\'s history' if $log_code != 0;
@@ -786,9 +791,8 @@ sub derive_worktree {
         return 'not supplied — derivation directory is inside a work tree';
     }
 
-    my ($body, $code) = capture_git(
-        { chdir => $deriv, stderr => 'discard', env => { GIT_ATTR_NOSYSTEM => '1' } },
-        '-c', 'core.attributesFile=/dev/null',
+    my $opt = comparison_opts() or return "not supplied — $NO_COMPARISON";
+    my ($body, $code) = capture_git({ %$opt, chdir => $deriv, stderr => 'discard' },
         'diff', '--no-index', @LOG_DIFF_HARDENING,
         '--', "head/$plan_rel", "work/$plan_rel");
 
@@ -1004,9 +1008,21 @@ sub capture_source_path {
     #     include. Here there is no such commit — a reviewer asking how the code
     #     under discussion reached its current state is served by the most recent
     #     commits, so the bound should shed the oldest.
-    my ($body, $code) = capture_git({ stderr => 'discard' },
+    my $opt = comparison_opts();
+    return ("not supplied — capture failed: $NO_COMPARISON", 0) unless $opt;
+    # check-attr reads a path from the directory it runs in, so name the top.
+    my ($top, $top_code) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    return ('not supplied — capture failed: git rev-parse', 0) if $top_code != 0;
+    chomp $top;
+    if (defined(my $why = mark_text_paths($opt, $top, $p))) {
+        warn "$PROG: warning: could not read the attributes of a cited file: $why\n";
+        return ('not supplied — capture failed: could not read the attributes', 0);
+    }
+    my $head = CWF::Common::head_commit('.');
+    return ('not supplied — capture failed: git log', 0) unless defined $head;
+    my ($body, $code) = capture_git({ %$opt, stderr => 'discard' },
         'log', '-p', '--follow', '-n', MAX_SOURCE_COMMITS,
-        @LOG_DIFF_HARDENING, '--format=COMMIT %h %s', 'HEAD', '--', $p);
+        @LOG_DIFF_HARDENING, '--format=COMMIT %h %s', $head, '--', $p);
     return ('not supplied — capture failed: git log', 0) if $code != 0;
 
     # Tracked, present, non-shallow and no commits in range is a real state, and
