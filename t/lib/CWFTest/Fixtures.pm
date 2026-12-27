@@ -13,6 +13,7 @@ package CWFTest::Fixtures;
 use strict;
 use warnings;
 use utf8;
+use Cwd ();
 use Exporter 'import';
 use File::Basename ();
 use File::Path qw(make_path);
@@ -27,6 +28,47 @@ use Encode ();
 use CWF::IO ();
 use CWF::Common ();
 use File::Temp ();
+
+# A test file leaves nothing in the temp area (Task 346). The process works in a
+# temp directory of its own, and that directory's random name is also in the name
+# of all scratch made for a repository inside it, so the sweep at exit needs no
+# list of what a test, helper or hook made.
+{
+    my ($maker, $own, $scratch);
+    my $made = File::Temp::tempdir('cwf-test-XXXXXXXXXX', TMPDIR => 1);
+    my $path = Cwd::abs_path($made) // '';
+    # Before scratch_parent: given an empty path, it answers for the checkout.
+    die "no path for the temp directory $made\n"
+        unless File::Basename::basename($path) eq File::Basename::basename($made);
+    ($own, $scratch) = ($path, CWF::Common::scratch_parent($path));
+    $ENV{TMPDIR} = $own;
+    $maker = $$;
+
+    my $unlisted;
+    my $left = sub {
+        my ($base, $name) = $scratch =~ m{\A(.*)/([^/]+)\z}s;
+        my @names;
+        if (opendir my $dh, $base) { @names = readdir $dh }
+        elsif (!$!{ENOENT})        { $unlisted = "$base: $!" }
+        return ((map { "$base/$_" } grep { $_ eq $name || index($_, "$name-") == 0 } @names),
+                grep { -e } $own);
+    };
+    END {
+        if (defined $maker && $$ == $maker) {    # not in a forked child
+            chdir '/';
+            my @why;
+            for my $path ($left->()) {
+                File::Path::remove_tree($path, { error => \my $errors });
+                push @why, map { join ": ", %$_ } @{ $errors // [] };
+            }
+            my @still = map { "not removed: $_" } $left->();
+            push @still, @why if @still;
+            push @still, "cannot list $unlisted" if defined $unlisted;
+            print STDERR "# $_\n" for @still;
+            $? ||= 1 if @still;
+        }
+    }
+}
 
 # No test reads the owner's ~/.cwf (Task 317, NFR3). CWF::Privacy finds the
 # home through the user database, so every test that loads this module gets a
@@ -125,19 +167,15 @@ our $FREE_TEXT_PROBE = "it's `echo A` \$(echo B) \$HOME won't\n"
                      . "-leading dash \x{2014} em dash\n";
 
 # scratch_leaf($repo [, $num]) - create the CwF scratch leaf for a test repo, as
-# the templates prescribe (`mkdir -m 0700 -p <scratch>/task-<num>`), and remove
-# its scratch parent at exit. Returns the leaf's path.
-my @SCRATCH_PARENTS;
-END { File::Path::remove_tree($_) for @SCRATCH_PARENTS }
+# the templates prescribe (`mkdir -m 0700 -p <scratch>/task-<num>`). Returns the
+# leaf's path.
 sub scratch_leaf {
     my ($repo, $num) = @_;
-    require Cwd;
-    # The parent is removed at exit, so a throwaway repo only: the checkout's own
-    # parent holds the live review markers, ledger and capture records.
+    # A throwaway repo only: the checkout's own parent holds the live review
+    # markers, ledger and capture records.
     die "scratch_leaf: refusing the CwF checkout itself\n"
         if Cwd::abs_path($repo) eq Cwd::abs_path(repo_root());
     my ($parent) = CWF::Common::scratch_parent(Cwd::abs_path($repo));
-    push @SCRATCH_PARENTS, $parent;
     my $leaf = "$parent/task-" . ($num // 1);
     make_path($leaf, { mode => 0700 });
     return $leaf;

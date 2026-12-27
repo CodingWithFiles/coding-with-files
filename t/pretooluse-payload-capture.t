@@ -12,7 +12,8 @@ use warnings;
 use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
-use File::Path qw(make_path);
+use Cwd qw(abs_path);
+use File::Path qw(make_path remove_tree);
 use File::Spec;
 use FindBin;
 use JSON::PP;
@@ -202,7 +203,7 @@ subtest 'a group/other-readable sink file disables the capture' => sub {
 # which is the repo root — putting a file of captured credentials exactly where
 # DD9 refused to put it, in the tree that reviewer subagents Grep.
 subtest 'a relative TMPDIR falls back to /tmp rather than landing in the repo' => sub {
-    plan tests => 2;
+    plan tests => 4;
     my ($tmp, $hook) = mkrepo(1);
     {
         local $ENV{PERL5LIB} =
@@ -214,6 +215,16 @@ subtest 'a relative TMPDIR falls back to /tmp rather than landing in the repo' =
        'no sink directory created relative to the repo root');
     my @stray = glob("$tmp/*-tool-check");
     is(scalar @stray, 0, 'and none anywhere else inside the repo tree');
+  SKIP: {
+        use filetest 'access';    # plain -w says yes on a read-only mount
+        skip '/tmp is not writable here, so the hook made nothing', 2 unless -w '/tmp';
+        # By the hook's own state_dir rule. Nothing else removes this one (Task 346).
+        (my $dash = abs_path($tmp)) =~ s{[^A-Za-z0-9]+}{-}g;
+        my $made = "/tmp/$dash-tool-check";
+        ok(-f "$made/payload-capture.jsonl", 'the capture is under /tmp');
+        remove_tree($made);
+        ok(!-e $made, 'and is removed');
+    }
 };
 
 # ----- the two state_dir derivations must not drift -------------------------

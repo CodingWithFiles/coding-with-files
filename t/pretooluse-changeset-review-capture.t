@@ -25,7 +25,7 @@ use warnings;
 use utf8;
 
 use Test::More;
-use File::Path qw(make_path remove_tree);
+use File::Path qw(make_path);
 use File::Temp qw(tempfile tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
@@ -42,9 +42,6 @@ CWFTest::Fixtures::tap_utf8();
 
 plan skip_all => 'git not available'
     unless CWFTest::Fixtures::have_git();
-
-my @CLEANUP_PARENTS;
-END { remove_tree($_, { safe => 1 }) for @CLEANUP_PARENTS }
 
 our $RUN_NOW = sprintf('%d-%d-abcdef01', time, $$);
 
@@ -85,7 +82,6 @@ sub scratch_tree {
     my $leaf   = "$parent/task-$task";
     make_path($leaf);
     chmod 0700, $parent, $leaf;
-    push @CLEANUP_PARENTS, $parent;
 
     unless ($o{no_marker}) {
         my $base = ($o{family} // 'changeset') eq 'plan' ? 'plan-review-run'

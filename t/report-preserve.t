@@ -34,8 +34,7 @@ plan skip_all => 'git not available'
     unless CWFTest::Fixtures::have_git();
 
 my $ORIG = cwd();
-my @CLEANUP_SCRATCH;
-END { chdir $ORIG; remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
+END { chdir $ORIG }
 
 my $REV = 'b' x 40;
 
@@ -61,7 +60,6 @@ sub fixture {
     chdir $repo or die "chdir $repo: $!";
     my $root = Cwd::abs_path($repo);
     my ($parent) = scratch_parent($root);
-    push @CLEANUP_SCRATCH, $parent;
     make_path("$parent/task-281", { mode => 0700 });
     my $epoch = $o{epoch} // time - 10;
     # The production writer spells the marker, so no fixture copy can drift from it.

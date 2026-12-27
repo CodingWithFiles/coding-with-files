@@ -38,20 +38,6 @@ my $J = JSON::PP->new->canonical;
 my $CAPTURE_DIR = tempdir(CLEANUP => 1);
 my $CAPTURE_SEQ = 0;
 
-# Track the .out files the helper reports (they hang off a dashified /tmp
-# namespace, outside the synthetic-repo tempdirs, so CLEANUP misses them).
-my @CLEANUP_OUT;
-END {
-    for my $p (@CLEANUP_OUT) {
-        next unless defined $p;
-        unlink $p;
-        (my $leaf = $p)   =~ s{/[^/]+$}{};   # task-<num> leaf
-        rmdir $leaf;
-        (my $parent = $leaf) =~ s{/[^/]+$}{}; # cwf<dash> parent
-        rmdir $parent;
-    }
-}
-
 sub git_in { my ($dir, @a) = @_; system('git', '-C', $dir, @a) }
 
 # A synthetic repo: git init + implementation-guide/<num>-<type>-<slug>/a-task-plan.md.
@@ -100,9 +86,6 @@ sub run {
     my ($repo, $home, @args) = @_;
     local $ENV{HOME} = $home;
     my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
-    if ($out =~ /^best-practice-resolve: wrote \d+ matched entries to (.+)$/m) {
-        push @CLEANUP_OUT, $1;
-    }
     return ($out, $err, $rc);
 }
 sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }

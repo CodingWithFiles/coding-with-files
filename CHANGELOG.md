@@ -2,6 +2,17 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 346: stop the test suite leaving temp files
+
+### Status: Complete (2026-12-27)
+### Impact: Each run of the test suite left hundreds of files and directories in the temp area, which is often held in memory: tens of thousands of directories over a month of active development. A run now leaves none.
+
+### Changes
+- The test library gives each test file its own temp directory, and at exit removes it and every scratch directory named after it
+- A test file that leaves something it cannot remove fails, and names it
+- Thirteen tests lose their hand-written clean-up, and the payload-capture test removes what its hook writes to `/tmp`
+- No shipped code changes
+
 ## Task 345: show reviewers every changed line of text
 
 ### Status: Complete (2026-12-27)

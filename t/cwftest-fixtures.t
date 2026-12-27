@@ -6,6 +6,7 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
+use File::Path qw(remove_tree);
 use File::Temp qw(tempdir);
 use POSIX ();
 use FindBin;
@@ -193,6 +194,101 @@ subtest 'write_file and read_file speak text' => sub {
     ok(!eval { read_file("$dir/b"); 1 }, 'read_file dies on invalid UTF-8');
     like($@, qr{\Q$dir/b\E}, 'naming the path');
     is(read_file("$dir/absent"), undef, 'an absent file is undef');
+};
+
+# A test file leaves nothing in the temp area (Task 346). file_of($code, $before)
+# runs a test file that prints its temp directory and its scratch path, then does
+# $code; $before runs ahead of the library. Returns its exit status, stderr, those
+# two paths and its other output.
+sub file_of {
+    my ($code, $before) = @_;
+    my $file = "$dir/child.t";
+    write_file($file, join "\n",
+        'use strict; use warnings; use File::Temp; use File::Path;',
+        "use lib '$FindBin::Bin/../.cwf/lib', '$FindBin::Bin/lib';",
+        'BEGIN { ' . ($before // '') . ' }',
+        'use CWFTest::Fixtures;',
+        'my $own = $ENV{TMPDIR}; my ($scratch) = CWF::Common::scratch_parent($own);',
+        '$| = 1; print "$own\n$scratch\n";', $code);
+    # A temp directory of this test's own, and nothing outside it: a library that
+    # does not make one must not get a case to remove the shared temp directory.
+    mkdir "$dir/tmp";
+    local $ENV{TMPDIR} = "$dir/tmp";
+    my ($rc, $out, $err) = run_cmd({}, $^X, $file);
+    my ($own, $scratch, @rest) = split /\n/, $out;
+    die "the child used $own\n" if defined $own && index($own, "$dir/tmp") != 0;
+    return ($rc, $err, $own, $scratch, @rest);
+}
+
+# Every kind of leftover: a file, a directory, scratch of a repository in it.
+my $LEAVE = <<'CODE';
+{ open my $fh, '>', "$own/file" or die $!; }
+mkdir "$own/dir" or die $!;
+mkdir "$own/repo" or die $!;
+CWFTest::Fixtures::scratch_leaf("$own/repo");
+-d "$scratch-repo/task-1" or die 'no scratch';
+symlink "$own/dir", "$scratch-link" or die $!;
+CODE
+
+subtest 'a test file leaves nothing in the temp area, passing or failing' => sub {
+    for my $exit (0, 3) {
+        my ($rc, $err, $own, $scratch) = file_of("$LEAVE exit $exit;");
+        is($rc, $exit, "exit $exit is kept") or diag $err;
+        is($err, '', 'and nothing is reported');
+        like($own, qr{/cwf-test-\w{10}\z}, 'it had a temp directory of its own');
+        ok(!-e $own, 'which is gone');
+        ok(!-e "$scratch-repo" && !-l "$scratch-link", 'and so is its scratch');
+    }
+};
+
+subtest 'what only looks like its own stays' => sub {
+    my ($rc, $err, undef, $scratch) = file_of('mkdir "${scratch}x" or die $!;');
+    is($rc, 0, 'exit 0') or diag $err;
+    ok(-d "${scratch}x", 'a longer name without the dash is not touched');
+    rmdir "${scratch}x";
+};
+
+subtest 'what cannot be removed is named and fails the file' => sub {
+    my $stub = 'no warnings "redefine";'
+             . '*File::Path::remove_tree = sub { ${ $_[1]{error} } = [{ $_[0] => "busy" }]; 0 };';
+    for my $exit (0, 3) {
+        my ($rc, $err, $own, $scratch) = file_of("$LEAVE $stub exit $exit;");
+        is($rc, $exit || 1, "exit $exit becomes " . ($exit || 1));
+        like($err, qr/^# not removed: \Q$_\E$/m, 'naming it') for $own, "$scratch-repo", "$scratch-link";
+        like($err, qr/^# \Q$own\E: busy$/m, 'and saying why');
+        remove_tree($own, "$scratch-repo", "$scratch-link");
+    }
+};
+
+subtest 'a scratch base that is absent is nothing to remove; one that cannot be listed fails' => sub {
+    my $base = "$dir/base";
+    my $load = "require CWF::Common; \$CWF::Common::SCRATCH_BASE = '$base';";
+    my ($rc, $err) = file_of('exit 0;', $load);
+    is($rc, 0, 'absent: exit 0') or diag $err;
+    write_file($base, 'a file, so opendir fails');
+    ($rc, $err) = file_of('exit 0;', $load);
+    is($rc, 1, 'not a directory: exit 1');
+    like($err, qr/^# cannot list \Q$base\E: /m, 'and it is named');
+};
+
+subtest 'a forked child that exits plainly removes nothing' => sub {
+    my ($rc, $err, undef, undef, $seen) = file_of(
+        "$LEAVE my \$pid = fork // die; exit 0 unless \$pid; waitpid \$pid, 0;"
+      . ' print -e "$own/file" && -d "$scratch-repo" ? "kept\n" : "lost\n";');
+    is($rc, 0, 'exit 0') or diag $err;
+    is($seen, 'kept', 'the parent still has its files');
+};
+
+subtest 'loading dies when the directory has no path, before any clean-up is set' => sub {
+    # remove_tree is a no-op here: were the check gone, the sweep would aim at
+    # the live scratch of the repository this runs in.
+    my $before = 'require Cwd; require File::Path; no warnings "redefine";'
+               . '*Cwd::abs_path = sub { "" };'
+               . '*File::Path::remove_tree = sub { print "removes @_\n"; 0 };';
+    my ($rc, $err, @out) = file_of('', $before);
+    isnt($rc, 0, 'non-zero exit');
+    like($err, qr/no path for the temp directory/, 'and says why');
+    is(join('', grep { defined } @out), '', 'nothing was removed');
 };
 
 done_testing;

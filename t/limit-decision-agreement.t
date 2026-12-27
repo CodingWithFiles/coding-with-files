@@ -10,7 +10,7 @@ use warnings;
 use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
-use File::Path qw(remove_tree make_path);
+use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
@@ -22,9 +22,6 @@ use CWF::ReportPreserve ();
 use CWF::SecurityReview ();
 
 CWFTest::Fixtures::tap_utf8();
-
-my @CLEANUP_SCRATCH;
-END { remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
 
 my $HELPERS = "$FindBin::Bin/../.cwf/scripts/command-helpers";
 my $UID = 'A' x 22;
@@ -56,7 +53,6 @@ sub repo {
     write_file("$dir/a-task-plan.md", $plan);
     commit_all($root, 'baseline');
     my ($parent) = CWF::Common::scratch_parent($root);
-    push @CLEANUP_SCRATCH, $parent;
     make_path("$parent/task-1", { mode => 0700 });
     return ($root, $dir, "$parent/task-1", $parent);
 }

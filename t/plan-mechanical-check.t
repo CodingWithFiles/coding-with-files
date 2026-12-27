@@ -34,20 +34,6 @@ CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/plan-mechanical-check";
 
-# The .out files hang off a dashified /tmp namespace outside the fixture
-# tempdirs, so File::Temp CLEANUP misses them — track and remove explicitly.
-my @CLEANUP_OUT;
-END {
-    for my $p (@CLEANUP_OUT) {
-        next unless defined $p;
-        unlink $p;
-        (my $leaf   = $p)    =~ s{/[^/]+$}{};   # task-<num> leaf
-        rmdir $leaf;
-        (my $parent = $leaf) =~ s{/[^/]+$}{};   # cwf<dash> parent
-        rmdir $parent;
-    }
-}
-
 sub git_in { my ($dir, @a) = @_; system('git', '-C', $dir, @a) == 0 or die "git @a failed" }
 
 sub write_raw {
@@ -87,13 +73,10 @@ sub new_repo {
     return ($repo, $num);
 }
 
-# Run the helper inside $repo; capture (stdout, stderr, exit). Tracks the .out.
+# Run the helper inside $repo; capture (stdout, stderr, exit).
 sub run {
     my ($repo, @args) = @_;
     my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
-    if ($out =~ /^plan-mechanical-check: wrote \d+ findings to (.+)$/m) {
-        push @CLEANUP_OUT, $1;
-    }
     return ($out, $err, $rc);
 }
 sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }

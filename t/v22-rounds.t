@@ -30,10 +30,6 @@ use CWFTest::CredentialSamples qw(tokens key_lines key_markers holds_piece);
 
 CWFTest::Fixtures::tap_utf8();
 
-# Scratch namespaces hang off the scratch base, outside the fixture tempdirs.
-my @CLEANUP_SCRATCH;
-END { remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
-
 my $HELPERS = "$FindBin::Bin/../.cwf/scripts/command-helpers";
 
 # A git repository holding one feature task whose phase files carry $headers
@@ -334,7 +330,6 @@ sub v22_repo {
     write_file("$dir/a-task-plan.md", $plan);
     commit_all($root, 'baseline');
     my ($parent) = CWF::Common::scratch_parent($root);
-    push @CLEANUP_SCRATCH, $parent;
     File::Path::make_path("$parent/task-1", { mode => 0700 });
     return ($root, $dir, "$parent/task-1", $parent);
 }

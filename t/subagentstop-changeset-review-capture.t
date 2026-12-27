@@ -20,7 +20,7 @@ use warnings;
 use utf8;
 
 use Test::More;
-use File::Path qw(make_path remove_tree);
+use File::Path qw(make_path);
 use File::Temp qw(tempfile tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
@@ -60,10 +60,6 @@ my $HOOK = "$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-ca
 # the genuine one cannot then upgrade, so the real report is refused. Defaulting
 # the cwd makes that unreachable by construction rather than by remembering to
 # pass an argument in every new case.
-# Scratch parents to remove in END. Declared here rather than beside
-# scratch_tree() because isolated_repo() below also registers one, and a `my`
-# is not in scope for a sub compiled above it.
-my @CLEANUP_PARENTS;
 
 # git init $repo; return the root git reports for it.
 sub git_root {
@@ -80,11 +76,7 @@ my $ISOLATED;
 sub isolated_repo {
     return $ISOLATED if defined $ISOLATED;
     my $repo = tempdir(CLEANUP => 1);
-    my $root = git_root($repo);
-    (my $dashed = $root) =~ s{/}{-}g;
-    # Register for teardown even though no marker is written here: scratch_dir()
-    # still creates the parent, and leaving it behind is per-run litter.
-    push @CLEANUP_PARENTS, "$CWF::Common::SCRATCH_BASE/cwf$dashed";
+    git_root($repo);
     return $ISOLATED = $repo;
 }
 
@@ -144,7 +136,6 @@ sub scratch_tree {
     my $leaf   = "$parent/task-$task";
     make_path($leaf);
     chmod 0700, $parent, $leaf;
-    push @CLEANUP_PARENTS, $parent;
 
     unless ($o{no_marker}) {
         CWFTest::Fixtures::write_file("$parent/changeset-review-run",
@@ -179,13 +170,6 @@ sub plant_ledger {
                                           "agent_id=$agent_id run=$run", create => 1);
     $ok or die "plant_ledger: $why";
 }
-
-END {
-    # The scratch mirror lives outside the CLEANUP-managed tempdirs, so remove it
-    # explicitly rather than leaving per-run litter in the shared scratch base.
-    remove_tree($_, { safe => 1 }) for @CLEANUP_PARENTS;
-}
-
 
 #==============================================================================
 # Guard behaviour (Task 162) — unchanged for the security reviewer

@@ -106,33 +106,10 @@ sub make_synthetic_repo {
 }
 
 # Task 182: the helper now self-manages an output file under a main-tree-derived
-# /tmp namespace and prints only a confirmation line to stdout. These .out dirs
-# live OUTSIDE each synthetic repo's tempdir (they hang off the dashified main
-# root), so tempdir(CLEANUP=>1) does not reap them — track and remove them here.
-my @CLEANUP_OUT;
-my @CLEANUP_SYMLINK;   # Task 203: parent symlinks planted by TC-PARENT-SYMLINK
-END {
-    # Task 203: scratch is now nested — <base>/cwf<dash>/task-<num>/<file>.
-    # Remove the .out, then the now-empty task-<num> leaf, then the now-empty
-    # cwf<dash> parent. Each rmdir is a no-op if other entries remain.
-    for my $p (@CLEANUP_OUT) {
-        next unless defined $p;
-        unlink $p;
-        (my $leaf = $p) =~ s{/[^/]+$}{};       # task-<num> leaf
-        unlink glob "'$leaf'/security-review-changeset-*.index";   # Task 295 private index
-        rmdir $leaf;
-        (my $parent = $leaf) =~ s{/[^/]+$}{};  # cwf<dash> parent
-        rmdir $parent;
-    }
-    # Planted parent symlinks (defence-in-depth negative test): unlink, never rmdir.
-    for my $l (@CLEANUP_SYMLINK) {
-        next unless defined $l;
-        unlink $l if -l $l;
-    }
-}
+# /tmp namespace and prints only a confirmation line to stdout.
 
 # Run the helper with EXACTLY @args inside $cwd (no defaulting), return
-# (stdout, stderr, exit). Any .out the helper reports is queued for cleanup.
+# (stdout, stderr, exit).
 sub run_helper_raw {
     my ($cwd, @args) = @_;
     return run_helper_binary($HELPER, $cwd, @args);
@@ -147,14 +124,6 @@ sub run_helper_raw {
 sub run_helper_binary {
     my ($binary, $cwd, @args) = @_;
     my ($rc, $stdout, $stderr) = CWFTest::Fixtures::run_cmd({ chdir => $cwd }, $binary, @args);
-    if ($stdout =~ /^security-review-changeset: wrote \d+ lines to (.+)$/m) {
-        push @CLEANUP_OUT, $1;
-    }
-    # Task 223: an over-cap run also writes a doc-scoped .out in the same leaf.
-    # Queue it for cleanup so the leaf rmdir succeeds.
-    if ($stdout =~ /^security-review-changeset: wrote \d+ doc lines to (.+)$/m) {
-        push @CLEANUP_OUT, $1;
-    }
     return ($stdout, $stderr, $rc);
 }
 
@@ -1209,7 +1178,6 @@ subtest 'TC-PARENT-SYMLINK: symlinked scratch parent is rejected (exit 1)' => su
         my $attacker = "$repo-attacker";
         make_path($attacker);
         symlink($attacker, $parent) or skip 'cannot create symlink at parent', 3;
-        push @CLEANUP_SYMLINK, $parent;
 
         my ($o2, $e2, $rc2) = run_helper($repo);
         is($rc2, 1, 'helper exits 1 on a symlinked scratch parent');
@@ -1683,7 +1651,6 @@ STUB
         is($rc, 0, 'helper exits 0 with a char-device untracked entry present');
 
         my $p = out_path($stdout);
-        push @CLEANUP_OUT, $p if defined $p;
         my $cs = changeset_of($stdout);
         like($cs, qr{keep\.txt}, 'sibling untracked regular file is still reviewed');
         unlike($cs, qr{masked},  'char-device mask is excluded from the changeset');
@@ -2201,7 +2168,6 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
     my $p = out_path($out);
     my ($leaf, $parent) = scratch_of($p);
     my $marker = "$parent/changeset-review-run";
-    push @CLEANUP_OUT, $marker;   # so the parent rmdir in END still succeeds
 
     ok(-f $marker, 'run marker exists in the scratch PARENT (where the hook looks)');
     is(((stat($marker))[2] & 07777), 0600, 'marker mode is 0600');
@@ -2241,14 +2207,12 @@ subtest 'TC-9/TC-10: reports survive the boundary; named artefacts are still rem
     my ($out0) = run_helper($repo, '--phase-stem=implementation-exec');
     my $p0 = out_path($out0);
     my ($leaf, $parent) = scratch_of($p0);
-    push @CLEANUP_OUT, "$parent/changeset-review-run";
 
     my @prior = map { touch_report($leaf, "$_-review-output-implementation-exec.out") }
                 qw(security improvements robustness);
     my $other = touch_report($leaf, 'security-review-output-testing-exec.out');
     my $keep  = touch_report($leaf, 'not-a-report.txt');
     my $docs  = touch_report($leaf, 'security-review-changeset-implementation-exec-docs.out');
-    push @CLEANUP_OUT, @prior, $other, $keep;
 
     my ($out1, $err1, $rc1) = run_helper($repo, '--phase-stem=implementation-exec');
     is($rc1, 0, 'helper exits 0');
@@ -2277,7 +2241,6 @@ subtest 'TC-10: the boundary handles a scratch path containing a space' => sub {
         skip 'fixture does not support a space in the repo path', 3 unless $rc0 == 0;
         my $p0 = out_path($out0);
         my ($leaf, $parent) = scratch_of($p0);
-        push @CLEANUP_OUT, "$parent/changeset-review-run";
         my $report = touch_report($leaf, 'security-review-output-implementation-exec.out');
         my $docs   = touch_report($leaf,
                                   'security-review-changeset-implementation-exec-docs.out');
@@ -2301,7 +2264,6 @@ subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' =
         my ($out0) = run_helper($repo, '--phase-stem=implementation-exec');
         my $p0 = out_path($out0);
         my ($leaf, $parent) = scratch_of($p0);
-        push @CLEANUP_OUT, "$parent/changeset-review-run";
 
         # A directory where the stale report should be: its unlink fails with a
         # non-ENOENT error. (Task 295: a read-only leaf no longer reaches this

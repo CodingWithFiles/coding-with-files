@@ -38,18 +38,6 @@ my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/plan-round-resolve";
 my $CAPTURE_DIR = tempdir(CLEANUP => 1);
 my $CAPTURE_SEQ = 0;
 
-# The helper's artefacts hang off the /tmp/claude-<uid> namespace, outside the
-# synthetic-repo tempdirs, so CLEANUP misses them.
-my @CLEANUP_SCRATCH;
-END {
-    for my $d (@CLEANUP_SCRATCH) {
-        next unless defined $d && -d $d;
-        remove_tree($d, { safe => 0 });
-        (my $parent = $d) =~ s{/[^/]+$}{};
-        rmdir $parent;
-    }
-}
-
 sub git_in {
     my ($dir, @a) = @_;
     my ($rc) = CWFTest::Fixtures::run_cmd({ chdir => $dir },
@@ -120,9 +108,7 @@ sub scratch_of {
     # Mirrors CWF::Common::scratch_parent's dashified form. Resolve the repo
     # path the way git does, so a symlinked /tmp cannot make the two disagree.
     my $root = $repo;
-    my $d = "/tmp/claude-$>" . '/cwf' . ($root =~ s{/}{-}gr) . "/task-$num";
-    push @CLEANUP_SCRATCH, $d;
-    return $d;
+    return "/tmp/claude-$>" . '/cwf' . ($root =~ s{/}{-}gr) . "/task-$num";
 }
 
 sub disposition {

@@ -37,11 +37,6 @@ tap_utf8();
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/review-report-preserve";
 my $BP_RESOLVE = "$FindBin::Bin/../.cwf/scripts/command-helpers/best-practice-resolve";
 
-# The scratch namespaces hang off /tmp outside the fixture tempdirs, so
-# File::Temp's CLEANUP misses them.
-my @CLEANUP_SCRATCH;
-END { remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
-
 sub git_in { my ($d, @a) = @_; system('git', '-C', $d, @a) == 0 or die "git @a failed" }
 
 # THE MARKER'S REV IS A REAL COMMIT (Task 302.2): the round record's `start` is
@@ -115,7 +110,6 @@ sub new_repo {
     init_fixture($repo, $num);
 
     my ($parent) = scratch_parent($repo);
-    push @CLEANUP_SCRATCH, $parent;
     my $scratch = "$parent/task-$num";
     make_path($scratch, { mode => 0700 });
 
@@ -1019,7 +1013,6 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
         git_in($repo, 'commit', '-q', '-m', 'big');
 
         my ($parent) = scratch_parent($repo);
-        push @CLEANUP_SCRATCH, $parent;
         my $orig = $HELPER;
         $HELPER = $producer;
         my (undef, $pe, $prc) = run($repo, '--phase-stem=implementation-exec', "--max-lines=$cap");

@@ -50,7 +50,6 @@ sub writef {
 # Sets $CWD_REPO, so `discover` and `run_argv` run the helper from inside the
 # throwaway repo — never this checkout, where a real review round's marker sits
 # while `prove` runs.
-our @SCRATCH_LITTER;
 our $CWD_REPO;
 sub mk_round {
     my (%o) = @_;
@@ -63,9 +62,8 @@ sub mk_round {
     # helper's own derivation will produce.
     my (undef, $root) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'rev-parse', '--show-toplevel');
     chomp $root;
-    # CHECKED, not assumed. $parent is pushed to a list that is remove_tree'd at
-    # the end of this file, so an empty $root would aim a recursive delete at
-    # "$SCRATCH_BASE/cwf". Task 272 was a test destroying five real reports.
+    # CHECKED, not assumed: for an empty $root scratch_parent answers for the cwd's
+    # repository. Task 272 was a test destroying five real reports.
     die "rev-parse gave no root for $repo\n" unless length $root;
     # The one Perl implementation of this derivation (tmp-paths.md), never a
     # hand-rolled copy of it.
@@ -73,7 +71,6 @@ sub mk_round {
     die "scratch_parent: $perr\n" unless defined $parent;
     my $leaf = "$parent/task-" . ($o{dir_task} // '273');
     File::Path::make_path($leaf);
-    push @SCRATCH_LITTER, $parent;
     writef("$parent/changeset-review-run", $o{marker}) if exists $o{marker};
     writef("$parent/review-run-ledger", $o{ledger}) if $o{ledger};
     $CWD_REPO = $repo;
@@ -887,11 +884,5 @@ SKIP: {
     like($err, qr/output-incomplete: the verdict lines for \Q$leaf\E were cut short/, 'one line, naming the directory');
     is(() = $err =~ /output-incomplete/g, 1, 'and only one') or diag $err;
 }
-
-# The scratch mirrors sit outside the CLEANUP-managed tempdirs (each is derived
-# from a repo path, not created inside it), so remove them here rather than
-# leaving per-run litter in the shared scratch base. One list for the whole
-# file: every fixture comes from one builder.
-File::Path::remove_tree($_, { safe => 1 }) for @SCRATCH_LITTER;
 
 done_testing();

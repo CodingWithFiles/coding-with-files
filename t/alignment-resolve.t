@@ -38,20 +38,6 @@ my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/alignment-resolve";
 my $CAPTURE_DIR = tempdir(CLEANUP => 1);
 my $CAPTURE_SEQ = 0;
 
-# The .out files hang off a dashified /tmp namespace, outside the synthetic-repo
-# tempdirs, so CLEANUP misses them.
-my @CLEANUP_OUT;
-END {
-    for my $p (@CLEANUP_OUT) {
-        next unless defined $p;
-        unlink $p;
-        (my $leaf   = $p)    =~ s{/[^/]+$}{};
-        rmdir $leaf;
-        (my $parent = $leaf) =~ s{/[^/]+$}{};
-        rmdir $parent;
-    }
-}
-
 sub git_in { my ($dir, @a) = @_; system('git', '-C', $dir, @a) }
 
 # A synthetic repo with a resolvable task dir. Committing matters: the D9 filter
@@ -106,7 +92,6 @@ sub write_source {
 sub run {
     my ($repo, @args) = @_;
     my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
-    push @CLEANUP_OUT, $1 if $out =~ /^alignment-resolve: wrote \d+ entries to (.+)$/m;
     return ($out, $err, $rc);
 }
 
