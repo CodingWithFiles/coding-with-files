@@ -138,7 +138,7 @@ sub fake_scanner {
 #!/usr/bin/env perl
 use strict; use warnings;
 my \$cmd = \$ARGV[-1] eq 'staged' ? 'staged' : \$ARGV[0];
-if (\$cmd eq 'version') { print "fake 2.0.0\\n"; exit 0 }
+if (\$cmd eq 'version') { print "fake 3.0.0\\n"; exit 0 }
 if (\$cmd eq 'redact') {
     my \$pid = fork();
     if (!\$pid) { exec 'sleep', '30' }
@@ -147,7 +147,7 @@ if (\$cmd eq 'redact') {
 }
 if (\$cmd eq 'staged') {
     sleep 2;
-    print qq({"path":"a\\\\u001b[31mb","line":1,"rule":"r","label":null,"id":"0123456789abcdef"}\\n);
+    print qq({"path":"a\\\\u001b[31mb","line":1,"rule":"r","label":null,"id":"0123456789abcdef","place":"a","once":null}\\n);
     exit 1;
 }
 print STDERR "fake: the terms file holds no terms\\n";
@@ -326,6 +326,173 @@ subtest 'TC-1.9: the acceptance ledger' => sub {
     ($ok, $kind, $detail) = CWF::Privacy::denies_trusted($repo, @T);
     is($kind, 'settings-unreadable', 'denies_trusted: project settings not an object');
     like($detail, qr/\A\.claude\/settings\.json/, 'and names the project file');
+};
+
+subtest '347 TC-6: a finding that does not say what an answer covers is a broken scanner' => sub {
+    my ($tmp, $repo) = repo('{}');
+    my $says = "$tmp/says";
+    my $fake = "$tmp/fake";
+    write_file($fake, "#!/usr/bin/env perl\nopen my \$h, '<', '$says' or die; print <\$h>; exit 1;\n", 0700);
+    my $scan = sub {
+        my (%o) = @_;
+        my %f = (path => 'a.md', line => 1, rule => 's/r', id => '0123456789abcdef', kind => 'ambiguous',
+                 place => 'a.md', once => 'a.md', %o);
+        delete @f{ grep { ref $f{$_} } keys %f };
+        write_file($says, JSON::PP->new->ascii->encode(\%f) . "\n");
+        return CWF::Privacy::scan($repo, { state => 'configured', argv => [$fake] }, 'staged');
+    };
+    ok($scan->()->{ran}, 'its own path') or diag explain $scan->();
+    ok($scan->(once => undef)->{ran}, 'no scope of its own');
+    ok($scan->(path => undef, once => ':message:0123456789abcdef')->{ran}, 'one message');
+    for my $c (['no place', place => []], ['no once', once => []], ['another path', once => 'b.md'],
+               ['every path', once => '**'], ['every message', path => undef, once => ':message'],
+               ['a wildcard path', path => 'a*.md', once => 'a*.md'],
+               ['a message for a file', once => ':message:0123456789abcdef']) {
+        my ($name, @o) = @$c;
+        like($scan->(@o)->{broken} // '', qr/printed a finding (?:that|whose)/, "$name: broken");
+    }
+};
+
+# ---- Task 347 (e- TC-7 to TC-10)
+
+my $ID  = '0123456789abcdef';
+my $MSG = 'fedcba9876543210';
+my $OID = 'a' x 40;
+
+sub finding {
+    my ($place, $once, %o) = @_;
+    return { id => $ID, rule => 'core/home-path', kind => 'ambiguous', line => 1, place => $place, once => $once, %o };
+}
+
+sub noted { return CWF::Privacy::note_findings([@_])->[0] }
+
+subtest '347 TC-7: the note' => sub {
+    my ($tmp, $repo) = repo('{}');
+    my $note = "$repo/.git/cwf-privacy-findings";
+    my @f = (finding('b.txt', 'b.txt'), finding('a.txt', 'a.txt'), finding('b.txt', 'b.txt', line => 2),
+             finding("message $MSG", ":message:$MSG", id => $MSG), finding('w*.txt', undef, id => '1' x 16),
+             finding("old.txt ($OID)", 'old.txt', id => '2' x 16),
+             finding("refs/cwf/kept:c.txt ($OID)", 'c.txt', id => '3' x 16),
+             finding("commit $OID message", ":message:$MSG", id => '4' x 16),
+             finding("caf\x{e9}.txt", "caf\x{e9}.txt", id => '5' x 16),
+             finding('own.txt', 'own.txt', id => '6' x 16, kind => 'clear'));
+    is(CWF::Privacy::leave_note($repo, CWF::Privacy::note_findings(\@f)), undef, 'written');
+    is((stat $note)[2] & 07777, 0600, 'mode 0600');
+    my ($n, $why) = CWF::Privacy::read_note($repo);
+    ok($n, 'and read') or return diag $why;
+    is(scalar @$n, 8, 'one for each id');
+    is_deeply($n->[0], { id => $ID, rule => 'core/home-path', kind => 'ambiguous',
+                         places => [map { +{ place => $_, once => $_ } } 'a.txt', 'b.txt'] },
+              'its places sorted, each once');
+    # Another work tree has its own.
+    git_must($repo, 'worktree', 'add', '-q', "$tmp/wt");
+    ok(!(CWF::Privacy::read_note("$tmp/wt"))[0], 'a linked work tree does not read it');
+
+    my $json = JSON::PP->new->ascii->canonical;
+    my %good = %{ $n->[0] };
+    for my $c (['an unknown field', { %good, more => 1 }], ['no rule', { %good, rule => undef }],
+               ['a rule with words after it', { %good, rule => 'core/home-path is fine' }],
+               ['a rule with no set', { %good, rule => 'home-path' }], ['an id', { %good, id => 'xyz' }],
+               ['a kind', { %good, kind => 'generic' }], ['no places', { %good, places => [] }],
+               (map { ["a place: $_->[0]", { %good, places => [{ place => $_->[1], once => $_->[2] }] }] }
+                    ['a line break', "a\nb", undef], ['another scope', 'a.txt', 'b.txt'],
+                    ['every path', 'a.txt', '**'], ['every message', "message $MSG", ':message'],
+                    ['another message', "message $MSG", ":message:$ID"],
+                    ['a message for a file', 'a.txt', ":message:$MSG"], ['a list', ['a.txt'], undef]),
+               ['places out of order', { %good, places => [reverse @{ $good{places} }] }]) {
+        my ($name, $bad) = @$c;
+        write_file($note, $json->encode({ findings => [$bad] }));
+        my ($got, $w) = CWF::Privacy::read_note($repo);
+        ok(!$got, "refused: $name");
+        like($w // '', qr/malformed.*run the stopped step again/, "$name: and says what to do");
+    }
+    write_file($note, $json->encode({ findings => [\%good, \%good] }));
+    ok(!(CWF::Privacy::read_note($repo))[0], 'refused: an id twice');
+    write_file($note, $json->encode({ findings => [\%good], by => 'x' }));
+    ok(!(CWF::Privacy::read_note($repo))[0], 'refused: an unknown field at the top');
+
+    # A failed write leaves no old note, and the ask says why.
+    write_file($note, $json->encode({ findings => [\%good] }));
+    my @lines = CWF::Privacy::ask_lines($repo, [finding("a\nb", undef)]);
+    ok(!-e $note, 'a finding that cannot be noted leaves no note');
+    like("@lines", qr/could not be noted: a place of id $ID/, 'and the ask gives the cause');
+    unlike("@lines", qr/Privacy finding/, 'in place of the question');
+    unlink $note;
+    mkdir $note or die;
+    like(join('', CWF::Privacy::ask_lines($repo, [finding('a.txt', 'a.txt')])), qr/could not be noted/,
+         'nor can an old note that cannot be removed be answered');
+};
+
+subtest '347 TC-8: the wording' => sub {
+    my $fixed = sub { return CWF::Privacy::note_wording($_[0])->{fixed} };
+    my $msg = noted(finding("message $MSG", ":message:$MSG"));
+    like($fixed->($msg), qr{\A
+        Privacy\ finding\ $ID:\ core/home-path\n
+        Where:\ message\ $MSG\n
+        The\ rule\ and\ id\ are\ as\ noted\ when\ the\ commit\ was\ refused\.\ CwF\ cannot\ check\ them\ again,\ as\ the\ message\ is\ not\ kept\.\n
+        Always\ fine:\ never\ raised\ again,\ in\ any\ file\ or\ commit\ message\.\n
+        Just\ this\ once:\ only\ this\ commit\ message\.\ It\ is\ asked\ again\ if\ the\ message\ is\ changed\.\n
+        Ask:\ [0-9a-f]{16}\z}x, 'an uncommitted message');
+    my $file = noted(finding('a.txt', 'a.txt'));
+    like($fixed->($file), qr/^Just this once: only this file\.$/m, 'a file');
+    unlike($fixed->($file), qr/not kept/, 'a file is not said to be unkept');
+    unlike($fixed->(noted(finding("commit $OID message", ":message:$MSG"))), qr/not kept/, 'nor is a commit');
+    my @five = map { finding("$_.txt", "$_.txt") } 'a' .. 'e';
+    my $five = noted(@five);
+    like($fixed->($five), qr/^Where: a\.txt; b\.txt; c\.txt; and 2 more$/m, 'the first three places');
+    like($fixed->($five), qr/only these 5 places\./, 'and how many just this once covers');
+    isnt($fixed->($five), $fixed->(noted(@five[0 .. 3], finding('f.txt', 'f.txt'))),
+         'a place not shown changes the digest');
+    my $wild = noted(finding('a.txt', 'a.txt'), finding('w*.txt', undef));
+    like($fixed->($wild), qr/^Just this once is not offered: no entry can name each/m, 'not offered');
+    is_deeply([map { $_->[0] } @{ CWF::Privacy::note_wording($wild)->{choices} }], ['Always fine', 'No'],
+              'nor among the choices');
+    is_deeply([CWF::Privacy::note_entries($five, 'Always fine', 'why')], ["$ID\t**\twhy"], 'always fine');
+    is_deeply([CWF::Privacy::note_entries($five, 'Just this once', 'why')],
+              [map { "$ID\t$_.txt\twhy" } 'a' .. 'e'], 'just this once: an entry for each place');
+    is_deeply([CWF::Privacy::note_entries($five, 'No', 'why')], [], 'no: nothing');
+    is_deeply([CWF::Privacy::note_entries(noted(finding("caf\x{e9}", "caf\x{e9}")), 'Just this once', 'why')],
+              ["$ID\tcaf\xc3\xa9\twhy"], 'an entry is bytes');
+};
+
+subtest '347 TC-9, TC-10: recording' => sub {
+    my ($tmp, $repo) = repo('{}');
+    local $CWF::ReportPreserve::HOME_OF = sub { "$tmp/home" };
+    my $record = "$repo/.privgrep-allow";
+    my $ledger = "$tmp/home/.cwf/privacy/" . CWF::Privacy::ledger_slug($repo) . '/accepted';
+    my @l = map { "$ID\t$_.txt\tgeneric" } 'a' .. 'd';
+    write_file($record, "# a comment\n\n$l[0]");
+    my $add = sub { return CWF::Privacy::record_acceptance($repo, [@_]) };
+    my ($ok, $why) = $add->(@l[0, 1, 1]);
+    ok($ok, 'recorded') or diag $why;
+    is(must_read_text($record), "# a comment\n\n$l[0]\n$l[1]\n", 'only what the record lacks is added to it');
+    is(must_read_text($ledger), "$l[0]\n$l[1]\n", 'and what the ledger lacks to that');
+    $add->("$ID\ta.txt\tanother reason", $l[0]);
+    is(must_read_text($record), "# a comment\n\n$l[0]\n$l[1]\n$ID\ta.txt\tanother reason\n",
+       'a different reason is another line');
+
+    SKIP: {
+        skip 'running as root', 6 unless $>;
+        my @was = map { must_read_text($_) } $record, $ledger;
+        chmod 0500, $ledger =~ s{/accepted\z}{}r;
+        ($ok) = $add->($l[2]);
+        ok(!$ok, 'a ledger that cannot be written: refused');
+        chmod 0700, $ledger =~ s{/accepted\z}{}r;
+        is_deeply([map { must_read_text($_) } $record, $ledger], \@was, 'and neither file is changed');
+        chmod 0500, $repo;
+        ($ok) = $add->($l[2]);
+        chmod 0700, $repo;
+        ok(!$ok, 'a record that cannot be written: refused');
+        is(must_read_text($record), $was[0], 'and the record is unchanged, so the finding is still raised');
+        ($ok) = $add->("$ID\tc.txt\ta second answer");
+        ok($ok, 'a second answer, with another reason, completes');
+        is(must_read_text($record), "$was[0]$ID\tc.txt\ta second answer\n", 'and is what is recorded');
+    }
+    write_file($ledger, "not a line\n", 0600);
+    my $was = must_read_text($record);
+    ($ok) = $add->($l[3]);
+    ok(!$ok, 'a broken ledger: refused');
+    is(must_read_text($record), $was, 'and nothing is recorded');
 };
 
 subtest 'TC-1.10 (unit): fix_clear and fix_region' => sub {

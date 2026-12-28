@@ -568,6 +568,31 @@ If the owner does not answer, stop and wait for their own reply; do not carry on
 
 The task-doc **discount** is unaffected: markdown under `directory-structure.base-path` is still subtracted from the production count, because that is cap arithmetic and has nothing to do with who reviews what.
 
+### Putting a privacy finding to the owner
+
+A step that the [privacy check](checkpoint-commit.md#the-privacy-check-task-317) stops prints, for each finding that needs a judgement, a text that starts `Privacy finding <id>:`. If the text is private, fix it; do not ask. If you judge it generic, ask the owner with the question tool: their answer is the acceptance, and CwF records it (Task 347). Never run `cwf-privacy-accept` yourself; the `TrustFiles` rule denies it.
+
+One call holds up to four such questions, one for each finding, and nothing else. The text of each:
+
+```
+The commit message quotes the example home directory from the manual.
+Reason: the manual's example user
+Privacy finding 0123456789abcdef: core/home-path
+Where: message fedcba9876543210
+The rule and id are as noted when the commit was refused. CwF cannot check them again, as the message is not kept.
+Always fine: never raised again, in any file or commit message.
+Just this once: only this commit message. It is asked again if the message is changed.
+Ask: 89abcdef01234567
+```
+
+- **Your part** comes first: what the text is and why you think it is generic, described, not quoted, then one line `Reason: ` with the reason that will be recorded. At most 700 characters; the reason at most 500 bytes, with no triple backtick or `<!--`.
+- **CwF's part** is the printed text from `Privacy finding` to the end, copied exactly. For a message, CwF suggests rewording it first; do that when it is easy.
+- **The form**: header `Privacy`; `multiSelect` false; the choices `Always fine`, `Just this once` and `No`, in that order, without the second where the text says it is not offered. Leave each description empty, or copy the words after that choice in the text, with a capital first letter. A question that breaks the form is refused before the owner sees it.
+
+**After the answer**, the result says that CwF recorded it, or that it did not and why. Then run the stopped step again, unchanged; commit without naming paths, or the record is left out. A review round in `f-` or `g-` needs the record committed first, with `cwf-seal work`. `No` records nothing: fix the text. Typed words or a note record nothing for any finding: read them as the owner's message. Where the result says that recording failed, or there is no question tool, the owner answers in their own terminal: `! .cwf/scripts/command-helpers/cwf-privacy-accept`.
+
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+
 ### Putting an owner choice
 
 The one owner choice on a review is a **waiver**: at the [round limit](../glossary.md#round-limit), after an over-cap stop, when the closure gate refuses and the owner will not have the range reviewed, and once after a history rewrite fails a seal. The agent never writes one: the `TrustFiles` rule denies `cwf-seal waive` to its Bash tool. It asks the owner a **tap question** with the question tool, and a Yes runs the command shown (Task 339). The owner may be on a phone, so the question alone must be enough to decide on:
@@ -593,7 +618,7 @@ Command: .cwf/scripts/command-helpers/cwf-seal waive 41 f --end=<HEAD>
 - **The output says that `HEAD` moved**: run the closure again for a fresh line, and ask again.
 - **The run failed otherwise**, or there is no question tool: print the refusal's `! ` line for the owner to type in their own terminal, and stop. A signing key that waits for a passphrase or a touch always ends here, because a tapped command has 4 seconds.
 
-An owner choice that is not a waiver, such as a `raised` finding, is an ordinary question. A task's `start` confirmation is only ever typed.
+An owner choice that is not a waiver or a [privacy finding of the scanner's](#putting-a-privacy-finding-to-the-owner), such as a `raised` finding, is an ordinary question. A task's `start` confirmation is only ever typed.
 
 The command writes a waiver seal with `git commit-tree <end>^{tree} -p <end>`, moves `HEAD` with `git -c core.hooksPath=/dev/null update-ref HEAD <new> <end>`, then prints what it waived: the range start, the task's derived start and its subject, the end, the commit count and the changed paths, and the seal's sha. It refuses if `HEAD` is not `--end`. No index, worktree, filter, hook or pager runs.
 
@@ -732,7 +757,10 @@ one reads more into them:
   stops a model reading a transcript through Bash; the Read tool and CwF's own
   helpers still read it. Task 340 adds one: `git push --no-verify`, which would skip
   the [release check](../glossary.md#release-check). Its limit is the same: it stops
-  the plain form, not a push made another way. Task 322 adds one more with the same limits: a call
+  the plain form, not a push made another way. Task 347 adds one: a call naming
+  `cwf-privacy-accept`, which takes the owner's answers from its input
+  ([Putting a privacy finding to the owner](#putting-a-privacy-finding-to-the-owner)).
+  Task 322 adds one more with the same limits: a call
   naming a phase-level review run record as written,
   `<family>-reviews/<phase>/{migrated,blank}`. The file
   tools get the matching Edit denies (`CWF::Privacy::run_record_denies`),

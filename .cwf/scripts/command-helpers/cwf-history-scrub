@@ -23,7 +23,9 @@
 # No message names a ref, a FILE line or an
 # identity: line numbers and object ids only.
 #
-# `rewrite` never writes to ORIGIN: it clones it, with every ref, into DEST (which
+# `rewrite` writes one thing in ORIGIN: when it stops for findings that need the
+# owner, a note of them in its git directory, as they are answered there with
+# cwf-privacy-accept (Task 347). It clones ORIGIN, with every ref, into DEST (which
 # must not exist), and works there. Before rewriting anything it checks every
 # acceptance line at ORIGIN's HEAD against the owner's acceptance ledger for
 # ORIGIN (a line the ledger does not hold stops the run, as the commit check
@@ -31,7 +33,7 @@
 # history with the install's own, verified, cwf-privgrep (--config names its configuration directory, so the term list is
 # read at run time and never by this script), and stops with the full list if
 # any finding is one no rule can fix (FR5d). Only then are the honoured
-# acceptance lines listed (id and glob, its private text fixed; by id in the
+# acceptance lines listed (id and scope, its private text fixed; by id in the
 # report). Then, depth first and memoised by
 # object name:
 #   - text: private locations (this user's, ORIGIN's, each --extra-location)
@@ -118,6 +120,8 @@ my $PROG     = 'cwf-history-scrub';
 my $SELF     = '.cwf/scripts/command-helpers/cwf-history-scrub';
 my $MANIFEST = '.cwf/security/script-hashes.json';
 my $ALLOW    = '.privgrep-allow';
+my $CHANGED_WAIVED = " (accepted for one message, which the rewrite changed: accept it in ORIGIN as "
+                   . "\"$CWF::Privacy::ALWAYS\", or reword the message there, then run again)";
 my $USAGE = "usage: $PROG rewrite [--config=DIR] [--extra-location=PATH]... [--reseal-broken=PATH]...\n"
           . "                         [--refs-from=FILE] [--identities] ORIGIN DEST\n"
           . "       $PROG verify [--config=DIR] DEST\n"
@@ -365,9 +369,11 @@ sub rewrite_clone {
     stop($scan->{broken}) unless $scan->{ran};
     my @owner = grep { $_->{kind} ne 'clear' && !own_location_finding($_) } @{ $scan->{findings} };
     if (@owner) {
-        print {*STDERR} "$PROG: findings no rule can fix (fix each in ORIGIN, or accept it there "
-                      . "with cwf-privacy-accept, commit, and run again):\n",
-                        map { '  ' . CWF::Privacy::finding_line($_) . "\n" } @owner;
+        print {*STDERR} "$PROG: findings no rule can fix (fix each in ORIGIN, or put it to the owner):\n",
+                        (map { '  ' . CWF::Privacy::finding_line($_) . "\n" } @owner),
+                        (map { "$_\n" } CWF::Privacy::ask_lines($origin, \@owner, rewrite => 1)),
+                        defined $o{config} ? "\nAn id depends on the configuration directory: these can be answered "
+                            . "only if ORIGIN's own scanner uses the one given with --config.\n" : ();
         stop(scalar(@owner) . ' finding(s) need the owner; nothing was rewritten');
     }
     list_honoured();
@@ -435,7 +441,7 @@ sub rewrite_clone {
 # for. The commit check refuses a staged line the owner's ledger does not hold;
 # a line that reached HEAD without that check (hooks bypassed, or committed
 # before they were installed) would otherwise silence its finding across the
-# whole history. Each line honoured is listed, by id and glob, never by reason.
+# whole history. Each line honoured is listed, by id and scope, never by reason.
 sub check_acceptances {
     my ($origin) = @_;
     my ($octets, $why) = CWF::Privacy::committed_blob($R{dest}, 'HEAD', $ALLOW);
@@ -449,20 +455,20 @@ sub check_acceptances {
     stop('your acceptance ledger cannot be believed for ORIGIN: its Claude Code settings do not '
        . 'turn the sandbox on with the ledger denies, so a session could have written it')
         if $v->{untrusted};
-    # By id only: a glob is not shown until the pre-scan has passed.
+    # By id only: a scope is not shown until the pre-scan has passed.
     my @unvouched = @{ $v->{unvouched} };
     if (@unvouched) {
-        print {*STDERR} "$PROG: acceptance lines at HEAD that your acceptance ledger does not hold "
-                      . "(accept each with cwf-privacy-accept in ORIGIN, or remove it, commit, and "
-                      . "run again):\n", map { '  id ' . acceptance_id($_) . "\n" } @unvouched;
+        print {*STDERR} "$PROG: at HEAD, each of these entries of $ALLOW"
+                      . CWF::Privacy::unvouched_why($v, 'commits') . ":\n",
+                        map { '  id ' . acceptance_id($_) . "\n" } @unvouched;
         stop(scalar(@unvouched) . ' acceptance line(s) are not vouched for; nothing was rewritten');
     }
     $R{honoured} = [@$lines];
     return;
 }
 
-# The honoured lines, listed once the pre-scan has passed (so a glob holding a
-# term no rule fixes is never printed): on stdout by id and glob with its
+# The honoured lines, listed once the pre-scan has passed (so a scope holding a
+# term no rule fixes is never printed): on stdout by id and scope with its
 # locations and terms fixed, in the report by id, which the rewrite keeps as
 # it is, so verify reads the same form.
 sub list_honoured {
@@ -1241,7 +1247,10 @@ sub verify {
         return 1;
     }
     my $scan = history_scan($dest, $state);
-    push @fail, $scan->{ran} ? (map { 'finding: ' . CWF::Privacy::finding_line($_) } @{ $scan->{findings} })
+    my $once = once_ids($dest);
+    push @fail, $scan->{ran} ? (map { 'finding: ' . CWF::Privacy::finding_line($_)
+                                      . (!defined $_->{path} && $once->{ $_->{id} } ? $CHANGED_WAIVED : '') }
+                                    @{ $scan->{findings} })
                              : $scan->{broken};
     my ($listed, $rewritten, @bad) = read_scrub_files($dest);
     push @fail, @bad;
@@ -1368,6 +1377,15 @@ sub check_values {
                   . ($f->{rule} // 'unknown rule') . " [id $f->{id}]";
     }
     return @fail;
+}
+
+# The ids DEST's record accepts in one message alone. A malformed record is
+# verify_acceptances' to report.
+sub once_ids {
+    my ($dest) = @_;
+    my ($octets) = CWF::Privacy::committed_blob($dest, 'HEAD', $ALLOW);
+    my ($lines) = CWF::Privacy::acceptance_lines($octets);
+    return { map { /\A([0-9a-f]{16})\t:message:/ ? ($1 => 1) : () } @{ $lines || [] } };
 }
 
 # Every acceptance line at DEST's HEAD is one the rewrite checked against the

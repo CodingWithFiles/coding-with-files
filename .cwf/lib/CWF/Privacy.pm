@@ -28,6 +28,7 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Carp qw(croak);
+use Digest::SHA ();
 use File::Basename ();
 use File::Spec ();
 use JSON::PP ();
@@ -35,7 +36,8 @@ use CWF::Common qw(pinned_git owned_and_private);
 use CWF::CommittedStore ();
 use CWF::Credentials ();
 use CWF::DirWalk qw(in_dir);
-use CWF::IO qw(read_bytes read_json decode_text display write_bytes capture_cmd is_json_bool);
+use CWF::IO qw(read_bytes read_json decode_text encode_text display write_bytes write_json capture_cmd
+               is_json_bool);
 use CWF::ReportPreserve qw(private_locations normalise_paths author_response_region);
 use CWF::Versioning ();
 
@@ -47,9 +49,10 @@ our @EXPORT_OK = qw(settings scanner_state scan fix_clear fix_report fix_file fi
                     privacy_step preserved_report_parts discard_plan discard_apply
                     private_findings run_record_denies run_report_files
                     ledger_slug revoke_acceptance foreign_scanner scanner_probe
-                    acceptance_vouch);
+                    acceptance_vouch unvouched_why leave_note read_note note_findings
+                    note_wording note_entries ask_lines);
 
-# The one shape of an acceptance line, the scanner's: id TAB path glob TAB
+# The one shape of an acceptance line, the scanner's: id TAB scope TAB
 # reason, no other TAB, no line break.
 our $ACCEPTANCE_LINE_RE = qr/\A[0-9a-f]{16}\t[^\t\n\r]+\t[^\t\n\r]*\S[^\t\n\r]*\z/;
 
@@ -59,7 +62,7 @@ our $ACCEPTANCE_LINE_RE = qr/\A[0-9a-f]{16}\t[^\t\n\r]+\t[^\t\n\r]*\S[^\t\n\r]*\
 our @LOCATION_RULES = qw(core/home-path core/windows-home core/dashed-home core/agent-scratch);
 
 # The scanner contract's major version this code speaks (c- "Scanner contract").
-our $CONTRACT_MAJOR = 2;
+our $CONTRACT_MAJOR = 3;
 # Seconds for the unattended calls (the capture hook runs redact and version).
 our $UNATTENDED_TIMEOUT = 5;
 # The privgrep configuration directory to name, or undef for the scanner's own
@@ -103,6 +106,7 @@ sub run_record_denies {
 }
 
 my %SCANNERS = map { $_ => 1 } qw(none cwf external);
+my $HEX16 = qr/[0-9a-f]{16}/;
 # The most of a scanner's standard error a fault reason carries.
 my $STDERR_SHOWN = 300;
 
@@ -339,6 +343,7 @@ my %MODE_ARGS = (
     staged  => sub { ('--json', 'staged') },
     message => sub { ('--json', 'message', $_[0]{file}) },
     files   => sub { ('--json', 'files') },
+    places  => sub { ('--json', 'places') },
     tree    => sub { ('--json', 'tree', (defined $_[0]{rev} ? $_[0]{rev} : ())) },
     history => sub { ('--json', 'history', (defined $_[0]{allow_rev}
                                             ? ('--allow-rev', $_[0]{allow_rev}) : ())) },
@@ -347,7 +352,7 @@ my %MODE_ARGS = (
 
 # scan($root, $state, $mode, %o) -> { ran => 1, findings => [...] } (or
 # `output` for redact), { ran => 0 } when not configured, or { ran => 0,
-# broken => $why }. %o: file (message), paths (files), rev (tree), allow_rev
+# broken => $why }. %o: file (message), paths (files, places), rev (tree), allow_rev
 # (history), input (redact), timeout (tree, history: the caller's limit).
 # Only unattended calls are time-limited: staged, message and files run where
 # the owner or an agent's own timeout sees them, and a hang never reads clean.
@@ -359,7 +364,7 @@ sub scan {
     my %opt = (chdir => $root);
     $opt{timeout} = $UNATTENDED_TIMEOUT if $mode eq 'redact';
     $opt{timeout} = $o{timeout} if ($mode eq 'tree' || $mode eq 'history') && $o{timeout};
-    $opt{stdin} = join '', map { "$_\0" } @{ $o{paths} || [] } if $mode eq 'files';
+    $opt{stdin} = join '', map { "$_\0" } @{ $o{paths} || [] } if $mode eq 'files' || $mode eq 'places';
     $opt{stdin} = $o{input} if $mode eq 'redact';
     my ($out, $code, $detail, $err) = _run(\%opt, @{ $state->{argv} }, $MODE_ARGS{$mode}->(\%o));
     my $broken = sub { return +{ ran => 0, broken => "the privacy scanner $_[0]" } };
@@ -376,9 +381,16 @@ sub scan {
         return $broken->('printed a line that is not a JSON object') unless ref $j eq 'HASH';
         return $broken->('printed a finding with no 16-hex id')
             unless defined $j->{id} && !ref $j->{id} && $j->{id} =~ /\A[0-9a-f]{16}\z/;
+        # An answer is recorded by these two, so a scope wider than the finding is never taken.
+        return $broken->('printed a finding that does not say where it is')
+            unless defined $j->{place} && !ref $j->{place} && length $j->{place};
+        return $broken->('printed a finding whose own scope is missing or is not for it alone')
+            unless exists $j->{once} && !ref $j->{once}
+                && (!defined $j->{once} || $j->{once} =~ /\A:message:$HEX16\z/ && !defined $j->{path}
+                    || $j->{once} eq ($j->{path} // '') && $j->{once} !~ /[*?]/ && $j->{once} !~ /\A:message/);
         push @f, {
             (map { $_ => (defined $j->{$_} && !ref $j->{$_} ? display($j->{$_}) : undef) }
-                 qw(path rule label fix where)),
+                 qw(path rule label fix where place once)),
             line => (defined $j->{line} && $j->{line} =~ /\A[0-9]+\z/ ? $j->{line} + 0 : 0),
             id   => $j->{id},
             # A finding without a kind (an external scanner) is for the owner.
@@ -395,6 +407,185 @@ sub finding_line {
     return ($f->{where} // $f->{path} // 'commit message') . ":$f->{line}: "
          . ($f->{rule} // 'unknown rule') . (defined $f->{label} ? " ($f->{label})" : '')
          . " [id $f->{id}]" . (defined $f->{fix} ? "; fix: $f->{fix}" : '');
+}
+
+# ---- Asking the owner (Task 347) -------------------------------------------------
+#
+# An ask leaves a note of its findings in the repository's git directory, and an
+# answer is given only for a finding in the note, by its id and one of the
+# choices below. A session can write that file, so the owner is shown CwF's own
+# words for what it holds, every value in it is checked for form, and what the
+# scanner can still read is scanned again before anything is recorded
+# (cwf-privacy-accept).
+
+our ($ALWAYS, $ONCE, $NO) = ('Always fine', 'Just this once', 'No');
+# How many places a question names before it counts the rest.
+my $PLACES_SHOWN = 3;
+
+# The note's absolute path, or undef. Each work tree has its own.
+sub _note_path {
+    my ($root) = @_;
+    my ($p, $c) = CWF::Common::capture_git({ chdir => $root, stderr => 'discard' },
+        'rev-parse', '--path-format=absolute', '--git-path', 'cwf-privacy-findings');
+    chomp $p;
+    return $c || !length $p ? undef : $p;
+}
+
+# note_findings(\@findings) -> \@noted: scan()'s findings, one for each id:
+# { id, rule, kind, places => [{ place, once }] }, places sorted, each once. A
+# finding that is clear in any place is clear.
+sub note_findings {
+    my ($findings) = @_;
+    my (%by, @ids);
+    for my $f (@$findings) {
+        my $n = $by{ $f->{id} } //= do {
+            push @ids, $f->{id};
+            { id => $f->{id}, rule => $f->{rule}, kind => $f->{kind}, at => {} };
+        };
+        $n->{kind} = 'clear' if $f->{kind} eq 'clear';
+        $n->{at}{ $f->{place} // '' } = $f->{once};
+    }
+    return [map { my $n = $by{$_};
+                  my $at = delete $n->{at};
+                  +{ %$n, places => [map { +{ place => $_, once => $at->{$_} } } sort keys %$at] } } @ids];
+}
+
+# Whether $once is a scope for $place alone: undef, the message's own hash, or
+# the path the place names, bare or as history names it.
+sub _once_fits {
+    my ($place, $once) = @_;
+    return !defined $once || $once eq ":message:$1" if $place =~ /\Amessage ($HEX16)\z/;
+    return 1 unless defined $once;
+    return 1 if $place =~ /\A(?:commit|tag) [0-9a-f]{40,64} message\z/ && $once =~ /\A:message:$HEX16\z/;
+    return 0 if $once =~ /[*?]/ || $once =~ /\A:message/ || "0123456789abcdef\t$once\tx" !~ $ACCEPTANCE_LINE_RE;
+    return $place =~ /\A(?:[^:]+:)?\Q$once\E(?: \([0-9a-f]{40,64}\))?\z/ ? 1 : 0;
+}
+
+# Why $n is not a noted finding, or undef.
+sub _noted_why {
+    my ($n) = @_;
+    my $only = sub { my ($h, @k) = @_; return ref $h eq 'HASH' && join("\0", sort keys %$h) eq join("\0", sort @k) };
+    return 'a finding has a missing or unknown field' unless $only->($n, qw(id kind places rule));
+    my $str = sub { return defined $_[0] && !ref $_[0] };
+    return 'an id is not 16 hex digits' unless $str->($n->{id}) && $n->{id} =~ /\A$HEX16\z/;
+    return "id $n->{id} has no rule name"
+        unless $str->($n->{rule}) && $n->{rule} =~ m{\A[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+\z};
+    return "id $n->{id} has no kind" unless $str->($n->{kind}) && $n->{kind} =~ /\A(?:clear|ambiguous)\z/;
+    return "id $n->{id} has no places" unless ref $n->{places} eq 'ARRAY' && @{ $n->{places} };
+    my $last = '';
+    for my $p (@{ $n->{places} }) {
+        return "a place of id $n->{id} cannot be shown as it is"
+            unless $only->($p, qw(once place)) && $str->($p->{place}) && $p->{place} gt $last
+                && $p->{place} !~ $CWF::IO::LINE_BREAKING && $p->{place} !~ $CWF::IO::INVISIBLE_OR_UNASSIGNED
+                && !ref $p->{once} && _once_fits(@$p{qw(place once)});
+        $last = $p->{place};
+    }
+    return undef;
+}
+
+# leave_note($root, \@noted) -> undef, or why there is none. The old note goes
+# first, so a failed write cannot leave an earlier ask's findings to be answered.
+sub leave_note {
+    my ($root, $noted) = @_;
+    my $path = _note_path($root) // return 'the repository\'s git directory cannot be found';
+    return "the last note cannot be removed ($!)" if !unlink($path) && !$!{ENOENT};
+    for my $n (@$noted) { my $why = _noted_why($n); return $why if defined $why }
+    my $ok = eval {
+        write_json($path, { findings => $noted }, mode => 0600);
+        1;
+    };
+    return $ok ? undef : display($@ =~ s/\s+\z//r);
+}
+
+# read_note($root) -> (\@noted, undef) or (undef, $why).
+sub read_note {
+    my ($root) = @_;
+    my $again = '; run the stopped step again, then answer';
+    my $path = _note_path($root) // return (undef, 'the repository\'s git directory cannot be found');
+    my ($data, $why) = read_json($path);
+    return (undef, ($why eq 'absent' ? 'no privacy finding is waiting for an answer'
+                                     : "the note of the last privacy findings cannot be read ($why)") . $again)
+        unless defined $data;
+    return (undef, "the note of the last privacy findings is malformed$again")
+        unless ref $data eq 'HASH' && join('', keys %$data) eq 'findings' && ref $data->{findings} eq 'ARRAY'
+            && @{ $data->{findings} };
+    my %seen;
+    for my $n (@{ $data->{findings} }) {
+        my $bad = _noted_why($n) // ($seen{ $n->{id} }++ ? "id $n->{id} is there twice" : undef);
+        return (undef, "the note of the last privacy findings is malformed ($bad)$again") if defined $bad;
+    }
+    return ($data->{findings}, undef);
+}
+
+# note_wording($noted) -> { fixed => the fixed part of its question, choices =>
+# [[label, description], ...] }. The one source of these words: the ask, the
+# question, the check after the answer and the terminal's list all use it. The
+# last line is a digest of the whole finding, places not shown included.
+sub note_wording {
+    my ($n) = @_;
+    my @places = @{ $n->{places} };
+    my @shown  = map { $_->{place} } @places > $PLACES_SHOWN ? @places[0 .. $PLACES_SHOWN - 1] : @places;
+    my $where  = join('; ', @shown) . (@places > @shown ? '; and ' . (@places - @shown) . ' more' : '');
+    my $unkept = grep { $_->{place} =~ /\Amessage $HEX16\z/ } @places;
+    my $always = 'never raised again, in any file or commit message.';
+    my $what   = @places > 1                                  ? 'only these ' . @places . ' places.'
+               : $places[0]{place} =~ /\Atag \S+ message\z/   ? 'only this tag message.'
+               : ($places[0]{once} // '') =~ /\A:message:/    ? 'only this commit message.'
+               :                                                'only this file.';
+    $what .= ' It is asked again if the message is changed.' if grep { ($_->{once} // '') =~ /\A:message:/ } @places;
+    my $once = !grep { !defined $_->{once} } @places;
+    my $fixed = "Privacy finding $n->{id}: $n->{rule}\nWhere: $where\n"
+        . ($unkept ? "The rule and id are as noted when the commit was refused. CwF cannot check them "
+                   . "again, as the message is not kept.\n" : '')
+        . "$ALWAYS: $always\n"
+        . ($once ? "$ONCE: $what\n"
+                 : "$ONCE is not offered: no entry can name " . (@places > 1 ? 'each of these places' : 'this place')
+                 . " alone.\n")
+        . 'Ask: ' . substr(Digest::SHA::sha256_hex(encode_text(JSON::PP->new->canonical->encode($n))), 0, 16);
+    return { fixed => $fixed, choices => [
+        [$ALWAYS, ucfirst $always], ($once ? [$ONCE, ucfirst $what] : ()),
+        [$NO, 'Nothing is recorded: it is to be fixed.'] ] };
+}
+
+# note_entries($noted, $choice, $reason) -> the acceptance lines, as bytes, that
+# answer adds; none for No. $reason is characters.
+sub note_entries {
+    my ($n, $choice, $reason) = @_;
+    my %seen;
+    my @scopes = $choice eq $ALWAYS ? '**'
+               : $choice eq $ONCE   ? grep { !$seen{$_}++ } map { $_->{once} } @{ $n->{places} }
+               :                      ();
+    return map { encode_text("$n->{id}\t$_\t$reason") } @scopes;
+}
+
+# ask_lines($root, \@findings, %o) -> the lines that put the findings needing the
+# owner's judgement to them, with the note left for the answer; () when there
+# are none. A step stops the same whether or not the note could be written.
+# rewrite => 1: the ask is cwf-history-scrub's.
+sub ask_lines {
+    my ($root, $findings, %o) = @_;
+    my $noted = note_findings($findings);
+    my @open = grep { $_->{kind} ne 'clear' } @$noted or return ();
+    my $why = leave_note($root, $noted);
+    return ("The owner cannot answer yet, as the findings could not be noted: $why. "
+          . 'Put that right, then run the stopped step again.') if defined $why;
+    my @places = map { $_->{place} } map { @{ $_->{places} } } @open;
+    my @out;
+    if (grep { / message\z|\Amessage $HEX16\z/ } @places) {
+        push @out, 'For a message, reword it if you can. The ways, by how far back it is, are in '
+                 . '.cwf/docs/skills/checkpoint-commit.md, "The privacy check". The owner may accept it instead.';
+        push @out, "$ONCE holds for a message only if the rewrite leaves it as it is. If it changes it, "
+                 . "as it does a commit id, the check after the rewrite fails: \"$ALWAYS\" or a reworded message "
+                 . 'is the way through.' if $o{rewrite};
+    }
+    push @out, 'The answers are given in ORIGIN, and .privgrep-allow is committed there before the next run.'
+        if $o{rewrite};
+    push @out, "$ONCE for a preserved report does not cover the next round's report."
+        if grep { preserved_report_parts(s/ \([0-9a-f]+\)\z//r) } @places;
+    push @out, 'Put each finding below that is generic to the owner with the question tool, as '
+             . '.cwf/docs/skills/security-review.md, "Putting a privacy finding to the owner", says. Without the '
+             . 'tool, the owner runs cwf-privacy-accept in their own terminal.';
+    return (@out, map { "\n" . note_wording($_)->{fixed} } @open);
 }
 
 # ---- Fixing --------------------------------------------------------------------
@@ -603,7 +794,8 @@ sub intact_preserved_report {
 # ---- The privacy step (C2) -------------------------------------------------------
 
 # privacy_step($root, paths => [...]) -> { exit => 0|5|6, lines => [...],
-# fixed => [...], notes => [...] }: the privacy step a review round runs before
+# fixed => [...], notes => [...], ask => [...] }: ask holds the findings for the
+# caller to put to the owner (ask_lines). The privacy step a review round runs before
 # it captures its end tree (c- C2). $paths are the round window's files,
 # repo-relative. A preserved report unchanged since it was committed
 # (intact_preserved_report) is never fixed: any finding in it, clear or
@@ -624,10 +816,10 @@ sub intact_preserved_report {
 # holds a term.
 sub privacy_step {
     my ($root, %o) = @_;
-    my (@stop, @ask, @fixed, @note);
+    my (@stop, @ask, @fixed, @note, @open);
     my $done = sub {
         my $exit = @stop ? 6 : @ask ? 5 : 0;
-        return { exit => $exit, lines => [@stop, @ask], fixed => \@fixed, notes => \@note };
+        return { exit => $exit, lines => [@stop, @ask], fixed => \@fixed, notes => \@note, ask => \@open };
     };
     my $state = scanner_state($root);
     if ($state->{state} eq 'broken') {
@@ -726,6 +918,7 @@ sub privacy_step {
                           . (defined $rel && $why{$rel} ? " ($why{$rel})" : '');
             } else {
                 push @ask, $line;
+                push @open, $f;
             }
         }
     }
@@ -743,13 +936,7 @@ sub privacy_step {
         if (!$add) { push @stop, $awhy; next }
         if ($add->{malformed}) { push @stop, ".privgrep-allow ($where): $add->{malformed}"; next }
         for my $l (grep { !$seen{$_}++ } @{ $add->{unvouched} }) {
-            push @ask, '.privgrep-allow: the added entry ' . acceptance_shown($l)
-                     . ($add->{untrusted}
-                        ? ' cannot be vouched for (the acceptance ledger is not trusted here); the '
-                        . 'owner enables the sandbox, runs cwf-claude-settings-merge, then confirms '
-                        . 'it with `! cwf-privacy-accept`'
-                        : ' is not in the owner\'s acceptance ledger; the owner confirms it with '
-                        . '`! cwf-privacy-accept`');
+            push @ask, '.privgrep-allow: the added entry ' . acceptance_shown($l) . unvouched_why($add);
         }
     }
     return $done->();
@@ -992,7 +1179,10 @@ sub _verify_files {
 # print the slug or the path: they hold the owner's home path.
 my $LEDGER_SHOWN = 'your acceptance ledger for this repository';
 my $LEDGER_REPAIR = 'to start it again, move aside the ~/.cwf/privacy directory named after '
-                  . 'this repository\'s path, then accept again with cwf-privacy-accept';
+                  . 'this repository\'s path, take out of .privgrep-allow the lines the new ledger '
+                  . 'lacks (one there hides its finding) and stage it; then `cwf-privacy-accept '
+                  . '--baseline` restores the entries for one file, and the others are answered as '
+                  . 'their findings are raised';
 
 # _ledger_repo($root) -> $real or undef: the real path of $root's main
 # checkout, which every worktree shares (CWF::Common::find_git_root).
@@ -1123,8 +1313,9 @@ sub revoke_acceptance {
 # acceptance_lines($octets) -> (\@lines, undef) or (undef, $why): the
 # acceptance lines of an acceptance record's bytes, line breaks removed. Blank
 # (whitespace-only) and `#` comment lines are dropped; any other line not of
-# $ACCEPTANCE_LINE_RE refuses. The one reader of the record's grammar, used by
-# the scanner, the commit check and cwf-privacy-accept alike.
+# $ACCEPTANCE_LINE_RE refuses. The one reader of the record's grammar;
+# CWF::Seal::_added_accepts alone is stricter, and lets no blank or comment line
+# past a review.
 sub acceptance_lines {
     my ($octets) = @_;
     return ([], undef) unless defined $octets;
@@ -1133,45 +1324,54 @@ sub acceptance_lines {
         $n++;
         $l =~ s/\r?\n\z//;
         next if $l =~ /\A\s*(?:#|\z)/;
-        return (undef, "line $n is not `id<TAB>glob<TAB>reason`") unless $l =~ $ACCEPTANCE_LINE_RE;
+        return (undef, "line $n is not `id<TAB>scope<TAB>reason`") unless $l =~ $ACCEPTANCE_LINE_RE;
         push @out, $l;
     }
     return (\@out, undef);
 }
 
-# record_acceptance($root, \@lines, record => 1|0) -> (1) or (undef, $why).
-# The owner's answer, written by cwf-privacy-accept after the owner's typed
-# confirmation (C3): each line is appended to the acceptance record at $root
-# (unless record => 0: `baseline` wrote it already) and staged, then appended
-# to the repository's ledger (made 0700/0600 if absent).
-# The ledger is written last, so a failure before it leaves an entry the
-# commit check refuses rather than one it believes.
+# record_acceptance($root, \@lines) -> (1) or (undef, $why).
+# The owner's answer: each line that is not there, byte for byte, is appended to
+# the repository's ledger (made 0700/0600 if absent), then to the acceptance
+# record at $root, which is staged. No line is moved or removed, so every
+# acceptance is an addition, which the review checks pass over. The ledger comes
+# first: a write cut short leaves no line in the record that hides a finding or
+# holds up a review, and answering again completes it.
 sub record_acceptance {
-    my ($root, $lines, %o) = @_;
+    my ($root, $lines) = @_;
     for my $l (@$lines) {
-        return (undef, 'an acceptance line is not `id<TAB>glob<TAB>reason`')
+        return (undef, 'an acceptance line is not `id<TAB>scope<TAB>reason`')
             unless defined $l && $l =~ $ACCEPTANCE_LINE_RE;
     }
-    my $add = join '', map { "$_\n" } @$lines;
     my $ok = eval {
-        if ($o{record} // 1) {
-            my $path = "$root/.privgrep-allow";
-            my ($old, $why) = read_bytes($path);
-            die "the acceptance record cannot be read ($why)\n" unless defined $old || $why eq 'absent';
-            $old //= '';
-            $old .= "\n" if length $old && $old !~ /\n\z/;
-            write_bytes($path, $old . $add, mode => (length $old ? 'preserve' : 0644));
-        }
+        my (undef, $lwhy) = acceptance_ledger_read($root);
+        die "$lwhy\n" if defined $lwhy;
+        my $ledger = _ledger_for_write($root);
+        my ($new) = _with_lines($ledger, $LEDGER_SHOWN, $lines);
+        write_bytes($ledger, $new, mode => 0600) if defined $new;
+        my $record = "$root/.privgrep-allow";
+        ($new, my $had) = _with_lines($record, 'the acceptance record', $lines);
+        write_bytes($record, $new, mode => ($had ? 'preserve' : 0644)) if defined $new;
         my (undef, $c) = CWF::Common::capture_git({ chdir => $root, stderr => 'discard' },
                                                   'add', '--', '.privgrep-allow');
         die "git add of the acceptance record failed\n" if $c;
-        my $ledger = _ledger_for_write($root);
-        my ($have, $lwhy) = read_bytes($ledger);
-        die "$LEDGER_SHOWN cannot be read ($lwhy)\n" unless defined $have || $lwhy eq 'absent';
-        write_bytes($ledger, ($have // '') . $add, mode => 0600);
         1;
     };
     return $ok ? (1) : (undef, display($@ =~ s/\s+\z//r));
+}
+
+# ($path's bytes with each distinct line it does not hold added, whether the
+# file is there); the bytes are undef when nothing is to be added.
+sub _with_lines {
+    my ($path, $shown, $lines) = @_;
+    my ($old, $why) = read_bytes($path);
+    die "$shown cannot be read ($why)\n" unless defined $old || $why eq 'absent';
+    my $had = defined $old;
+    $old //= '';
+    my %have = map { (s/\n\z//r => 1) } split /^/, $old;
+    my @add = grep { !$have{$_}++ } @$lines or return (undef, $had);
+    $old .= "\n" if length $old && $old !~ /\n\z/;
+    return ($old . join('', map { "$_\n" } @add), $had);
 }
 
 # acceptance_additions($root, $octets) -> (\%r, undef) or (undef, $why): the
@@ -1179,9 +1379,8 @@ sub record_acceptance {
 # tree) adds to the committed one, split by what the owner's ledger vouches
 # for. %r: vouched, unvouched (each [lines]), untrusted (1 when the ledger is
 # not trusted, so nothing is vouched for: a session could have written it),
-# malformed (why $octets does not parse). Lines match the ledger on id and
-# glob, so the owner may edit a reason before committing. The one rule the
-# commit check and the privacy step share.
+# malformed (why $octets does not parse). Matched as acceptance_vouch says.
+# The one rule the commit check and the privacy step share.
 sub acceptance_additions {
     my ($root, $octets) = @_;
     my ($was, $wwhy) = committed_blob($root, 'HEAD', '.privgrep-allow');
@@ -1196,13 +1395,15 @@ sub acceptance_additions {
     return acceptance_vouch($root, \@added);
 }
 
-# acceptance_vouch($root, \@lines) -> (\%r, undef) or (undef, $why): @lines
-# split by what $root's ledger vouches for. %r: vouched, unvouched (each
+# acceptance_vouch($root, \@lines, whole => 1) -> (\%r, undef) or (undef, $why):
+# @lines split by what $root's ledger vouches for. %r: vouched, unvouched (each
 # [lines]), untrusted (1 when the ledger is not trusted, so nothing is
-# vouched for). Lines match the ledger on id and glob. The one vouching rule:
-# the commit check, the privacy step and cwf-history-scrub all use it.
+# vouched for). Lines match the ledger on id and scope, so the owner may edit a
+# reason; with `whole` the reason must match too, as no reviewer reads the line.
+# The one vouching rule: the commit check, the privacy step and
+# cwf-history-scrub use it, and CWF::Seal with `whole`.
 sub acceptance_vouch {
-    my ($root, $lines) = @_;
+    my ($root, $lines, %o) = @_;
     my %r = (vouched => [], unvouched => [], untrusted => 0);
     return (\%r) unless @$lines;
     unless (acceptance_ledger_trusted($root)) {
@@ -1211,24 +1412,37 @@ sub acceptance_vouch {
     }
     my ($ledger, $lwhy) = acceptance_ledger_read($root);
     return (undef, "the acceptance ledger is broken: $lwhy") unless $ledger;
-    my %held = map { _id_and_glob($_) => 1 } keys %$ledger;
+    my $key  = $o{whole} ? sub { $_[0] } : \&_id_and_scope;
+    my %held = map { $key->($_) => 1 } keys %$ledger;
     for my $line (@$lines) {
-        my $bucket = $held{ _id_and_glob($line) } ? 'vouched' : 'unvouched';
+        my $bucket = $held{ $key->($line) } ? 'vouched' : 'unvouched';
         push @{ $r{$bucket} }, $line;
     }
     return (\%r);
 }
 
-# An acceptance line's id and glob, the part the ledger matches on.
-sub _id_and_glob {
+# An acceptance line's id and scope, the part the ledger matches on.
+sub _id_and_scope {
     my ($line) = @_;
     return join "\t", (split /\t/, $line)[0, 1];
 }
 
-# One acceptance line for a person: its id and glob, never its reason.
+# unvouched_why(\%r, $save) -> what follows an unvouched entry's name in a
+# message: why it is not vouched for, and the way through. $save: what the owner
+# does with the record once the line is out ('stages', or 'commits').
+sub unvouched_why {
+    my ($r, $save) = @_;
+    return ' cannot be vouched for, as the acceptance ledger is not trusted here (the sandbox is off, '
+         . 'or the file-tool denies are missing): the owner enables the sandbox and runs '
+         . 'cwf-claude-settings-merge, then this is run again' if $r->{untrusted};
+    return ' is not in the owner\'s acceptance ledger: the owner removes its line from .privgrep-allow and '
+         . ($save // 'stages') . ' the file; if its finding is then raised, the owner answers that';
+}
+
+# One acceptance line for a person: its id and scope, never its reason.
 sub acceptance_shown {
-    my ($id, $glob) = split /\t/, $_[0];
-    return 'id ' . display($id) . ' for ' . display($glob // '');
+    my ($id, $scope) = split /\t/, $_[0];
+    return 'id ' . display($id) . ' for ' . display($scope // '');
 }
 
 # acceptance_ledger_trusted($root) -> 1 or 0: the ledger can be believed when

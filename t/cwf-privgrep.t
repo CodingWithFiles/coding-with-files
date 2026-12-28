@@ -128,7 +128,7 @@ subtest 'TC-1.2: :message acceptances; no .privgrep-ignore; repository rules' =>
     my ($bossy) = grep { $_->{rule} eq 'repo/bossy' } @$f;
     ok($bossy, 'a repository rule applies');
     unlike($out, qr/allow file|cleanup command/, 'its own message and fix are never printed');
-    like($bossy->{fix}, qr/ask the owner/, 'a fixed text is printed instead');
+    is($bossy->{fix}, 'judge it: remove it if it is local knowledge', 'a fixed text is printed instead');
 
     write_file("$repo/.privgrep/show.rules", "rule leaky\n  pattern secret\n  show yes\n");
     git_must($repo, 'add', '.privgrep');
@@ -148,7 +148,7 @@ sub pg_home {
     return pg($tmp, $repo, @args);
 }
 
-subtest 'TC-1.3: the in-token rule; baseline accepts it, never a term or own location' => sub {
+subtest 'TC-1.3: the in-token rule has a scope of its own; no baseline command' => sub {
     my ($tmp, $repo) = fixture();
     # Built at run time, so this file holds no home path for the scanner to find.
     my $home = join '/', $tmp, 'home', 'zzquser';
@@ -161,13 +161,10 @@ subtest 'TC-1.3: the in-token rule; baseline accepts it, never a term or own loc
     is(scalar @in, 3, 'each in-token match is reported');
     is($in[0]{id}, $in[1]{id}, 'the same containing token gives the same id');
     isnt($in[0]{id}, $in[2]{id}, 'another containing token gives another id');
-    my $out;
-    ($rc, undef, undef, $out) = pg_home($tmp, $repo, $home, 'baseline');
-    is($rc, 1, 'baseline fails while the user\'s own location remains');
-    like($out, qr/core\/home-path: not baselined: it must be removed/, 'the location is refused');
-    my $allow = must_read_text("$repo/.privgrep-allow");
-    is(scalar(() = $allow =~ /\tbaseline$/mg), 2, 'both in-token ids are baselined');
-    unlike($allow . $out, qr/zzq/i, 'neither the record nor the output holds a term or the path');
+    is_deeply([map { $_->{once} } @in], [('a.txt') x 3], 'and can be accepted for its file alone');
+    ($rc) = pg_home($tmp, $repo, $home, 'baseline');
+    is($rc, 2, 'baseline is no command: only cwf-privacy-accept writes the record');
+    ok(!-e "$repo/.privgrep-allow", 'and it writes nothing');
 };
 
 # A location rule matches a shape; only the user's own location is clear (found
@@ -198,16 +195,8 @@ subtest 'g-: a location shape is clear only when it is the user\'s own' => sub {
     is_deeply($kinds{scratch}, ['core/agent-scratch clear'], 'the agent temp base, any uid, is clear');
     ok((grep { $_ eq 'core/home-path clear' } @{ $kinds{near_miss} }), 'a name continuing the own home is clear');
 
-    my $out;
-    ($rc, undef, undef, $out) = pg_home($tmp, $repo, $home, 'baseline');
-    is($rc, 1, 'baseline fails while the own location remains');
-    my $allow = must_read_text("$repo/.privgrep-allow");
-    like($allow, qr/\tother\.txt\tbaseline$/m,   'another home is baselined');
-    unlike($allow, qr/\t(?:own(?:_dashed)?|scratch)\.txt\t/, 'the own location and temp base are not');
-    git_must($repo, 'add', '.privgrep-allow');
-    my ($own) = grep { $_->{path} eq 'own.txt' } @$f;
-    write_file("$repo/.privgrep-allow", must_read_text("$repo/.privgrep-allow")
-                                      . "$own->{id}\town.txt\ttrying\n");
+    my %id = map { $_->{path} => $_->{id} } @$f;
+    write_file("$repo/.privgrep-allow", join '', map { "$id{$_}\t$_\ttrying\n" } 'other.txt', 'own.txt');
     git_must($repo, 'add', '.privgrep-allow');
     my $err;
     ($rc, $f, $err) = pg_home($tmp, $repo, $home, '--json', 'tree');
@@ -216,7 +205,7 @@ subtest 'g-: a location shape is clear only when it is the user\'s own' => sub {
     ok(!(grep { $_->{path} eq 'other.txt' } @$f), 'the accepted one is silent');
 };
 
-subtest 'a term in a file name is never printed, and never baselined' => sub {
+subtest 'a term in a file name is never printed, and has no scope of its own' => sub {
     my ($tmp, $repo) = fixture();
     write_file("$repo/notes-${TERM}.txt", "plain\n");
     write_file("$repo/x${TERM}y.txt", "plain\n");
@@ -226,11 +215,7 @@ subtest 'a term in a file name is never printed, and never baselined' => sub {
     is($rc, 1, 'the file names are found');
     unlike($out, qr/zzq/i, 'no finding prints the term');
     ok((grep { ($_->{path} // '') =~ /HOSTA/ } @$f), 'the path is shown with its label');
-    ($rc, undef, undef, $out) = pg($tmp, $repo, 'baseline');
-    is($rc, 1, 'baseline refuses them');
-    like($out, qr/file name holds a private term/, 'and says why');
-    unlike($out, qr/zzq/i, 'its output holds no term');
-    ok(!-e "$repo/.privgrep-allow", 'nothing is written to the acceptance record');
+    ok(!(grep { defined $_->{once} } @$f), 'and no entry can name it');
 };
 
 subtest 'history: one pass, NUL-safe paths, messages' => sub {
@@ -538,6 +523,140 @@ subtest '332 TC-11, TC-12: a file\'s place, and a bare repository, are as before
     git_must($repo, 'clone', '-q', '--bare', $repo, "$tmp/bare");
     is_deeply(places('bare, history', 1, $tmp, "$tmp/bare", 'history'), $want, 'the same in a bare repository');
     is_deeply(places('bare, tree', 1, $tmp, "$tmp/bare", 'tree', 'HEAD'), ['a.txt'], 'and for its tree');
+};
+
+# ---- Task 347: an answer lasts as long as the owner said (e- TC-1 to TC-6)
+
+# A repository with an entry for the one in-token finding of $text, under $scope.
+sub accepted_repo {
+    my ($scope, %file) = @_;
+    my ($tmp, $repo) = fixture();
+    write_file("$tmp/first", "x${TERM}y\n");
+    my (undef, $f) = pg($tmp, $repo, '--json', 'message', "$tmp/first");
+    write_file("$repo/$_", $file{$_}) for keys %file;
+    write_file("$repo/.privgrep-allow", "$f->[0]{id}\t$scope\tmade up\n");
+    git_must($repo, 'add', '-A');
+    return ($tmp, $repo, $f->[0]);
+}
+
+sub message_rc {
+    my ($tmp, $repo, $text) = @_;
+    write_file("$tmp/msg", $text);
+    my ($rc) = pg($tmp, $repo, '--json', 'message', "$tmp/msg");
+    return $rc;
+}
+
+subtest '347 TC-1, TC-2, TC-4: what each scope covers' => sub {
+    my @paths = ('a.txt', 'd/a.txt', 'd/e/f/a.txt');
+    for my $case (['**', [], 0], ['*', [@paths[1, 2]], 0], ['?.txt', [@paths[1, 2]], 1],
+                  ['*/*', [@paths[0, 2]], 1], ['**/*', [$paths[0]], 1], ['a.txt', [@paths[1, 2]], 1],
+                  [':message', [@paths], 0]) {
+        my ($scope, $raised, $message) = @$case;
+        my ($tmp, $repo) = accepted_repo($scope, map { $_ => "x${TERM}y\n" } @paths);
+        my (undef, $f) = pg($tmp, $repo, '--json', 'tree');
+        is_deeply([sort map { $_->{path} } @$f], $raised, "$scope: the files still raised");
+        is(message_rc($tmp, $repo, "x${TERM}y\n"), $message, "$scope: a message");
+    }
+};
+
+subtest '347 TC-3: just this once, for one message' => sub {
+    my ($tmp, $repo) = fixture();
+    my $body = "Subject x${TERM}y\n\nWhy.\n";
+    write_file("$tmp/msg", $body);
+    my (undef, $f) = pg($tmp, $repo, '--json', 'message', "$tmp/msg");
+    my ($hash) = $f->[0]{once} =~ /\A:message:([0-9a-f]{16})\z/ or die "no scope for the message\n";
+    is($f->[0]{place}, "message $hash", 'the place is the message\'s own hash');
+    write_file("$repo/a.txt", "x${TERM}y\n");
+    write_file("$repo/.privgrep-allow", "$f->[0]{id}\t$f->[0]{once}\tmade up\n");
+    git_must($repo, 'add', '-A');
+    my $scissors = '# ' . '-' x 24 . ' >8 ' . '-' x 24
+                 . "\n# Do not modify or remove the line above.\nx${TERM}y in the diff\n";
+    is(message_rc($tmp, $repo, $body), 0, 'silent for that message');
+    is(message_rc($tmp, $repo, "\n\nSubject x${TERM}y  \n\n\n\nWhy.\n# a comment\n\n$scissors"), 0,
+       'and before git has cleaned it');
+    is(message_rc($tmp, $repo, $body =~ s/Why/When/r), 1, 'raised with one word changed');
+    is(message_rc($tmp, $repo, $body . "\nq${TERM}q\n"), 1, 'raised with another finding added');
+    my (undef, $t) = pg($tmp, $repo, '--json', 'tree');
+    is_deeply([map { $_->{path} } @$t], ['a.txt'], 'raised in a file');
+    git_must($repo, 'commit', '-q', '-m', $body);
+    my (undef, $h) = pg($tmp, $repo, '--json', 'history', '--allow-rev', 'HEAD');
+    is_deeply([grep { !defined $_->{path} } @$h], [], 'silent for the commit made with it');
+    (undef, $h) = pg($tmp, $repo, '--json', 'history');
+    my ($m) = grep { !defined $_->{path} } @$h;
+    is($m->{once}, ":message:$hash", 'the commit\'s message has the same scope');
+    like($m->{place}, qr/\Acommit [0-9a-f]{40} message\z/, 'and its place is the commit');
+
+    # Two findings in one message: an answer to one leaves the other raised.
+    write_file("$tmp/msg", "x${TERM}y and q${TERM}q\n");
+    (undef, $f) = pg($tmp, $repo, '--json', 'message', "$tmp/msg");
+    is(scalar @$f, 2, 'two findings');
+    write_file("$repo/.privgrep-allow", "$f->[0]{id}\t$f->[0]{once}\tmade up\n");
+    git_must($repo, 'add', '-A');
+    (undef, my $left) = pg($tmp, $repo, '--json', 'message', "$tmp/msg");
+    is_deeply([map { $_->{id} } @$left], [$f->[1]{id}], 'the other is still raised');
+};
+
+# The `places` command's findings, as "place (once)".
+sub at_places {
+    my ($tmp, $repo, @names) = @_;
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo, stdin => join("\0", @names, '') },
+                                   $P, '--config', "$tmp/cfg", '--json', 'places');
+    unlike("$out$err", qr/zzq/i, 'places: no output holds the term');
+    return ($rc, [map { JSON::PP->new->decode($_) } split /^/, $out], $err);
+}
+
+subtest '347 TC-5: places' => sub {
+    my ($tmp, $repo) = accepted_repo('**', 'a.txt' => "x${TERM}y\n", 'old.txt' => "x${TERM}y\n",
+                                     'other.txt' => "x${TERM}y\n");
+    git_must($repo, 'commit', '-q', '-m', "about x${TERM}y");
+    my $commit = blob_id($repo, 'HEAD');
+    my $old    = 'old.txt (' . blob_id($repo, 'HEAD:old.txt') . ')';
+    git_must($repo, 'rm', '-q', 'old.txt');
+    git_must($repo, 'commit', '-q', '-m', 'gone');
+    write_file("$repo/new.txt", "x${TERM}y\n");
+    write_file("$repo/.gitignore", "ignored.txt\n");
+    write_file("$repo/ignored.txt", "x${TERM}y\n");
+    write_file("$tmp/outside.txt", "x${TERM}y\n");
+    gitlink($repo, 'sub');
+    mkdir "$repo/sub";
+    my @want = ('a.txt', 'new.txt', $old, "commit $commit message");
+    my ($rc, $f, $err) = at_places($tmp, $repo, @want);
+    is($rc, 1, 'found') or diag $err;
+    my %at = map { $_->{place} => 1 } @$f;
+    is_deeply([sort keys %at], [sort @want], 'each place, whatever the record holds, and no other');
+    ($rc, $f) = at_places($tmp, "$repo/sub", 'a.txt');
+    is($rc, 1, 'run in a subdirectory, the names are still the repository\'s');
+    ($rc, $f, $err) = at_places($tmp, $repo, 'sub');
+    is("$rc$err", '0', 'a submodule is its name only');
+    ($rc, $f) = at_places($tmp, $repo, '../outside.txt', "$tmp/outside.txt", 'ignored.txt',
+                          './a.txt', 'message 0123456789abcdef', 'commit x message');
+    is($rc, 0, 'a name that is not git\'s is not opened') or diag explain $f;
+
+    write_file("$repo/a.txt", "q${TERM}q\n");
+    ($rc, $f) = at_places($tmp, $repo, 'a.txt');
+    is(scalar(@$f), 2, 'the staged and the working copy are both read');
+};
+
+subtest '347 TC-6: place and once' => sub {
+    my ($tmp, $repo) = fixture();
+    my %once = ('plain.txt' => 'plain.txt', "caf\xc3\xa9.txt" => "caf\x{e9}.txt", 'a b.txt' => 'a b.txt',
+                'w*.txt' => undef, 'q?.txt' => undef, "t\tb.txt" => undef, "n\nl.txt" => undef,
+                ':message' => undef, ':message:0123456789abcdef' => undef, "x${TERM}y.txt" => undef);
+    write_file("$repo/$_", "x${TERM}y\n") for keys %once;
+    git_must($repo, 'add', '-A');
+    my ($rc, $f, undef, $out) = pg($tmp, $repo, '--json', 'tree');
+    unlike($out, qr/zzq/i, 'no output holds the term');
+    my @got = grep { $_->{where} !~ /file name/ } @$f;
+    is(scalar @got, scalar keys %once, 'every file is found');
+    is_deeply([sort map { $_ // '-' } map { $_->{once} } @got], [sort map { $_ // '-' } values %once],
+              'a file has a scope only when the record can hold its name');
+    is_deeply([grep { $_->{place} ne $_->{path} } @got], [], 'its place is its path as printed');
+    my ($masked) = grep { $_->{place} =~ /HOSTA/ } @got;
+    ($rc) = at_places($tmp, $repo, $masked->{place});
+    is($rc, 1, 'a masked place finds its file');
+    git_must($repo, 'update-ref', 'refs/cwf/only', blob_id($repo, ':plain.txt'));
+    (undef, $f) = pg($tmp, $repo, '--json', 'history');
+    ok(@$f && !(grep { defined $_->{once} } @$f), 'a blob a ref names has no scope');
 };
 
 done_testing();

@@ -13,6 +13,8 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(write_file write_file_bytes must_read_text run_cmd commit_all git_fails_once);
+use CWFTest::PrivacyFixtures qw(trust_ledger);
+use CWF::Privacy ();
 use CWF::TaskState ();
 use CWF::Common ();
 use CWF::Seal ();
@@ -315,6 +317,41 @@ subtest 'TC-1: a j seal recording another lens fails' => sub {
     my ($f) = grep { $_->{phase} eq 'f' } @$recs;
     ok($f && $f->{pass}, 'the f seal still passes');
     git('reset', '-q', '--hard', $saved);
+};
+
+subtest '347 TC-19: acceptances around the j seal' => sub {
+    my $saved = git('rev-parse', 'HEAD');
+    my $home  = tempdir(CLEANUP => 1);
+    local $CWF::ReportPreserve::HOME_OF = sub { $home };
+    trust_ledger($root);
+    my $id = '0123456789abcdef';
+    my $accept = sub { my ($ok, $why) = CWF::Privacy::record_acceptance($root, [@_]); die $why unless $ok };
+    $accept->("$id\ta.md\tgeneric");
+    git('commit', '-qm', 'accepted before the j seal');
+    edit($root, "$T/j-retrospective.md", "# J\nafter\n");
+    commit($root, 'j edit');
+    my ($key) = round($root, $scratch, $parent, 'j', { privacy => report(0) });
+    my $recs = CWF::Seal::records(CWF::Seal::task_context($task), 'exec', 'default');
+    ok($recs->[0]{phase} eq 'j' && $recs->[0]{pass}, 'a j seal over an added acceptance passes') or diag $recs->[0]{problem};
+    is_deeply($close->('j', $_ ? (squash => 1) : ()), [], 'and so does ' . ($_ ? 'the squash' : 'closure(j)')) for 0, 1;
+    $accept->("$id\t:message:0123456789abcdef\tgeneric");
+    is_deeply($close->('j', squash => 1), [], 'one after the seal too');
+    git('reset', '-q', '--hard');
+
+    # Committed with the hooks off, under the seal or after it.
+    CWF::Privacy::revoke_acceptance($root, $id);
+    like($close->('j')->[0] // '', qr/not in the owner's acceptance ledger \(id $id\)/,
+         'an entry under the j seal that the ledger lacks: refused, by its id');
+    is_deeply($close->('j', past => 1), [], 'but not for a closure made earlier');
+    $accept->("$id\ta.md\tgeneric");
+    write_file("$root/.privgrep-allow", must_read_text("$root/.privgrep-allow") . "$id\t**\tforged\n");
+    commit($root, 'forged');
+    like($close->('j', squash => 1)->[0] // '', qr/not in the owner's acceptance ledger \(id $id\)/, 'one after it: refused');
+    write_file("$root/.privgrep-allow", "$id\ta.md\tgeneric\nnot an entry\n");
+    ok(!eval { CWF::Seal::_unheld_accepts($root, $saved, ['disk']); 1 }, 'a record that does not parse: refused');
+    like($@, qr/cannot be read: line 2 is not/, 'naming the line');
+    git('reset', '-q', '--hard', $saved);
+    unlink "$root/.claude/settings.json";
 };
 
 subtest 'TC-5: after a j waiver' => sub {

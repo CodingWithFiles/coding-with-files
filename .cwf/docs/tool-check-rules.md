@@ -22,7 +22,7 @@ deny?). Four ship:
 | `bash-rules` | `bash/` | deny-on-match | allow (fail-open) | yes | active when you add rules |
 | `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | activation `enforce`; armed by install (inert only if the install refused) |
 | `trust-files` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: `Bash` calls that name an owner-only file or command ([the rules](skills/security-review.md#privacy-what-the-controls-cover-and-what-they-do-not-task-317)) |
-| `owner-tap` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: a question that shows a command, or arrives already answered ([its form](skills/security-review.md#putting-an-owner-choice)) |
+| `owner-tap` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: a question that shows a command or a privacy finding, or arrives already answered (its form for [a command](skills/security-review.md#putting-an-owner-choice), for [a finding](skills/security-review.md#putting-a-privacy-finding-to-the-owner)) |
 
 Everything below describes `bash-rules` unless it says otherwise.
 

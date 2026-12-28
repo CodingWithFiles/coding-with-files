@@ -561,10 +561,13 @@ inside the bound refuses the seal; the owner discards that unsealed round direct
 
 ## acceptance record
 
-`.privgrep-allow`, tracked: one line per privacy finding the owner judged generic, `id<TAB>path
-glob<TAB>reason`. The scanner reads it from the index, so a staged answer takes effect at
-once. Written by `cwf-privacy-accept`, an owner route; never holds a term (an id is a keyed
-hash).
+`.privgrep-allow`, tracked: one line per privacy finding the owner judged generic,
+`id<TAB>scope<TAB>reason`. The scope is `**` for always (every file and every commit
+message), a path for one file, or `:message:<16 hex>` for one commit message, a keyed
+hash of its text (Task 347). The scanner reads it from the index, so a staged answer
+takes effect at once. Written by `cwf-privacy-accept`, an [owner route](#owner-route);
+never holds a term (an id is a keyed hash). An entry the owner adds is not work to
+[review](#seal).
 
 ---
 
@@ -577,7 +580,9 @@ worktrees share it). The directory records that path, so two repositories whose 
 encode alike never share a ledger. An acceptance vouches only in the repository it was made in. A session can stage the
 [acceptance record](#acceptance-record) but not write the ledger (file-tool denies,
 the sandbox, the `TrustFiles` rule), so the commit check refuses an added record line the
-ledger does not hold. `cwf-privacy-accept --revoke=<id>` drops a line from it. Not the review
+ledger does not hold, by id and scope. The [closure gate](#closure-gate) and the squash check
+read it too, and there the reason must match as well (Task 347).
+`cwf-privacy-accept --revoke=<id>` drops a line from it. Not the review
 [launch ledger](#launch-ledger). Trusted only with the sandbox on and the denies present;
 otherwise every addition is refused.
 
@@ -1809,10 +1814,13 @@ fits the cap.
 
 A command only the owner sets running, because it records a choice only the owner makes: for review, `cwf-seal waive` (a [code-review
 waiver](#code-review-waiver)); for privacy, `cwf-privacy-accept` and its siblings.
-The waiver of a range runs when they answer Yes to a question that shows it, a **tap**
-([Putting an owner choice](skills/security-review.md#putting-an-owner-choice)); every
-other owner route is typed in their own terminal. CwF's `TrustFiles` rule denies
-`cwf-seal waive` to the agent's Bash tool.
+Two run on the owner's answer to a question, a **tap**: the waiver of a range, on Yes to a
+question that shows it ([Putting an owner
+choice](skills/security-review.md#putting-an-owner-choice)), and the acceptance of privacy
+findings, on their answer to each ([Putting a privacy finding to the
+owner](skills/security-review.md#putting-a-privacy-finding-to-the-owner)). Every other
+owner route is typed in their own terminal. CwF's `TrustFiles` rule denies `cwf-seal
+waive` and `cwf-privacy-accept` to the agent's Bash tool.
 
 At the default signing level this is a **convention, not a control**: the agent
 could write the same commit with plain git. See [Seal
@@ -1874,12 +1882,17 @@ or repeated `CwF-*` trailer fails the seal; other trailers are ignored.
 task's `a-`…`e-` phase files. The exec chain is `f`, `g`, `j`; its work under review is
 every tracked path except the task's `f-`…`j-` phase files, round output
 (`plan-reviews/`, `changeset-reviews/`) and `BACKLOG.md`, so `f-`'s first round
-also reviews the `e-` test plan.
+also reviews the `e-` test plan. An entry the owner adds to the [acceptance
+record](#acceptance-record) is passed over, in both the closure and the squash's
+comparison with its checkpoints branch (Task 347): the owner's ledger must hold the
+whole line. Any other change to that file is work under review.
 
 **The retrospective's sign-off** (Task 325). `j-` keeps one-lens rounds: the privacy
 reviewer reads the bookkeeping (the task's phase files, `CHANGELOG.md`, `BACKLOG.md`
 and the project config) from the exec tip. A `j` seal passes only when its range
-changes nothing else: no other path, no config key but the released version. After
+changes nothing else: no other path but entries added to the acceptance record, no
+config key but the released version. The closure of `j-` asks the owner's ledger for each
+entry added since the last seal before it. After
 it, only `j-`'s masked Status and Next Action lines, its review records and its round's
 own directory may change; `closure(j)` and the squash both
 check that. With no `j` seal, both refuse while any bookkeeping is unread.

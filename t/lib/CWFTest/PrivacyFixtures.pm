@@ -11,10 +11,12 @@ use File::Path qw(make_path);
 use FindBin;
 use Cwd ();
 use CWFTest::Fixtures qw(run_cmd write_file);
+use JSON::PP ();
+use CWF::Privacy ();
 use CWF::ReportPreserve ();
 use CWF::TaskState ();
 
-our @EXPORT_OK = qw(link_scanner preserved_report);
+our @EXPORT_OK = qw(link_scanner preserved_report trust_ledger);
 
 my $REPO     = Cwd::realpath("$FindBin::Bin/..");
 my $PRIVGREP = "$REPO/.cwf/scripts/command-helpers/cwf-privgrep";
@@ -32,6 +34,17 @@ sub link_scanner {
     symlink "$REPO/.cwf/privgrep/rules", "$repo/.cwf/privgrep/rules" or die "$!\n";
     symlink "$REPO/.cwf/lib", "$repo/.cwf/lib" unless -e "$repo/.cwf/lib";
     return $cfg;
+}
+
+# trust_ledger($repo): the settings that make $repo's acceptance ledger trusted,
+# ignored by git so that they are no change of the test's.
+sub trust_ledger {
+    my ($repo) = @_;
+    write_file("$repo/.claude/settings.json", JSON::PP->new->encode(
+        { sandbox => { enabled => JSON::PP::true },
+          permissions => { deny => [@CWF::Privacy::ACCEPTANCE_LEDGER_DENIES] } }));
+    write_file("$repo/.git/info/exclude", "/.claude/\n");
+    return;
 }
 
 # preserved_report($repo, key => $key, body => $text, answer => $line) -> $rel:

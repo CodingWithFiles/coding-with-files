@@ -89,6 +89,11 @@ my @denied = (
     'posttooluse-owner-tap < x.json',
     '.cwf/scripts/hooks/posttooluse-owner-tap < x.json',
     '.cwf/scripts/hooks/posttooluse-"owner"-tap < x.json',
+    # Task 347 (e- TC-18): the owner's answer to a privacy finding.
+    '.cwf/scripts/command-helpers/cwf-privacy-accept --tap < x.json',
+    'cwf-privacy-accept',
+    'cwf-privacy-"accept" --baseline',
+    'cwf-privacy-acc\\ept --revoke=0123456789abcdef',
     # Task 340 (AC7): the push that skips the release check.
     'git push --no-verify origin v1.0.0',
     'git push origin v1.0.0 --no-verify',
@@ -120,6 +125,8 @@ for my $cmd ('ls ~/.cwf/best-practices.json', 'ls ~/.cwf/privacy-notes',
              '.cwf/scripts/command-helpers/cwf-seal work 7 f',
              # Task 339 (e- TC-11): the hook's test, and its directory.
              'prove t/posttooluse-owner-tap.t', 'git add .cwf/scripts/hooks',
+             # Task 347 (e- TC-18): the way to name the accept command's file.
+             'git add .cwf/scripts/command-helpers', 'cwf-privacy-check --fix-tree',
              # Task 340 (AC7): a plain push, another command's flag, and the next command's.
              'git push origin v1.0.0', 'git commit --no-verify -m push', 'git push && git commit --no-verify',
              "git push\ngit commit --no-verify", 'git push --no-verbose', 'git stash push --no-verify') {

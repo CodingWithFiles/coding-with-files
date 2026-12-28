@@ -52,7 +52,10 @@ sub findings_ok {
     my @f = map { JSON::PP->new->decode($_) } grep { length } split /^/, $out;
     ok(@f, "$what: at least one finding");
     for my $f (@f) {
-        ok(exists $f->{$_}, "$what: field $_") for qw(path line rule label id kind);
+        ok(exists $f->{$_}, "$what: field $_") for qw(path line rule label id kind place once);
+        like($f->{place}, qr/\S/, "$what: place");
+        like($f->{once} // $f->{path}, $f->{path} ? qr/\A\Q$f->{path}\E\z/ : qr/\A:message:[0-9a-f]{16}\z/,
+             "$what: once names this place alone");
         like($f->{id}, qr/\A[0-9a-f]{16}\z/, "$what: id is 16 hex");
         like($f->{kind}, qr/\A(?:clear|ambiguous)\z/, "$what: kind");
     }
@@ -64,7 +67,11 @@ for my $scanner (@scanners) {
         my ($tmp, $repo) = fixture($scanner);
         my ($rc, $out, $err) = scan($scanner, $tmp, $repo, undef, 'version');
         is($rc, 0, 'version exits 0');
-        like($out, qr/\A\S+ 2\.[0-9]+\.[0-9]+\n\z/, 'version prints the contract version 2.x');
+        like($out, qr/\A\S+ 3\.[0-9]+\.[0-9]+\n\z/, 'version prints the contract version 3.x');
+
+        ($rc, $out, $err) = scan($scanner, $tmp, $repo, undef, 'rules');
+        is($rc, 0, 'rules exits 0');
+        like($out, qr{^core/private-term: }m, 'rules lists each rule, "<set>/<rule>: ..."');
 
         write_file("$repo/clean.txt", "nothing private here\n");
         git_must($repo, 'add', 'clean.txt');
@@ -92,6 +99,11 @@ for my $scanner (@scanners) {
         findings_ok('files', $out);
         no_term('files', $out, $err);
 
+        ($rc, $out, $err) = scan($scanner, $tmp, $repo, { stdin => "leak.txt\0" }, '--json', 'places');
+        is($rc, 1, 'places: exit 1');
+        findings_ok('places', $out);
+        no_term('places', $out, $err);
+
         ($rc, $out, $err) = scan($scanner, $tmp, $repo, undef, '--json', 'tree');
         is($rc, 1, 'tree: exit 1');
         git_must($repo, 'commit', '-q', '-m', 'seed');
@@ -104,10 +116,6 @@ for my $scanner (@scanners) {
         is($rc, 0, 'redact exits 0');
         is($out, "see HOSTX and x${TERM}y\n",
            'redact replaces the whole-token match with its label and leaves the in-token one');
-
-        ($rc, $out, $err) = scan($scanner, $tmp, $repo, undef, 'baseline');
-        is($rc, 1, 'baseline refuses while a whole-token term remains');
-        no_term('baseline', $out, $err);
 
         ($rc, $out, $err) = scan($scanner, $tmp, $repo, undef, '--json', 'nonsense');
         is($rc, 2, 'an unknown mode is a fault, exit 2');

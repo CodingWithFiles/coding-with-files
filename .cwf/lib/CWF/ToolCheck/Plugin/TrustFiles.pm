@@ -9,8 +9,9 @@ package CWF::ToolCheck::Plugin::TrustFiles;
 # whose seals were broken: an acknowledgement only the owner may give. Task 319
 # adds the session transcripts (~/.claude/projects).
 # Task 322 adds the review run records (migrated, discarded, blank), Task 324 the
-# waiver seal, Task 339 the hook that runs a command on the owner's Yes, and Task
-# 340 `git push --no-verify`, which skips the release check.
+# waiver seal, Task 339 the hook that runs a command on the owner's Yes, Task
+# 340 `git push --no-verify`, which skips the release check, and Task 347
+# cwf-privacy-accept, which records the owner's answer to a privacy finding.
 # Any Bash call may ask for the sandbox to be bypassed, which a classifier can
 # approve, so the sandbox alone does not keep a session out of these files.
 #
@@ -44,8 +45,8 @@ use constant SCOPE                => ['Bash'];
 # A fixed text: it names no file that would lift the rule.
 use constant DENY_REASON =>
     'This command names a privacy trust file (the acceptance ledger under ~/.cwf/privacy, '
-  . '~/.cwf/settings.json, or .privgrep-allow). Only the owner changes these, with '
-  . 'cwf-privacy-accept in their own terminal. If the name only appears in text (a commit '
+  . '~/.cwf/settings.json, or .privgrep-allow). Only the owner changes these, by answering '
+  . 'a question about a privacy finding or in their own terminal. If the name only appears in text (a commit '
   . 'message, a note), reword it or pass the text in a file (e.g. --message-file). '
   . 'Otherwise, report what you needed instead.';
 
@@ -105,6 +106,16 @@ use constant TAP_REASON =>
     'This command names the hook that acts on the owner\'s answer to a question. Only Claude Code '
   . 'starts it, after the owner has answered. To work on the file, name its directory instead, or use '
   . 'the Read and Edit tools. If the name only appears in text, reword it or pass the text in a file.';
+
+# Task 347: --tap takes the owner's answers from its input, so an agent that runs
+# it can make them up.
+my $ACCEPT_RE = qr{(?<!$COMP)cwf-privacy-accept(?!$COMP)};
+use constant ACCEPT_REASON =>
+    'This command names cwf-privacy-accept, which records the owner\'s answer to a privacy finding. Put the '
+  . 'finding to them as .cwf/docs/skills/security-review.md, "Putting a privacy finding to the owner", says: '
+  . 'their answer runs it. Otherwise they type it in their own terminal. To work on the file, name its '
+  . 'directory instead, or use the Read and Edit tools. If the name only appears in text, reword it or pass '
+  . 'the text in a file.';
 
 # Task 340: whether a command has a `git push` that skips the release check. One
 # walk over its words, not a pattern, so that a long command stays cheap. Git
@@ -175,6 +186,7 @@ sub verdict {
         return verdict_deny(PLUGIN_ID, TRANSCRIPT_REASON, 'plugin') if $c =~ $transcript;
         return verdict_deny(PLUGIN_ID, SEAL_WAIVE_REASON, 'plugin') if $c =~ $SEAL_WAIVE_RE;
         return verdict_deny(PLUGIN_ID, TAP_REASON, 'plugin') if $c =~ $TAP_RE;
+        return verdict_deny(PLUGIN_ID, ACCEPT_REASON, 'plugin') if $c =~ $ACCEPT_RE;
         return verdict_deny(PLUGIN_ID, RUN_RECORD_REASON, 'plugin') if $c =~ $RUN_RECORD_RE;
     }
     # The shell joins a continued line before it reads quotes.

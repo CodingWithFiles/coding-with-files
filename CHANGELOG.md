@@ -2,6 +2,58 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 347: make privacy acceptance quick and lasting
+
+### Status: Complete (2026-12-28)
+### Impact: The owner typed one confirmation for each privacy finding, and an answer meant for every file held only at the top level, so the finding came back. One tap now settles a finding, for good or for one place.
+
+### Changes
+- In Claude Code each finding is a question with `Always fine`, `Just this once` and `No`, and the owner's answer is the acceptance
+- At a terminal, `cwf-privacy-accept` goes through the findings, lists every answer and asks for one confirmation. Its `--id`, `--glob` and `--all-paths` options are gone
+- `Always fine` covers every file at any depth and every commit message; entries already recorded keep their meaning
+- One flagged commit message can be let through as it is; rewording it is suggested first
+- An accepted line that the owner's ledger holds no longer counts as unreviewed work at a phase's closure or at the squash
+- The agent's shell may no longer name the accept command
+- Privacy reviewers say where private text is and what kind it is, and neither quote it nor restate the fact
+
+### Retired Backlog Items
+#### Privacy acceptance takes one id per confirmation and never suggests accepting everywhere
+
+<!-- UID: iFRN-Dq5_62liZp4wMteQA -->
+
+Found in Task 321's requirements rounds. Reviewers illustrate edge cases with made-up
+home paths (`/home/u`, `/home/u-old/…`), which the privacy step holds as ambiguous
+findings in the preserved reports. Clearing them cost the owner three terminal runs and
+eight typed confirmations for four distinct ids:
+
+- `cwf-privacy-accept` accepts one id per run, each with its own typed confirmation, so a
+  round that cites four example paths needs four confirmations.
+- The privacy step's ask line names the id but not the choice between "generic
+  everywhere" (`--glob='*' --all-paths`) and "generic in this file". The agent scoped the
+  first acceptances to the round's report directory, so the same id came back in the next
+  round's directory and had to be accepted again.
+
+The owner wants the two intents told apart: "this is always fine" against "accept this
+one time".
+
+Worth weighing (not a decision):
+- One confirmation for a set of ids, listing each id, glob and reason before the owner
+  types once.
+- The ask line, and the skill guidance that relays it, offering the everywhere form for a
+  location-shaped finding in a preserved report, where a per-file scope can never be the
+  right one (each round writes a new directory).
+- Whether reviewers should be told to use a fixed placeholder (`/home/<user>`) for
+  illustrative paths, so the finding never arises.
+
+##### `*` reads as every path to the accept helper but as top-level only to the scanner
+`cwf-privacy-accept` treats a glob of `*` as "every path" (`all_paths`, `\A[*?/]+\z`) and
+demands `--all-paths` for it, but `cwf-privgrep`'s `glob_re` compiles `*` to `[^/]*`, so
+the entry matches only top-level files. Task 321's owner accepted four ids with
+`--glob='*' --all-paths` and the privacy step went on asking for the same findings in
+`implementation-guide/…`. `**` is the glob that matches every path. The two must agree:
+either the helper refuses or rewrites `*`, or the scanner and the helper share one notion
+of "every path".
+
 ## Task 346: stop the test suite leaving temp files
 
 ### Status: Complete (2026-12-27)

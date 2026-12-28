@@ -43,9 +43,10 @@ it.
 
 Every privacy finding is ambiguous by definition: the owner decides whether
 it is generic or private. Name the file and line and say what kind of
-knowledge it is. **Never quote the suspected private text itself**: describe
-it ("a person's full name", "an internal host name"), so your report does not
-copy what it reports.
+knowledge it is. **Never quote the suspected private text, and never restate
+the fact it gives away**, in a finding, your reasoning or your summary: describe
+its kind ("a person's full name", "an internal host name"). Your report is
+committed, and outlives the fix.
 
 ## Report contract
 

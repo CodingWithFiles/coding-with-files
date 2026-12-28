@@ -147,7 +147,7 @@ subtest 'security-2: acceptance lines at HEAD are checked against the owner\'s l
     my ($tmp, $repo, $cfg) = origin();
     seed($repo);
     $trusted->($repo);
-    my ($ok, $why) = CWF::Privacy::record_acceptance($repo, [$vouched], record => 1);
+    my ($ok, $why) = CWF::Privacy::record_acceptance($repo, [$vouched]);
     ok($ok, 'the owner accepts a line') or diag $why;
     commit_all($repo, 'accept', 1_700_000_200);
     my ($rc, $out, $err) = scrub($cfg, 'rewrite', $repo, "$tmp/dest");
@@ -179,8 +179,7 @@ subtest 'security-2: acceptance lines at HEAD are checked against the owner\'s l
     my ($tmp4, $repo4, $cfg4) = origin();
     seed($repo4);
     $trusted->($repo4);
-    ($ok, $why) = CWF::Privacy::record_acceptance($repo4, ["0123456789abcdef\tdocs/x${TERM}y.md\tgeneric"],
-                                                  record => 1);
+    ($ok, $why) = CWF::Privacy::record_acceptance($repo4, ["0123456789abcdef\tdocs/x${TERM}y.md\tgeneric"]);
     ok($ok, 'the owner accepts a line whose glob holds the term inside a token') or diag $why;
     commit_all($repo4, 'accept', 1_700_000_200);
     ($rc, $out, $err) = scrub($cfg4, 'rewrite', $repo4, "$tmp4/dest");
@@ -216,9 +215,39 @@ subtest 'TC-4.1: unfixable findings are all listed and nothing is rewritten' => 
     is(scalar(() = $err =~ /^  .*\[id [0-9a-f]{16}\]/mg), 2, 'both history-only findings are listed')
         or diag $err;
     like($err, qr/nothing was rewritten/, 'and it says nothing was rewritten');
+    is(scalar(() = $err =~ /^Privacy finding [0-9a-f]{16}: /mg), 2, 'with a question for each (Task 347)');
+    like($err, qr/answers are given in ORIGIN/, 'which are answered in the original');
+    ok((CWF::Privacy::read_note($repo))[0], 'where the note is');
     unlike("$out$err", qr/\Q$TERM\E/, 'no output holds the term');
     is(git_output($dest, 'for-each-ref', '--format=%(objectname) %(refname)'),
        git_output($repo, 'for-each-ref', '--format=%(objectname) %(refname)'), 'no ref in DEST moved');
+};
+
+subtest '347 TC-15: a waived message holds only if the rewrite leaves it alone' => sub {
+    my ($tmp, $repo, $cfg) = origin();
+    seed($repo);
+    write_file("$repo/.claude/settings.json", JSON::PP->new->encode({
+        sandbox => { enabled => JSON::PP::true },
+        permissions => { deny => [@CWF::Privacy::ACCEPTANCE_LEDGER_DENIES] } }));
+    my $old = git_output($repo, 'rev-parse', 'HEAD') =~ s/\s+\z//r;
+    my $home = '/' . join('/', 'home', 'zzq-user', 'notes');
+    my $waive = sub {
+        my ($name, $msg) = @_;
+        write_file("$repo/$name", "x\n");
+        commit_all($repo, $msg, 1_700_000_200);
+        my (undef, undef, $err) = scrub($cfg, 'rewrite', $repo, "$tmp/$name-ask");
+        like($err, qr/holds for a message only if the rewrite leaves it as it is/, "$name: the ask says what may happen");
+        my ($noted) = CWF::Privacy::read_note($repo);
+        CWF::Privacy::record_acceptance($repo, [map { CWF::Privacy::note_entries($_, 'Just this once', 'generic') } @$noted]);
+        commit_all($repo, 'accept', 1_700_000_300);
+        return scrub($cfg, 'rewrite', $repo, "$tmp/$name");
+    };
+    my ($rc, $out, $err) = $waive->('kept', "about $home");
+    is($rc, 0, 'a message the rewrite does not change: verified') or diag "$out$err";
+    ($rc, $out, $err) = $waive->('changed', "about $home, after $old");
+    is($rc, 1, 'a message it changes: verify fails');
+    like($err, qr/accepted for one message, which the rewrite changed: accept it in ORIGIN as "Always fine"/,
+         'with the way through');
 };
 
 # Task 317 g-: a location shape is clear only when it is the user's own; ORIGIN's

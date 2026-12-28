@@ -11012,71 +11012,6 @@ Pass the round context (task directory, family, phase, run) to the refresh subs 
 
 Raised by the best-practice review of Task 318's f- round (BP1).
 
-## Task: Privacy acceptance takes one id per confirmation and never suggests accepting everywhere
-
-### UID: iFRN-Dq5_62liZp4wMteQA
-### Task-Type: feature
-### Priority: High
-### Identified in: Task 321 requirements review rounds
-
-Found in Task 321's requirements rounds. Reviewers illustrate edge cases with made-up
-home paths (`/home/u`, `/home/u-old/…`), which the privacy step holds as ambiguous
-findings in the preserved reports. Clearing them cost the owner three terminal runs and
-eight typed confirmations for four distinct ids:
-
-- `cwf-privacy-accept` accepts one id per run, each with its own typed confirmation, so a
-  round that cites four example paths needs four confirmations.
-- The privacy step's ask line names the id but not the choice between "generic
-  everywhere" (`--glob='*' --all-paths`) and "generic in this file". The agent scoped the
-  first acceptances to the round's report directory, so the same id came back in the next
-  round's directory and had to be accepted again.
-
-The owner wants the two intents told apart: "this is always fine" against "accept this
-one time".
-
-Worth weighing (not a decision):
-- One confirmation for a set of ids, listing each id, glob and reason before the owner
-  types once.
-- The ask line, and the skill guidance that relays it, offering the everywhere form for a
-  location-shaped finding in a preserved report, where a per-file scope can never be the
-  right one (each round writes a new directory).
-- Whether reviewers should be told to use a fixed placeholder (`/home/<user>`) for
-  illustrative paths, so the finding never arises.
-
-### `*` reads as every path to the accept helper but as top-level only to the scanner
-`cwf-privacy-accept` treats a glob of `*` as "every path" (`all_paths`, `\A[*?/]+\z`) and
-demands `--all-paths` for it, but `cwf-privgrep`'s `glob_re` compiles `*` to `[^/]*`, so
-the entry matches only top-level files. Task 321's owner accepted four ids with
-`--glob='*' --all-paths` and the privacy step went on asking for the same findings in
-`implementation-guide/…`. `**` is the glob that matches every path. The two must agree:
-either the helper refuses or rewrites `*`, or the scanner and the helper share one notion
-of "every path".
-
-### A project key beside the user key (owner, 2026-12-09)
-A finding's id is `HMAC(user key, rule id + normalised text)` (`cwf-privgrep`, `read_key`
-and the id line in `scan_line`), so a committed acceptance matches only for the user who
-made it: anyone else's scanner computes other ids and flags the same string again. The
-owner wants **both** a user key (or nonce) and a project one, so an acceptance can be shared
-by everyone working in the repository.
-
-Worth weighing (not a decision):
-- A committed project key makes ids reversible by guessing for anyone holding the
-  repository. Short strings (a term, a username) can be confirmed by brute force. That is
-  harmless for an accepted, generic string but not for a term. So the project key should
-  probably key only acceptances, and private-term ids should stay under the user key.
-- Which key an acceptance line names, and how the commit check and the ledger tell the two
-  kinds apart.
-
-**Owner decision (2026-12-09, author's account):** a committed project key is an accepted
-risk. An accepted string is generic by definition, so making its id guessable costs
-nothing, and a repository already trusts its contributors with far more.
-
-One case for design to settle: `core/private-term-in-token` findings are acceptable and
-keyed over the containing token, which holds the private term. Under a committed project
-key, a reader of the repository (not only a contributor) could confirm guesses at that
-token. Either keep in-token acceptances under the user key, or accept that exposure
-explicitly.
-
 ## Task: Split project privacy items into project-private and project-public (cleanliness) kinds
 
 ### UID: JZsezCoxqrbN5P3-A6pscQ
@@ -11084,9 +11019,8 @@ explicitly.
 ### Priority: Medium
 ### Identified in: Task 321 requirements review rounds (owner discussion)
 
-Owner direction (2026-12-09, author's account), from the project-key discussion in
-"Privacy acceptance takes one id per confirmation and never suggests accepting
-everywhere".
+Owner direction (2026-12-09, author's account), from the discussion now in
+"A project key for privacy acceptances beside the user key".
 
 A project-wide privacy item is not something to hide. Committing it says publicly "strings
 like this should not be committed here". So project items come in two kinds:
@@ -11101,7 +11035,7 @@ Worth weighing (not a decision):
 - Whether project-public items are simply repository rules (`.privgrep/*.rules`, which
   already exist at HEAD) with a lower severity, or a new kind of entry.
 - How a project-private item is stored and keyed when the project key is committed (the
-  accepted-risk decision recorded in the entry above).
+  accepted-risk decision recorded in that entry).
 - How each kind reports: a project-public finding may warn and be fixed by hand, rather
   than stop a review round.
 
@@ -11290,10 +11224,10 @@ If plans still grow and little is struck, the step has become a ritual: change i
 ### Task-Type: feature
 ### Priority: Medium
 
-Task 339 lets the owner tap Yes to run the waiver. The owner wants the other owner-only commands to follow (2026-12-24).
+Task 339 lets the owner tap Yes to run the waiver, and Task 347 lets a tapped answer accept a privacy finding. The owner wants the other owner-only commands to follow (2026-12-24).
 
-- `cwf-privacy-accept --id` and `cwf-review-round-discard`: both ask for a phrase typed at a terminal, so a tap must replace it. Neither is denied to the agent by name today, so each needs a deny.
-- `cwf-privacy-accept --baseline`: it knows what it accepts only after writing it, so it needs a preview first.
+- `cwf-review-round-discard`: it asks for a phrase typed at a terminal, so a tap must replace it. It is not denied to the agent by name today, so it needs a deny.
+- `cwf-privacy-accept --baseline`: it may list many entries, more than one question can show, so it needs a preview that fits.
 - `cwf-history-scrub rewrite --reseal-broken`: a list entry is enough to start it, but it rewrites the whole history into a new clone and may run for longer than a hook is allowed to.
 - `cwf-seal waive <num> start`: the question must show the start commit, which the owner checks first.
 
@@ -11323,3 +11257,66 @@ Fix to weigh: `read_ledger` accepts a repeated id whose run is the same, and kee
 `README.md` and the requirements list in `INSTALL.md` say "Git 1.7+". CwF's scripts use `git rev-parse --git-path`, which came with git 2.5, so a user on the stated minimum gets failures that the documentation says cannot happen.
 
 Outcome: both files state the oldest git on which CwF works, and that figure comes from the options the shipped scripts use.
+
+## Task: A project key for privacy acceptances beside the user key
+
+### UID: Ftn-yudQaiPze2i4hBSpdQ
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 321 requirements review rounds; split out in Task 347
+
+A finding's id is `HMAC(user key, rule id + normalised text)` (`cwf-privgrep`, `read_key`
+and the id line in `scan_line`), so a committed acceptance matches only for the user who
+made it: anyone else's scanner computes other ids and flags the same string again. The
+owner wants **both** a user key (or nonce) and a project one, so an acceptance can be shared
+by everyone working in the repository.
+
+Worth weighing (not a decision):
+- A committed project key makes ids reversible by guessing for anyone holding the
+  repository. Short strings (a term, a username) can be confirmed by brute force. That is
+  harmless for an accepted, generic string but not for a term. So the project key should
+  probably key only acceptances, and private-term ids should stay under the user key.
+- Which key an acceptance line names, and how the commit check and the ledger tell the two
+  kinds apart.
+
+**Owner decision (2026-12-09, author's account):** a committed project key is an accepted
+risk. An accepted string is generic by definition, so making its id guessable costs
+nothing, and a repository already trusts its contributors with far more.
+
+One case for design to settle: `core/private-term-in-token` findings are acceptable and
+keyed over the containing token, which holds the private term. Under a committed project
+key, a reader of the repository (not only a contributor) could confirm guesses at that
+token. Either keep in-token acceptances under the user key, or accept that exposure
+explicitly.
+
+## Task: Scrub history back a set number of commits
+
+### UID: PhHcdjM9nIeflpL0ftmXyQ
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 347 requirements; first needed in Task 346
+
+`cwf-history-scrub` always scans and rewrites the whole history. When private text is found a few commits back, that is far more than the job needs: in Task 346 a run stopped after 35 minutes on findings in old, published commits that had nothing to do with it. A one-off script then rewrote only the last 29 commits, by the tool's own rules.
+
+The owner wants to scrub back a set depth of commits instead of all of them (2026-12-28). Task 347 makes this the suggested remedy for a flagged commit message that is more than one commit back.
+
+Outcome: the owner can name how far back to go. Commits before that point keep their ids and are neither rewritten nor able to stop the run. Seals, review records and the squash of each task in the range still verify.
+
+To settle: what a depth means where a task's checkpoints branch and its squash both hold the text, and whether the tool warns when the range reaches a pushed commit.
+
+## Task: The owner's answer to a raised finding should settle it
+
+### UID: Tcz2AlZ1rdIXQuUAZFKWtg
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 347 (design, third review round)
+
+When a review finding is flagged `raised`, the agent asks the owner and the owner answers. That answer settles nothing: `cwf-record-finding-resolution` refuses to replace a `raised` flag, and only a waiver of the range clears it. So the owner answers the question and is then asked a second one about the same matter.
+
+Seen in Task 347 (design, round 3), where the waiver would have covered no commits at all. The owner's view (2026-12-28): the direct answer is in effect the waiver, and should not need an explicit one as well.
+
+Outcome: the owner's answer to a raised finding is recorded as what settles it, and the phase goes on. The agent still cannot settle one by itself.
+
+A way to consider: Task 347 extends the tap gate so that an answer to a privacy question is the acceptance. The same extension could record a raised finding's flag.
+
+To settle: whether a waiver is still wanted for a raised security finding, and what the seals and the status walk show for a finding settled this way.

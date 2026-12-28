@@ -170,7 +170,7 @@ subtest 'TC-2.4, TC-2.5: the hook parts refuse, and pass what is clean or accept
     my $settings = must_read_text("$f->{repo}/.claude/settings.json");
     write_file("$f->{repo}/.claude/settings.json", '{"sandbox":{"enabled":false}}');
     refused($f, undef, undef,
-            qr/cannot be vouched for.*cwf-claude-settings-merge.*! cwf-privacy-accept/s,
+            qr/cannot be vouched for.*cwf-claude-settings-merge, then this is run again/s,
             'an addition while the ledger is untrusted');
     write_file("$f->{repo}/.claude/settings.json", $settings);
     ($rc, $out) = commit($f, 'accepted in token');
@@ -389,64 +389,295 @@ subtest 'TC-2.2: cwf-privacy-accept refuses what it must' => sub {
     my $f = install();
     my $accept = "$f->{repo}/$HELPERS/cwf-privacy-accept";
     my $run = sub { return run_cmd({ chdir => $f->{repo}, stderr => 'merge', stdin => '' }, $accept, @_) };
-    my ($rc, $out) = $run->('--id=0123456789abcdef', '--glob=a.md', '--reason=generic');
-    is($rc, 1, 'no terminal: refused');
-    like($out, qr/stdin is not one/, 'and says so');
-    ($rc, $out) = $run->('--id=xyz', '--glob=a.md', '--reason=generic');
-    like($out, qr/16 hex/, 'an id that is not 16 hex: refused');
-    ($rc, $out) = $run->('--id=0123456789abcdef', '--glob=a.md', "--reason=a\tb");
-    like($out, qr/tab, a line break/, 'a TAB in the reason: refused');
-    ($rc, $out) = $run->('--id=0123456789abcdef', "--glob=a\nb", '--reason=generic');
-    like($out, qr/tab, a line break/, 'a newline in the glob: refused');
-    ($rc, $out) = $run->('--id=0123456789abcdef', '--glob=**', '--reason=generic');
-    like($out, qr/matches every path/, 'an all-paths glob without --all-paths: refused');
-    ($rc, $out) = $run->('--baseline', '--id=0123456789abcdef');
-    is($rc, 2, '--baseline with --id: a usage error');
-    # A second copy of the seed report's term, so its id is not baselined twice.
-    write_file("$f->{repo}/notes.md", "on $TERM\n");
-    git_must($f->{repo}, 'add', 'notes.md');
-    git_must($f->{repo}, '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'notes');
-    ($rc, $out) = $run->('--baseline');
-    is($rc, 1, '--baseline with no terminal: refused');
-    is(-e "$f->{repo}/.privgrep-allow" ? 'written' : 'absent', 'absent', 'and the record is put back');
-    # g- (best-practice-3): the scanner's lines, summarised here, pin its format.
-    like($out, qr/^not baselined: 2 x core\/private-term \[id [0-9a-f]{16}\]: .+\n    first at \S/m,
-         'findings not baselined are summarised per rule and id, with a count and the first place');
-    unlike($out, qr/: not baselined: /, 'not listed one by one');
-    unlike($out, qr/\Q$TERM\E/, 'and no line holds the term');
+    for my $form ([], ['--baseline']) {
+        my ($rc, $out) = $run->(@$form);
+        is($rc, 1, 'no terminal: refused');
+        like($out, qr/its input or output is not one/, 'and says so');
+    }
+    for my $args (['--id=0123456789abcdef'], ['--all-paths'], ['--revoke=0123456789abcdef', '--baseline'],
+                  ['--tap', '--baseline'], ['0123456789abcdef']) {
+        is(($run->(@$args))[0], 2, "@$args: a usage error");
+    }
 
     # Another install's tool, run here, refuses: the scanner it would run is
     # this tree's, which it did not verify (f- round 3, security-2).
-    ($rc, $out) = run_cmd({ chdir => $f->{repo}, stderr => 'merge', stdin => '' },
-                          "$REPO/$HELPERS/cwf-privacy-accept", '--baseline');
+    my ($rc, $out) = run_cmd({ chdir => $f->{repo}, stderr => 'merge', stdin => '[]' },
+                             "$REPO/$HELPERS/cwf-privacy-accept", '--tap');
     is($rc, 1, 'another install\'s tool: refused');
     like($out, qr/another repository's install/, 'and says so');
-
-    # A scanner whose baseline writes more than it reports, recorded in the
-    # fixture's own manifest so verification passes: what is confirmed is what
-    # the record holds, and a line for every path refuses the set.
-    my $pg = "$f->{repo}/$HELPERS/cwf-privgrep";
-    my $wrapper = must_read_text($pg);
-    write_file($pg, "#!/bin/sh\nif [ \"\$1\" = baseline ]; then\n"
-                  . "  printf '0123456789abcdef\\t**\\tbaseline\\n' >> .privgrep-allow; exit 0\nfi\n"
-                  . $wrapper =~ s/\A#![^\n]*\n//r, 0700);
-    ($rc, $out) = $run->('--baseline');
-    is($rc, 1, 'a modified scanner the manifest does not record: refused');
-    like($out, qr/does not match its recorded hashes/, 'and says so');
-    rehash($f, "$HELPERS/cwf-privgrep");
-    ($rc, $out) = $run->('--baseline');
-    is($rc, 1, 'a baseline line accepting every path: refused');
-    like($out, qr/would accept a finding on every path/, 'and says so');
-    is(-e "$f->{repo}/.privgrep-allow" ? 'written' : 'absent', 'absent', 'the record is put back');
 
     # --revoke: a usage check here; the ledger change is TC-1.9's.
     ($rc, $out) = $run->('--revoke=xyz');
     like($out, qr/16 hex/, '--revoke with an id that is not 16 hex: refused');
-    ($rc, $out) = $run->('--revoke=0123456789abcdef', '--baseline');
-    is($rc, 2, '--revoke with --baseline: a usage error');
     ($rc, $out) = $run->('--revoke=0123456789abcdef');
     is($rc, 1, '--revoke of an id the ledger lacks: refused');
     like($out, qr/not in your acceptance ledger for this repository/, 'and says so');
+
+    my $pg = "$f->{repo}/$HELPERS/cwf-privgrep";
+    write_file($pg, must_read_text($pg) . "# changed\n", 0700);
+    ($rc, $out) = run_cmd({ chdir => $f->{repo}, stderr => 'merge', stdin => '[]' }, $accept, '--tap');
+    is($rc, 1, 'a modified scanner the manifest does not record: refused');
+    like($out, qr/does not match its recorded hashes/, 'and says so');
+};
+
+# ---- Task 347 (e- TC-11 to TC-14)
+
+sub record_of { my ($f) = @_; return -e "$f->{repo}/.privgrep-allow" ? must_read_text("$f->{repo}/.privgrep-allow") : '' }
+sub noted_of { return @{ (CWF::Privacy::read_note($_[0]{repo}))[0] || [] } }
+sub stage {
+    my ($f, $rel, $text) = @_;
+    write_file("$f->{repo}/$rel", $text);
+    git_must($f->{repo}, 'add', '--', $rel);
+    return;
+}
+
+# --tap with one answer for each [$noted, $choice, %changes].
+sub tap {
+    my ($f, @answers) = @_;
+    my @a = map { my ($n, $choice, %o) = @$_;
+                  +{ id => $n->{id}, choice => $choice, reason => 'generic',
+                     fixed => CWF::Privacy::note_wording($n)->{fixed}, %o } } @answers;
+    my ($rc, $out) = run_cmd({ chdir => $f->{repo}, stderr => 'merge', stdin => JSON::PP->new->ascii->encode(\@a) },
+                             "$f->{repo}/$HELPERS/cwf-privacy-accept", '--tap');
+    return ($rc, $out // '');
+}
+
+# At a terminal that types @$lines: ($exit, what the terminal showed).
+my $HAVE_TTY = (run_cmd({ stdin => "y\n" }, 'script', '-c', 'read x && test "$x" = y', '-qe', '/dev/null'))[0] == 0;
+sub typed {
+    my ($f, $lines, @args) = @_;
+    local $ENV{CWF_T_RUN} = write_file("$f->{tmp}/run", "#!/bin/sh\nexec '$f->{repo}/$HELPERS/cwf-privacy-accept' @args\n", 0700);
+    my ($rc, $out) = run_cmd({ chdir => $f->{repo}, stdin => join('', map { "$_\n" } @$lines), stderr => 'merge' },
+                             'script', '-c', '"$CWF_T_RUN"', '-qe', '/dev/null');
+    return ($rc, ($out // '') =~ s/\r\n/\n/gr);
+}
+
+subtest '347 TC-14, TC-20: a refused commit asks, and an answer lets it through' => sub {
+    my $f = install();
+    write_file("$f->{repo}/one.md", "ok\n");
+    git_must($f->{repo}, 'add', 'one.md');
+    my $msg = "about $HOMEISH";
+    my ($rc, $out) = commit($f, $msg);
+    isnt($rc, 0, 'a message with a home path: refused');
+    like($out, qr/reword it if you can.*^Privacy finding.*^Always fine:.*^Just this once: only this commit message/ms,
+         'rewording first, then both choices and what they cover');
+    my ($n) = noted_of($f);
+    unlike(must_read_text("$f->{repo}/.git/cwf-privacy-findings"), qr/zzq-user/, 'the note does not hold the text');
+    ($rc, $out) = tap($f, [$n, 'Just this once']);
+    is($rc, 0, 'answered') or diag $out;
+    like(record_of($f), qr/\A$n->{id}\t:message:[0-9a-f]{16}\tgeneric\n\z/, 'for that message alone');
+    ($rc, $out) = commit($f, $msg);
+    is($rc, 0, 'the same commit goes through') or diag $out;
+    ($rc) = commit($f, "$msg, again");
+    git_must($f->{repo}, 'commit', '-q', '--allow-empty', '-m', 'a clean one');
+    isnt((commit_empty($f, "$msg, again"))[0], 0, 'another message with it is asked about');
+
+    stage($f, 'a.md', "see $HOMEISH\n");
+    stage($f, 'host.md', "on $TERM\n");
+    ($rc, $out) = commit($f, 'two');
+    isnt($rc, 0, 'a file with a home path and one with a term: refused');
+    is(scalar(() = $out =~ /^Privacy finding/mg), 1, 'only the home path is a question');
+    like($out, qr/^Just this once: only this file\./m, 'for that file');
+    unlike($out, qr/reword it if you can/, 'and rewording is not suggested for a file');
+    my ($clear) = grep { $_->{kind} eq 'clear' } noted_of($f);
+    ($rc, $out) = tap($f, [$clear, 'Always fine']);
+    is($rc, 1, 'an answer to a listed term: refused');
+    like($out, qr/id $clear->{id}: it is private, so it is to be fixed/, 'and says why');
+
+    unlink "$f->{repo}/.git/cwf-privacy-findings";
+    ($rc, $out) = run_cmd({ chdir => $f->{repo}, stderr => 'merge' }, "$f->{repo}/$HELPERS/cwf-privacy-check", '--fix-tree');
+    ok(!-e "$f->{repo}/.git/cwf-privacy-findings", 'the clean-up of the tree leaves no note');
+    unlike($out, qr/^Privacy finding/m, 'and prints no question');
+};
+
+sub commit_empty {
+    my ($f, $msg) = @_;
+    return run_cmd({ chdir => $f->{repo}, stderr => 'merge' }, 'git', 'commit', '-q', '--allow-empty', '-m', $msg);
+}
+
+subtest '347 TC-12: each refusal, and one bad answer records none' => sub {
+    my $f = install();
+    # Two homes, so two ids; one is in two files.
+    my $other = $HOMEISH =~ s/zzq-user/zzq-other/r;
+    stage($f, 'a.md', "see $HOMEISH\n");
+    stage($f, 'b.md', "see $HOMEISH\n");
+    stage($f, 'w*.md', "see $other\n");
+    isnt((commit($f, 'x'))[0], 0, 'refused');
+    my %n = map { $_->{places}[0]{place} => $_ } noted_of($f);
+    my ($good, $wild) = @n{'a.md', 'w*.md'};
+    is(scalar @{ $good->{places} }, 2, 'one finding for both files');
+    my %gone = (%$good, id => '0' x 16);
+    for my $c (['an id not in the note', qr/not in the note/, [\%gone, 'Always fine']],
+               ['a changed fixed part', qr/CwF's own words/, [$wild, 'Always fine', fixed => 'Privacy finding']],
+               ['just this once with no scope', qr/not offered/, [$wild, 'Just this once']],
+               ['an unknown choice', qr/not one of the choices/, [$wild, 'Yes']],
+               ['an empty reason', qr/reason is empty/, [$wild, 'Always fine', reason => ' ']],
+               ['a tab in the reason', qr/no tab/, [$wild, 'Always fine', reason => "a\tb"]],
+               ['a long reason', qr/at most 500 bytes/, [$wild, 'Always fine', reason => 'x' x 501]],
+               ['an invisible reason', qr/invisible character/, [$wild, 'Always fine', reason => "a\x{200b}b"]]) {
+        my ($name, $re, $bad) = @$c;
+        my ($rc, $out) = tap($f, [$good, 'Always fine'], $bad);
+        is($rc, 1, "$name: refused");
+        like($out, qr/id $bad->[0]{id}: .*$re/, "$name: named by id, with the cause");
+        is(record_of($f), '', "$name: the good answer beside it is not recorded");
+    }
+    is((tap($f, [$good, 'No'], [$good, 'No']))[0], 1, 'an id answered twice: refused');
+    is((tap($f, [$good, 'No'], [$wild, 'No']))[0], 0, 'all No: nothing to do');
+    is(record_of($f), '', 'and nothing recorded');
+
+    my $settings = must_read_text("$f->{repo}/.claude/settings.json");
+    write_file("$f->{repo}/.claude/settings.json", '{}');
+    my ($rc, $out) = tap($f, [$good, 'Always fine']);
+    like($out, qr/ledger is not trusted here.*nothing was recorded/s, 'an untrusted ledger: refused');
+    write_file("$f->{repo}/.claude/settings.json", $settings);
+    write_file("$f->{repo}/.privgrep-allow", "not a line\n");
+    ($rc, $out) = tap($f, [$good, 'Always fine']);
+    is($rc, 1, 'a record that does not parse: refused');
+    is(record_of($f), "not a line\n", 'and left alone');
+    unlink "$f->{repo}/.privgrep-allow";
+
+    ($rc, $out) = tap($f, [$good, 'Always fine']);
+    is($rc, 0, 'always fine: recorded') or diag $out;
+    is(record_of($f), "$good->{id}\t**\tgeneric\n", 'for every path');
+    ($rc, $out) = tap($f, [$good, 'Just this once', reason => 'these two']);
+    is($rc, 0, 'just this once after it: recorded') or diag $out;
+    like($out, qr/also accepted always, and that entry still stands.*--revoke=$good->{id}/, 'with how to end the wider one');
+
+    stage($f, 'b.md', "gone\n");
+    ($rc, $out) = tap($f, [$good, 'Always fine', reason => 'late']);
+    is($rc, 1, 'a finding no longer where the note says: refused');
+    like($out, qr/no longer found where it was/, 'and says so');
+};
+
+subtest '347 TC-11, TC-13: at the terminal' => sub {
+    plan skip_all => 'no util-linux script(1), so no terminal to answer at' unless $HAVE_TTY;
+    my $f = install();
+    my $other = $HOMEISH =~ s/zzq-user/zzq-other/r;
+    stage($f, 'a.md', "see $HOMEISH\n");
+    stage($f, 'b.md', "see $other\n");
+    commit($f, 'x');
+    my %n = map { $_->{places}[0]{place} => $_ } noted_of($f);
+    my @order = map { $_->{places}[0]{place} } noted_of($f);
+    my %answer = ('a.md' => ['j', 'an example'], 'b.md' => ['x', 'a', '', 'a public name']);
+    my @say = map { @{ $answer{$_} } } @order;
+    my ($rc, $out) = typed($f, [@say, 'accept 1']);
+    is($rc, 1, 'a wrong confirmation: refused') or diag $out;
+    my ($trc, $tout) = typed($f, [], ">'$f->{tmp}/out'");
+    is($trc, 1, 'only the input is a terminal: refused');
+    like($tout, qr/its input or output is not one/, 'and says so');
+    is(record_of($f), '', 'and nothing recorded');
+    ($rc, $out) = typed($f, [@say]);
+    is(record_of($f), '', 'no confirmation: nothing recorded');
+    ($rc, $out) = typed($f, [@say, 'accept 2']);
+    is($rc, 0, 'confirmed') or diag $out;
+    like($out, qr/This will be recorded:\n  \*\* ALWAYS FINE.*?$n{'b.md'}{id}.*?  Just this once: id $n{'a.md'}{id}/s,
+         'the list has always-fine first, and marked');
+    is(record_of($f), "$n{'b.md'}{id}\t**\ta public name\n$n{'a.md'}{id}\ta.md\tan example\n", 'both recorded at once');
+    ($rc, $out) = commit($f, 'x');
+    is($rc, 0, 'and the commit goes through') or diag $out;
+
+    # The baseline: the tree's findings, each for its own file. The seed report's
+    # term is not acceptable, so it is summarised.
+    my $third = $HOMEISH =~ s/zzq-user/zzq-third/r;
+    stage($f, 'c.md', "see $third\n");
+    stage($f, 'd.md', "see $third\n");
+    # The fixture install's own files hold a few too.
+    ($rc, $out) = typed($f, ['no'], '--baseline');
+    my ($count) = $out =~ /Type '(accept \d+)'/;
+    ($rc, $out) = typed($f, [$count // ''], '--baseline');
+    is($rc, 1, 'baseline: exit 1 while a term is left') or diag $out;
+    like($out, qr/recorded, and staged/, 'but the rest is recorded');
+    like($out, qr/^not baselined: 1 x core\/private-term \[id [0-9a-f]{16}\]: it must be removed\n    first at \S/m,
+         'what cannot be accepted is summarised, with a count and the first place');
+    unlike($out, qr/\Q$TERM\E/, 'and no line holds the term');
+    unlike($out, qr/\bedit/, 'editing a reason is not suggested');
+    like(record_of($f), qr/^([0-9a-f]{16})\tc\.md\tbaseline\n\1\td\.md\tbaseline\n\z/m, 'an entry for each file');
+    unlike(record_of($f), qr/\t\*\*\tbaseline/, 'none for every path');
+    ($rc, $out) = typed($f, [], '--baseline');
+    like($out, qr/no new entries to accept/, 'run again: nothing new');
+};
+
+subtest '347 TC-17, TC-20: an answer in the dialog is recorded by the hook' => sub {
+    my $f = install();
+    my $hooks = '.cwf/scripts/hooks';
+    write_file("$f->{repo}/$hooks/$_", must_read_text("$REPO/$hooks/$_"), 0700)
+        for qw(posttooluse-owner-tap pretooluse-bash-tool-check);
+    my $q = sub {
+        my ($n) = @_;
+        my $w = CWF::Privacy::note_wording($n);
+        return { question => "From a manual.\nReason: an example \x{2014} generic\n$w->{fixed}", header => 'Privacy',
+                 multiSelect => JSON::PP::false, options => [map { +{ label => $_->[0] } } @{ $w->{choices} }] };
+    };
+    my $hook = sub {
+        my ($name, %with) = @_;
+        my (undef, $out) = run_cmd({ chdir => $f->{tmp}, stdin => JSON::PP->new->ascii->encode(
+            { tool_name => 'AskUserQuestion', session_id => 's', %with }) }, "$f->{repo}/$hooks/$name");
+        return '' unless length($out // '');
+        my $h = JSON::PP->new->decode($out)->{hookSpecificOutput};
+        return $h->{additionalContext} // $h->{permissionDecisionReason};
+    };
+    my $answer = sub {
+        my ($qs, $choices, %with) = @_;
+        my %a = ref $choices eq 'HASH' ? %$choices : map { $qs->[$_]{question} => $choices->[$_] } 0 .. $#$qs;
+        return $hook->('posttooluse-owner-tap', tool_input => { questions => $qs, answers => \%a },
+                       tool_response => { questions => $qs, answers => \%a, annotations => {}, %with });
+    };
+    # Three findings in files, then one in the message.
+    stage($f, "$_.md", 'see ' . ($HOMEISH =~ s/zzq-user/zzq-$_/r) . "\n") for qw(one two three);
+    isnt((commit($f, "about $HOMEISH"))[0], 0, 'refused');
+    my @file = noted_of($f);
+    is(scalar @file, 3, 'three findings in files');
+    my @qs = map { $q->($_) } @file;
+    is($hook->('pretooluse-bash-tool-check', hook_event_name => 'PreToolUse', tool_input => { questions => \@qs }), '',
+       'the questions may be shown');
+    like($hook->('pretooluse-bash-tool-check', hook_event_name => 'PreToolUse', tool_input => {
+        questions => [{ %{ $qs[0] }, question => $qs[0]{question} =~ s/never raised/hardly raised/r }] }),
+        qr/not what CwF printed/, 'one with other words may not');
+
+    my $none = sub {
+        my ($name, $want, @args) = @_;
+        my $said = $answer->(@args);
+        ref $want ? like($said, $want, "$name: says why") : is($said, $want, "$name: says nothing");
+        is(record_of($f), '', "$name: nothing is recorded, for any");
+    };
+    my @ok = ('Always fine', 'Just this once', 'No');
+    $none->('all No', '', \@qs, ['No', 'No', 'No']);
+    $none->('own words', qr/Nothing was recorded.*own words.*\n! \S+cwf-privacy-accept\z/s, \@qs, [@ok[0, 1], 'what is it?']);
+    $none->('own words alone', '', \@qs, [('what is it?') x 3]);
+    $none->('a note', qr/added a note/, \@qs, \@ok, annotations => { $qs[0]{question} => { notes => 'hm' } });
+    $none->('a missing answer', qr/one answer to each/, \@qs, { $qs[0]{question} => 'Always fine' });
+    $none->('an answer to something else', qr/one answer to each/, \@qs,
+            { (map { $qs[$_]{question} => $ok[$_] } 0, 1), Other => 'No' });
+    $none->('a timeout', '', \@qs, \@ok, afkTimeoutMs => 60000);
+    my $note = must_read_text("$f->{repo}/.git/cwf-privacy-findings");
+    write_file("$f->{repo}/.git/cwf-privacy-findings", $note =~ s/one\.md/two.md/gr);
+    $none->('a note changed since the question', qr/not what CwF printed/, \@qs, \@ok);
+    write_file("$f->{repo}/.git/cwf-privacy-findings", $note);
+
+    my $said = $answer->(\@qs, \@ok);
+    like($said, qr/\AThe owner answered, and CwF recorded it\..*Commit without naming paths/s, 'recorded, with what is next');
+    is(record_of($f), "$file[0]{id}\t**\tan example \x{2014} generic\n"
+                    . "$file[1]{id}\t$file[1]{places}[0]{place}\tan example \x{2014} generic\n", 'each as it was answered');
+    my ($rc, $out) = commit($f, "about $HOMEISH");
+    is($rc, 1, 'the one answered No still refuses the commit');
+    $answer->([$q->(noted_of($f))], ['Always fine']);
+    ($rc, $out) = commit($f, "about $HOMEISH");
+    isnt($rc, 0, 'then the message is refused');
+    like($answer->([$q->(noted_of($f))], ['Just this once']), qr/recorded it/, 'and waived');
+    ($rc, $out) = commit($f, "about $HOMEISH");
+    is($rc, 0, 'the same commit goes through') or diag $out;
+
+    # Failing and slow.
+    stage($f, 'four.md', "see " . ($HOMEISH =~ s/zzq-user/zzq-four/r) . "\n");
+    commit($f, 'x');
+    my @last = ([$q->(noted_of($f))], ['Always fine']);
+    my $settings = must_read_text("$f->{repo}/.claude/settings.json");
+    write_file("$f->{repo}/.claude/settings.json", '{}');
+    like($answer->(@last), qr/did not finish recording it\. It failed, with exit code 1\..*not trusted here.*\n! \S+cwf-privacy-accept\z/s,
+         'a failure names the plain terminal command');
+    write_file("$f->{repo}/.claude/settings.json", $settings);
+    write_file("$f->{repo}/$HELPERS/cwf-privacy-accept", "#!/bin/sh\nsleep 30\n", 0700);
+    like($answer->(@last), qr/It was stopped after 4 seconds.*\n! \S+cwf-privacy-accept\z/s, 'and so does a timeout');
 };
 
 # Record $rel's current hash in the fixture's manifest.

@@ -15,6 +15,7 @@ use JSON::PP ();
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWFTest::Fixtures qw(run_cmd write_file read_file create_git_repo isolate_git);
+use CWF::Privacy ();
 use CWF::Seal ();
 use CWF::ToolCheck::Plugin::OwnerTap ();
 use CWF::ToolCheck::Plugin::TrustFiles ();
@@ -133,8 +134,81 @@ subtest 'every command on the list is denied to the agent' => sub {
     }
 };
 
-# --- through the hook --------------------------------------------------------
 isolate_git(tempdir(CLEANUP => 1));
+
+# --- a question about a privacy finding (Task 347, e- TC-16) ------------------
+my $NOTED = create_git_repo(tempdir(CLEANUP => 1), unborn => 1) or die 'git init failed';
+my @FOUND = map { +{ id => $_ x 16, rule => 'core/home-path', kind => 'ambiguous',
+                     places => [{ place => "$_.md", once => "$_.md" }] } } 1 .. 6;
+$FOUND[4]{places}[0]{once} = undef;
+$FOUND[5]{kind} = 'clear';
+is(CWF::Privacy::leave_note($NOTED, \@FOUND), undef, 'the note is written');
+
+sub finding {
+    my ($i, %with) = @_;
+    my $w = CWF::Privacy::note_wording($FOUND[$i]);
+    return question(question => "A name from the manual.\nReason: an example\n$w->{fixed}", header => 'Privacy',
+                    options => [map { +{ label => $_->[0], description => $_->[1] } } @{ $w->{choices} }], %with);
+}
+sub ask { return CWF::ToolCheck::Plugin::OwnerTap::check([@_], $NOTED) }
+
+subtest '347 TC-16: the form of a question about a finding' => sub {
+    is_deeply([map { $_->[0] } @{ CWF::Privacy::note_wording($FOUND[0])->{choices} }],
+              [@CWF::ToolCheck::Plugin::OwnerTap::ACCEPTING, 'No'], 'the plugin has CwF\'s choices');
+    my $r = ask(finding(0), finding(1), finding(2), finding(4));
+    is($r->{why}, undef, 'four good questions');
+    is_deeply([map { "$_->{id} $_->{reason}" } @{ $r->{findings} }],
+              [map { "$_->{id} an example" } @FOUND[0, 1, 2, 4]], 'give each id and reason');
+    my $text = finding(0)->{question};
+    my @bare = map { +{ label => $_ } } 'Always fine', 'Just this once', 'No';
+    is(ask(finding(0, options => \@bare))->{why}, undef, 'no descriptions');
+    my ($pre, $fixed) = $text =~ /\A(.*?)(Privacy finding.*)\z/s;
+    my $bad = sub {
+        my ($name, $why, @q) = @_;
+        my $r = ask(@q);
+        like($r->{why}, $why, "refused: $name");
+        like($r->{why}, qr/cwf-privacy-accept in their own terminal/, '...naming the other way');
+    };
+    $bad->('a second reason', qr/one line "Reason/, finding(0, question => "Reason: x\n$text"));
+    $bad->('no reason line', qr/one line "Reason/, finding(0, question => $fixed));
+    $bad->('an empty reason', qr/one line "Reason/, finding(0, question => "Reason: \n$fixed"));
+    $bad->('a long reason', qr/at most 500 bytes/, finding(0, question => 'Reason: ' . 'x' x 501 . "\n$fixed"));
+    $bad->('a fence in the reason', qr/no ```/, finding(0, question => "Reason: a ``` b\n$fixed"));
+    is(ask(finding(0, question => 'Reason: ' . 'x' x 500 . "\n$fixed"))->{why}, undef, 'a reason of 500 passes');
+    $bad->('a second marker', qr/elsewhere/, finding(0, question => "Privacy finding below.\n$text"));
+    $bad->('another id in the explanation', qr/elsewhere/,
+           finding(0, question => 'As Privacy finding ' . '2' x 16 . ".\n$text"));
+    $bad->('text after the fixed part', qr/not what CwF printed/, finding(0, question => "$text\nThanks"));
+    $bad->('a changed fixed part', qr/not what CwF printed/, finding(0, question => $text =~ s/1\.md/2.md/r));
+    $bad->('an id not in the note', qr/not what CwF printed/, finding(0, question => $text =~ s/1{16}/7777777777777777/r));
+    $bad->('a private one', qr/to be fixed/, finding(5));
+    $bad->('another header', qr/header/, finding(0, header => 'Waiver'));
+    $bad->('several answers', qr/one answer only/, finding(0, multiSelect => JSON::PP::true));
+    $bad->('a preview', qr/may hold only/, finding(0, options => [{ %{ $bare[0] }, preview => 'x' }, @bare[1, 2]]));
+    $bad->('a description of its own', qr/choices must be/,
+           finding(0, options => [{ label => 'Always fine', description => 'The safe one' }, @bare[1, 2]]));
+    $bad->('choices in another order', qr/choices must be/, finding(0, options => [@bare[1, 0, 2]]));
+    $bad->('an extra choice', qr/choices must be/, finding(0, options => [@bare, { label => 'Later' }]));
+    $bad->('no No', qr/choices must be/, finding(0, options => [@bare[0, 1]]));
+    $bad->('just this once where it is not offered', qr/choices must be/, finding(4, options => \@bare));
+    $bad->('one id twice', qr/once in a call/, finding(0), finding(0, question => "Again.\n$text"));
+    $bad->('a fifth question', qr/at most 4/, map { finding($_) } 0 .. 4);
+    $bad->('an ordinary question beside it', qr/only such/, finding(0), question(question => 'And?'));
+    $bad->('a command beside it', qr/only such/, finding(0), question());
+    $bad->('the choices alone', qr/one line "Reason/, question(question => 'Is this name all right?', header => 'Privacy', options => \@bare));
+    $bad->('a hidden character', qr/invisible/, finding(0, question => "a\x{200B}b\n$text"));
+    my $line = length "Reason: an example\n";
+    is(ask(finding(0, question => 'x' x (699 - $line) . "\nReason: an example\n$fixed"))->{why}, undef, '700 characters pass');
+    $bad->('701 characters', qr/at most 700/, finding(0, question => 'x' x (700 - $line) . "\nReason: an example\n$fixed"));
+
+    is(ask(question(question => 'The privacy reviewer raised Privacy finding privacy-2. Is it generic?')), undef,
+       'an ordinary question about a reviewer\'s finding is not of this kind');
+    ok(ask(question(question => "Two privacy findings were answered.\n$TEXT"))->{argv}, 'nor is a waiver that mentions them');
+    unlink "$NOTED/.git/cwf-privacy-findings";
+    $bad->('no note', qr/No privacy finding is waiting/, finding(0));
+};
+
+# --- through the hook --------------------------------------------------------
 my $TMP = create_git_repo(tempdir(CLEANUP => 1), unborn => 1) or die 'git init failed';
 make_path("$TMP/home", "$TMP/state");
 

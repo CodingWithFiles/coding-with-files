@@ -665,7 +665,8 @@ sub _checkpoints_branches {
 }
 
 # verify_squash($root, $sha, $level, past => 1) -> undef when $sha is a verified
-# closure of the previous task, else the cause (c- D2 steps 1-6). past: as closure's.
+# closure of the previous task, else the cause (c- D2 steps 1-6). past: as closure's,
+# for the closure of its tip.
 sub verify_squash {
     my ($root, $sha, $level, %o) = @_;
     $level //= level($root);
@@ -677,8 +678,13 @@ sub verify_squash {
     chomp(my $tip = _git($root, 'rev-parse', '--verify', "$cp[0]^{commit}"));
     chomp(my $st = _git($root, 'rev-parse', "$sha^{tree}"));
     chomp(my $tt = _git($root, 'rev-parse', "$tip^{tree}"));
+    # The ledger even for a past squash: this is the last place that sees an entry
+    # added in one, as every later window starts after it.
     return 'its tree differs from its checkpoints branch: was this task branched before the'
-         . ' previous task was squashed?' unless $st eq $tt;
+         . " previous task was squashed, or does it add an acceptance that the owner's ledger does not hold,"
+         . ' or is that ledger not trusted here (the owner enables the sandbox and runs cwf-claude-settings-merge)'
+         . ' or not readable (cwf-privacy-accept names the fault)?'
+        unless $st eq $tt || _only_accepts($root, _paths_between($root, $tip, $sha), $tip, [$sha], ledger => 1);
     my ($base) = $rel =~ m{\A(.*)/[^/]+\z};
     my @dirs = grep { my ($n) = CWF::TaskPath::parse_dirname($_); defined $n && $n eq $num }
                map { s{\A.*/}{}r } grep { length }
@@ -756,8 +762,91 @@ sub bookkeeping_offenders {
         push @off, $path unless $new eq '100644' || $new eq '000000';
     }
     push @off, $cfg if CWF::Versioning::differs_beyond_version(map { blob_at($root, $_, $cfg) } $from, $to);
+    @off = grep { !_only_accepts($root, [$_], $from, [$to]) } @off;
     my %seen;
     return sort grep { !$seen{$_}++ } @off;
+}
+
+# ---- the owner's added acceptances (Task 347) --------------------------------
+# An entry the owner adds to the acceptance record is not work to review: they
+# made it. Everything else that changes that file is, so the exception is exact.
+
+my $ACCEPTS = '.privgrep-allow';
+
+# The record's [mode, octets] at a commit, in the index ('index', or 'hook' for
+# a commit hook's own) or on disk ('disk'); ['', undef] where there is none.
+sub _accepts_at {
+    my ($root, $where) = @_;
+    if ($where eq 'disk') {
+        my @st = lstat "$root/$ACCEPTS" or return ['', undef];
+        return ['other', undef] unless -f _ && !($st[2] & 0111);
+        require CWF::IO;
+        my ($octets) = CWF::IO::read_bytes("$root/$ACCEPTS");
+        return [defined $octets ? '100644' : 'other', $octets];
+    }
+    my $staged = $where eq 'index' || $where eq 'hook';
+    my $o = { index => $where eq 'hook' };
+    my @e = split /\0/, $staged ? _git($o, $root, 'ls-files', '-s', '-z', '--', ":(top,literal)$ACCEPTS")
+                                : _git($root, 'ls-tree', '-z', '--full-tree', $where, '--', $ACCEPTS);
+    return ['', undef] unless @e;
+    my ($mode, $sha) = $e[0] =~ /\A([0-7]{6}) (?:blob )?([0-9a-f]{40})(?: 0)?\t\Q$ACCEPTS\E\z/ or return ['other', undef];
+    return [$mode, _git($o, $root, 'cat-file', 'blob', $sha)];
+}
+
+# The lines $now has after all of $then, or undef when it is anything but $then
+# with whole, new entries after it.
+sub _added_accepts {
+    my ($then, $now) = @_;
+    my ($was, $is) = ($then->[1] // '', $now->[1]);
+    return undef if $now->[0] ne '100644' || ($then->[0] ne '' && $then->[0] ne '100644');
+    $was .= "\n" if length $was && $was !~ /\n\z/;
+    return undef unless index($is, $was) == 0;
+    require CWF::Privacy;
+    my %seen = map { (s/\n\z//r => 1) } split /^/, $was;
+    my @added = split /^/, substr $is, length $was;
+    for my $l (@added) {
+        return undef unless $l =~ s/\n\z// && $l =~ $CWF::Privacy::ACCEPTANCE_LINE_RE && !$seen{$l}++;
+    }
+    return \@added;
+}
+
+# Whether the acceptance record is the only one of @$paths, and in each state of
+# @$now differs from commit $then only by entries the owner added. ledger => 1:
+# their ledger must hold each, reason and all, as no reviewer reads it.
+sub _only_accepts {
+    my ($root, $paths, $then, $now, %o) = @_;
+    return 0 unless @$paths == 1 && $paths->[0] eq $ACCEPTS;
+    my $was = _accepts_at($root, $then);
+    for my $where (@$now) {
+        my $is = _accepts_at($root, $where);
+        next if $is->[0] eq $was->[0] && ($is->[1] // '') eq ($was->[1] // '');
+        my $added = _added_accepts($was, $is) // return 0;
+        next unless $o{ledger};
+        my ($v) = CWF::Privacy::acceptance_vouch($root, $added, whole => 1);
+        return 0 if !$v || @{ $v->{unvouched} };
+    }
+    return 1;
+}
+
+# The entries of the record in the states @$now, which $then lacks, that the
+# owner's ledger does not hold: their ids. A j seal takes an entry by its form,
+# so that it reads the same on any machine; the j closure asks the ledger here.
+sub _unheld_accepts {
+    my ($root, $then, $now) = @_;
+    require CWF::Privacy;
+    # A record that does not parse there means no entry counts as already there.
+    my ($had) = CWF::Privacy::acceptance_lines(_accepts_at($root, $then)->[1]);
+    my %seen = map { $_ => 1 } @{ $had || [] };
+    my @new;
+    for my $where (@$now) {
+        my ($lines, $bad) = CWF::Privacy::acceptance_lines(_accepts_at($root, $where)->[1]);
+        die "$ACCEPTS cannot be read: $bad\n" unless $lines;
+        push @new, grep { !$seen{$_}++ } @$lines;
+    }
+    return () unless @new;
+    my ($v, $why) = CWF::Privacy::acceptance_vouch($root, \@new, whole => 1);
+    die "$why\n" unless $v;
+    return map { /\A([0-9a-f]{16})/ } @{ $v->{unvouched} };
 }
 
 # [paths] changed between two commits under @specs.
@@ -959,7 +1048,7 @@ sub _closure {
                                         $letter));
     my $ctx = $o{ctx} // task_context($task);
     my $level = $o{level} // level($ctx->{root});
-    my ($tip, $seal, undef, $recs) = tip($ctx, $chain, $level);
+    my ($tip, $seal, $walk, $recs) = tip($ctx, $chain, $level);
     my $waive = waive_line($ctx->{num}, $letter, CWF::Common::head_commit($ctx->{root}));
     my $is_j = $o{squash} || $letter eq 'j';
     # Before the changed files, so that no waiver clears it.
@@ -1025,6 +1114,17 @@ sub _closure {
     # The closing phase's own file passes when only its masked lines (Status, the
     # records) moved. Not a j file no j seal read.
     $changed = [grep { !_masked_same($ctx, $tip, $_, $at, $letter) } @$changed] if $j_tip || !$is_j;
+    my @now = defined $at ? $at : qw(index disk);
+    $changed = [grep { !_only_accepts($ctx->{root}, [$_], $tip, \@now, ledger => !$o{past}) } @$changed];
+    if ($is_j && !$o{past}) {
+        # Back to the newest seal under which someone read the record, or waived it.
+        my $read = List::Util::first { !($_->{kind} eq 'review' && $_->{phase} eq 'j') } reverse @$walk;
+        my @ids = _unheld_accepts($ctx->{root}, $read ? $read->{sha} : $ctx->{baseline}, \@now);
+        return ("the acceptance record holds an entry that is not in the owner's acceptance ledger (id "
+                . join(', id ', @ids) . '), or that ledger is not trusted here',
+                'the owner removes its line from .privgrep-allow and stages the file, or enables the sandbox and runs'
+                . " cwf-claude-settings-merge if the ledger is not trusted, or runs: $waive") if @ids;
+    }
     # Untracked first: no waiver clears it, as the file still differs from HEAD.
     return _untracked_refusal($untracked) if @$untracked;
     return () unless @$changed;
@@ -1282,15 +1382,18 @@ sub _squash_refusal {
 }
 
 # Whether the commit is shown to be the squash of a task from before v2.2, which
-# has no seals to verify: its tree is its one checkpoints branch's, and no plan
-# file in that branch's history ever read 2.2. Anything less is not shown.
+# has no seals to verify: its tree is its one checkpoints branch's, but for
+# acceptances the owner added, and no plan file in that branch's history ever
+# read 2.2. Anything less is not shown.
 sub _before_v22 {
     my ($c, $num) = @_;
     my $root = $c->{root};
     my @cp = _checkpoints_branches($root, $num);
     return 0 unless @cp == 1;
     chomp(my $tip = _git($root, 'rev-parse', '--verify', "$cp[0]^{commit}"));
-    return 0 if _git({ index => 1, status => 1 }, $root, 'diff', '--cached', '--quiet', $tip, '--');
+    my @differ = grep { length } split /\0/,
+        _git({ index => 1 }, $root, 'diff', '--cached', '--name-only', '-z', '--no-renames', $tip, '--');
+    return 0 if @differ && !_only_accepts($root, \@differ, $tip, ['hook'], ledger => 1);
     return (_number_first_v22($root, $num, $tip)->{why} // '') eq 'not-the-migration-commit' ? 1 : 0;
 }
 

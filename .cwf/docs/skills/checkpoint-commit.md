@@ -112,7 +112,11 @@ The gate refuses when:
   phase files; for the exec chain, every tracked path except the task's `f-`…`j-`
   phase files, round output (`plan-reviews/`, `changeset-reviews/`) and
   `BACKLOG.md`. A plan phase's own file, and `j-`'s after its seal, may still differ in
-  its **masked lines**: its Status and Next Action values and its review records; or
+  its **masked lines**: its Status and Next Action values and its review records. An
+  entry the owner has just added to `.privgrep-allow` is not work to review (Task 347),
+  so the refused commit it answers goes through: nothing else in that file may change, and
+  the owner's [acceptance ledger](../glossary.md#acceptance-ledger) must hold the whole
+  line, reason included; or
 - **the tip review seal has unresolved findings**: every finding of a `findings`
   lens needs a flag (`cwf-record-finding-resolution`), and a `raised` flag goes to
   the owner.
@@ -150,15 +154,29 @@ configured, each listed term with its label). A broken scanner, or a location se
 it cannot determine, refuses with **exit 1**. After the closure gate and staging, and
 before the status is written, `cwf-privacy-check` scans the staged changes and the
 composed message; a finding refuses with **exit 5**, leaving the phase In Progress and
-the task stack as they were. Fix each finding it names; one the owner judges generic
-they accept with `cwf-privacy-accept`, in their own terminal, and the checkpoint is
-re-run. A check that is itself broken (a broken scanner, privacy code that fails its
+the task stack as they were. Fix each finding it names that is private; put one that is
+generic to the owner by [Putting a privacy finding to the
+owner](security-review.md#putting-a-privacy-finding-to-the-owner), then re-run the same
+command, unchanged. A check that is itself broken (a broken scanner, privacy code that fails its
 recorded hashes, or one that cannot run) refuses with **exit 1**, as nothing there is a
 finding to fix. With the sandbox off, the acceptance ledger is not trusted and every
 new `.privgrep-allow` line refuses: enable the sandbox and run
 `cwf-claude-settings-merge` first. A failure after the status is written (a git hook
 part's refusal, or the re-staging) shows as **exit 1** with its own message; the
 status, the task stack and the staged phase file are put back first.
+
+**A finding in a commit message.** Rewording is usually less work than asking:
+
+- **Nothing is committed yet**: reword the message and commit again.
+- **It is in the last commit**, not pushed: reword that commit with `--amend`.
+- **It is further back, or pushed**: ask the owner, and suggest a history rewrite with
+  `cwf-history-scrub`.
+
+Where the words are generic and worth keeping, the owner may accept them instead, always
+or for that one message. An entry for one message holds for its exact text: the same
+commit made again, or amended with the text unchanged, passes; a reworded message is
+checked afresh. A note of the findings of the last ask, with no private text in it, is
+kept in the repository's git directory (`cwf-privacy-findings`) until the next ask.
 
 The review rounds run the [privacy step](../glossary.md#privacy-step) before they open:
 the changeset producer's exit 5 (`privacy-ask`) and 6 (`privacy-stop`) open no round.

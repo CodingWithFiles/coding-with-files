@@ -1,35 +1,39 @@
 #!/usr/bin/env perl
 #
-# cwf-privacy-accept - the owner's answer that a privacy finding is generic
-# (Task 317, c- C3). An owner route: run it yourself, in your own terminal (or
-# with Claude Code's `!`); no agent has a grant for it, so it always prompts.
+# cwf-privacy-accept - the owner's answer to the privacy findings CwF asked
+# about (Task 317, c- C3; Task 347). An owner route: run it yourself, in your own
+# terminal (or with Claude Code's `!`).
 #
 # Usage:
-#   cwf-privacy-accept --id=<16 hex> --glob=<path glob> --reason=<text> [--all-paths]
+#   cwf-privacy-accept
 #   cwf-privacy-accept --baseline
 #   cwf-privacy-accept --revoke=<16 hex>
+#   cwf-privacy-accept --tap        (run by CwF's hook on the owner's answer)
 #
-# The first form accepts one finding: the scanner's id, the paths it is generic
-# in (`:message` for commit messages), and why. A glob that matches every path
-# needs --all-paths as well. The second accepts the tracked tree's current
-# findings as one set (the FR4 clean-up): the privacy code is verified against
-# its recorded hashes, the scanner's `baseline` appends them to .privgrep-allow,
-# and you review the lines read back from the record (exactly what is recorded)
-# before confirming; a line accepting every path refuses the set, and declining
-# puts the record back as it was. A term, or a location, is never accepted: the
-# scanner refuses those, because a leak is removed, not accepted.
+# The first form goes through the findings of the last ask, which the stopped
+# step left in a note (CWF::Privacy). For each you choose `Always fine` (never
+# raised again, in any file or commit message), `Just this once` (that file, or
+# that one message) or `No`, and give the reason that is recorded; then you see
+# the whole list, and confirm it once. --tap is the same for a question already
+# answered: it reads JSON on standard input, [{ id, choice, reason, fixed }],
+# where `fixed` is the part of the question that must be CwF's own words.
+# --baseline accepts the tracked tree's present findings as one set, each for
+# its own file. A listed term, or a location of yours, is never accepted: it is
+# removed.
 #
-# Each form shows what it will record and asks you to type a confirmation at
-# the terminal; with no terminal it refuses. On confirmation the lines are
-# appended to .privgrep-allow and staged (the next commit carries them), and to
-# your acceptance ledger for this repository, which the commit check reads:
-# ~/.cwf/privacy/<project>/accepted, <project> named as Claude Code names its
-# project directories, from the main checkout's path (worktrees share it). An
-# acceptance vouches only in the repository it was made in.
+# Each form checks what runs against its recorded hashes, and records nothing
+# unless every answer can stand: the finding is in the note and is still where
+# the note says (a message not committed is kept nowhere, so for one the note is
+# all there is), and your ledger can be trusted. The entries go to your
+# acceptance ledger for this repository, which the commit check reads
+# (~/.cwf/privacy/<project>/accepted, <project> named as Claude Code names its
+# project directories, from the main checkout's path; worktrees share it), and
+# to .privgrep-allow, which is staged: the next commit carries it. An acceptance
+# vouches only in the repository it was made in.
 #
-# The third form drops an id from that ledger, so a session that adds its line
-# back to .privgrep-allow is refused. It changes nothing else: remove the line
-# from .privgrep-allow yourself.
+# --revoke drops an id from that ledger, so a session that adds its line back to
+# .privgrep-allow is refused. It changes nothing else: remove the line from
+# .privgrep-allow yourself.
 #
 # Exit: 0 recorded, 1 refused or declined, 2 a usage error.
 #
@@ -40,30 +44,24 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use Cwd ();
 use Getopt::Long ();
+use JSON::PP ();
 use CWF::Common qw(capture_git record_free_text_ok);
-use CWF::IO qw(init_script display read_bytes write_bytes confirm_typed capture_cmd);
+use CWF::IO qw(init_script display read_bytes confirm_typed capture_cmd read_stdin_bytes
+               read_tty_line decode_text encode_text);
 use CWF::Privacy ();
 init_script();
 
 my $PROG  = 'cwf-privacy-accept';
 my $SELF  = '.cwf/scripts/command-helpers/cwf-privacy-accept';
-my $USAGE = "usage: $PROG --id=<16 hex> --glob=<path glob> --reason=<text> [--all-paths]\n"
+my $USAGE = "usage: $PROG\n"
           . "       $PROG --baseline\n"
           . "       $PROG --revoke=<16 hex>\n";
+my ($ALWAYS, $ONCE, $NO) = ($CWF::Privacy::ALWAYS, $CWF::Privacy::ONCE, $CWF::Privacy::NO);
 
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
 my %o;
-Getopt::Long::GetOptions(\%o, 'id=s', 'glob=s', 'reason=s', 'all-paths', 'baseline', 'revoke=s')
-    && !@ARGV or do { print {*STDERR} $USAGE; exit 2 };
-my $single = grep { defined $o{$_} } qw(id glob reason);
-my $others = $single || $o{'all-paths'};
-my $baseline_form = $o{baseline} && !$others && !defined $o{revoke};
-my $single_form   = !$o{baseline} && $single == 3 && !defined $o{revoke};
-my $revoke_form   = defined $o{revoke} && !$o{baseline} && !$others;
-if (!$baseline_form && !$single_form && !$revoke_form) {
-    print {*STDERR} $USAGE;
-    exit 2;
-}
+Getopt::Long::GetOptions(\%o, 'tap', 'baseline', 'revoke=s') && !@ARGV && keys %o <= 1
+    or do { print {*STDERR} $USAGE; exit 2 };
 
 exit main();
 
@@ -73,8 +71,13 @@ sub main {
     my ($root, $rc) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
     chomp $root;
     return refuse('not inside a git work tree') if $rc || !length $root;
-    return revoke($root) if $revoke_form;
-    return $o{baseline} ? baseline($root) : single($root);
+    return revoke($root) if defined $o{revoke};
+    # Friction, not a control: it keeps an agent's run from prompting.
+    return refuse('the owner answers this at a terminal, and its input or output is not one: run '
+                . "$PROG yourself, in your own terminal") unless $o{tap} || (-t STDIN && -t STDOUT);
+    my ($state, $why) = ready($root);
+    return refuse("$why; nothing was recorded") unless $state;
+    return $o{baseline} ? baseline($root, $state) : answer($root, $state);
 }
 
 # Revoking only ever narrows what is vouched for, so it asks for no typed
@@ -90,123 +93,237 @@ sub revoke {
     return 0;
 }
 
-# A glob every path matches: nothing but `*`, `?` and `/`.
-sub all_paths { return $_[0] =~ m{\A[*?/]+\z} }
-
-sub single {
+# The scanner's state once everything an answer rests on has been checked, or
+# (undef, $why): what runs, as the commit check does; the ledger; the record.
+sub ready {
     my ($root) = @_;
-    my ($id, $glob, $reason) = @o{qw(id glob reason)};
-    return refuse('--id must be the scanner\'s 16 hex digits') unless $id =~ /\A[0-9a-f]{16}\z/;
-    for my $f (['--glob', $glob], ['--reason', $reason]) {
-        return refuse("$f->[0] may not hold a tab, a line break or an invisible character")
-            if $f->[1] =~ /\t/ || !record_free_text_ok($f->[1]);
-        return refuse("$f->[0] is empty") unless $f->[1] =~ /\S/;
+    my $install = Cwd::realpath("$FindBin::Bin/../../..");
+    my ($vok, $vwhy) = CWF::Privacy::verify_running($install, scripts => [$SELF]);
+    return (undef, "the privacy code does not match its recorded hashes ($vwhy); restore it with "
+                 . 'cwf-manage update, or find out why it differs') unless $vok;
+    my $foreign = CWF::Privacy::foreign_scanner($root, $install);
+    return (undef, $foreign) if defined $foreign;
+    my $state = CWF::Privacy::scanner_state($root);
+    return (undef, "the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
+    return (undef, 'no privacy scanner is configured, so there is nothing to accept')
+        unless $state->{state} eq 'configured';
+    return (undef, 'your acceptance ledger is not trusted here (the sandbox is off, or the file-tool '
+                 . 'denies are missing): enable the sandbox and run cwf-claude-settings-merge, then answer again')
+        unless CWF::Privacy::acceptance_ledger_trusted($root);
+    my (undef, $lwhy) = CWF::Privacy::acceptance_ledger_read($root);
+    return (undef, $lwhy) if defined $lwhy;
+    my ($octets, $why) = read_bytes("$root/.privgrep-allow");
+    return (undef, "the acceptance record cannot be read ($why)") unless defined $octets || $why eq 'absent';
+    (undef, $why) = CWF::Privacy::acceptance_lines($octets);
+    return (undef, ".privgrep-allow cannot be read: $why") if defined $why;
+    return $state;
+}
+
+# The answers to the last ask's findings, from the tap or the terminal.
+sub answer {
+    my ($root, $state) = @_;
+    my ($noted, $why) = CWF::Privacy::read_note($root);
+    return refuse("$why; nothing was recorded") unless $noted;
+    my ($answers, $bad) = $o{tap} ? tapped() : ([], undef);
+    return refuse("$bad; nothing was recorded") if defined $bad;
+    my %noted = map { $_->{id} => $_ } @$noted;
+    my @look = $o{tap} ? grep { defined } map { $noted{ $_->{id} } } @$answers : @$noted;
+    my $cannot = look_again($root, $state, \@look);
+    return refuse("$cannot; nothing was recorded") unless ref $cannot;
+    if (!$o{tap}) {
+        ($answers, $why) = ask_each($noted, $cannot);
+        return refuse("$why; nothing was recorded") unless $answers;
     }
-    return refuse('--glob ' . display($glob) . ' matches every path; to accept the finding '
-                . 'everywhere, add --all-paths') if all_paths($glob) && !$o{'all-paths'};
-    my $line = "$id\t$glob\t$reason";
-    my $why = confirm("Accept privacy finding $id as generic\n  in:  " . display($glob)
-                    . "\n  why: " . display($reason) . "\n", "accept $id");
-    return refuse($why) if length $why;
-    my ($ok, $rwhy) = CWF::Privacy::record_acceptance($root, [$line]);
-    return refuse("nothing more was recorded: $rwhy") unless $ok;
-    print "$PROG: recorded and staged id $id for " . display($glob) . "\n";
+    my @bad = map { my $w = wrong($_, $noted{ $_->{id} }, $cannot->{ $_->{id} });
+                    defined $w ? "  id $_->{id}: $w\n" : () } @$answers;
+    return refuse("nothing was recorded, for any finding:\n" . join('', @bad) =~ s/\n\z//r) if @bad;
+
+    my @chosen = grep { $_->{choice} ne $NO } sort { ($b->{choice} eq $ALWAYS) <=> ($a->{choice} eq $ALWAYS) } @$answers;
+    my @lines = map { CWF::Privacy::note_entries($noted{ $_->{id} }, @$_{qw(choice reason)}) } @chosen;
+    unless (@lines) { print "$PROG: nothing to record\n"; return 0 }
+    my $list = join '', map { shown($_, $noted{ $_->{id} }) } @chosen;
+    if (!$o{tap}) {
+        $why = confirm($list, scalar @chosen);
+        return refuse($why) if length $why;
+    }
+    return record($root, \@lines, $list, map { $_->{id} } grep { $_->{choice} eq $ONCE } @chosen);
+}
+
+# The tap's answers, (\@answers) or (undef, $why). The hook has checked the
+# question; what each answer says is checked with the rest, in wrong().
+sub tapped {
+    my $in = eval { JSON::PP->new->decode(decode_text(read_stdin_bytes(), 'the answers')) };
+    my $ok = ref $in eq 'ARRAY' && @$in && !grep {
+        my $a = $_;
+        ref $a ne 'HASH' || join(' ', sort keys %$a) ne 'choice fixed id reason'
+            || (grep { !defined || ref } values %$a) || $a->{id} !~ /\A[0-9a-f]{16}\z/;
+    } @$in;
+    return (undef, 'the answers cannot be read') unless $ok;
+    my %n;
+    return (undef, 'one finding is answered twice') if grep { $n{ $_->{id} }++ } @$in;
+    return ($in);
+}
+
+# What a new scan says against each noted finding: { id => why } for those that
+# cannot be accepted, or a string when the scan cannot be made. The rule, kind
+# and scope are the scanner's own wherever it can read the place.
+sub look_again {
+    my ($root, $state, $noted) = @_;
+    my ($out, $code) = capture_cmd({ chdir => $root, stderr => 'discard' }, @{ $state->{argv} }, 'rules');
+    return 'the privacy scanner cannot list its rules' if $code;
+    my %rule = map { /\A(\S+): / ? ($1 => 1) : () } split /^/, $out;
+    my @places = grep { !/\Amessage [0-9a-f]{16}\z/ } map { $_->{place} } map { @{ $_->{places} } } @$noted;
+    my %now;
+    if (@places) {
+        my $r = CWF::Privacy::scan($root, $state, 'places', paths => [map { encode_text($_) } @places]);
+        return $r->{broken} unless $r->{ran};
+        %now = map { $_->{id} => $_ } @{ CWF::Privacy::note_findings($r->{findings}) };
+    }
+    my %cannot;
+    for my $n (@$noted) {
+        my $now = $now{ $n->{id} };
+        my %at = map { $_->{place} => $_->{once} // '' } @{ $now ? $now->{places} : [] };
+        my @kept = grep { $_->{place} !~ /\Amessage [0-9a-f]{16}\z/ } @{ $n->{places} };
+        $cannot{ $n->{id} } =
+              !$rule{ $n->{rule} }                                 ? 'its rule is not one of the scanner\'s'
+            : $n->{kind} eq 'clear' || $now && $now->{kind} eq 'clear'
+                                                                   ? 'it is private, so it is to be fixed, not accepted'
+            : (grep { !exists $at{ $_->{place} } } @kept)          ? 'it is no longer found where it was; run the '
+                                                                   . 'stopped step again, then answer'
+            : @kept && ($now->{rule} ne $n->{rule} || grep { $at{ $_->{place} } ne ($_->{once} // '') } @kept)
+                                                                   ? 'the scanner now says something else of it; run the '
+                                                                   . 'stopped step again, then answer'
+            :                                                        next;
+    }
+    return \%cannot;
+}
+
+# Why an answer cannot stand, or undef.
+sub wrong {
+    my ($a, $n, $cannot) = @_;
+    return undef if $a->{choice} eq $NO;
+    return 'it is not in the note of the last ask; run the stopped step again, then answer' unless $n;
+    return $cannot if defined $cannot;
+    my $w = CWF::Privacy::note_wording($n);
+    return 'the question did not show it in CwF\'s own words; run the stopped step again, then answer'
+        if $o{tap} && $a->{fixed} ne $w->{fixed};
+    return "\"$ONCE\" is not offered for it" if $a->{choice} eq $ONCE && !grep { $_->[0] eq $ONCE } @{ $w->{choices} };
+    return 'its answer is not one of the choices' unless grep { $_->[0] eq $a->{choice} } @{ $w->{choices} };
+    return bad_reason($a->{reason});
+}
+
+sub bad_reason {
+    my ($r) = @_;
+    return 'its reason is empty' unless $r =~ /\S/;
+    return "its reason may hold at most $CWF::Common::MASKED_FREE_TEXT_MAX bytes, and no tab, line break, "
+         . 'invisible character, ``` or <!--' unless record_free_text_ok($r);
+    return undef;
+}
+
+# Ask at the terminal for each finding's choice and reason: (\@answers) or
+# (undef, $why). A finding that cannot be accepted is shown with the cause.
+sub ask_each {
+    my ($noted, $cannot) = @_;
+    my @answers;
+    for my $n (@$noted) {
+        my $w = CWF::Privacy::note_wording($n);
+        print "\n$w->{fixed}\n" =~ s/\nAsk: \S+\n\z/\n/r;
+        if (defined $cannot->{ $n->{id} }) { print "Not asked: $cannot->{ $n->{id} }.\n"; next }
+        my %key = map { lc(substr $_->[0], 0, 1) => $_->[0] } @{ $w->{choices} };
+        my $prompt = join(', ', map { lc(substr $_->[0], 0, 1) . " = $_->[0]" } @{ $w->{choices} }) . ': ';
+        my ($choice, $reason);
+        until (defined $choice) {
+            my ($in, $why) = typed($prompt);
+            return (undef, $why) if defined $why;
+            $choice = $key{ lc $in };
+        }
+        while ($choice ne $NO && !defined $reason) {
+            my ($in, $why) = typed('Why it is fine (this is recorded): ');
+            return (undef, $why) if defined $why;
+            my $bad = bad_reason($in);
+            if (defined $bad) { print "$bad\n" } else { $reason = $in }
+        }
+        push @answers, { id => $n->{id}, choice => $choice, reason => $reason // '' };
+    }
+    return (\@answers);
+}
+
+sub typed {
+    my ($in, $why) = read_tty_line($_[0]);
+    return defined $why ? (undef, "the terminal could not be read ($why)") : ($in);
+}
+
+# One answer for the owner's list.
+sub shown {
+    my ($a, $n) = @_;
+    my @p = map { $_->{place} } @{ $n->{places} };
+    return ($a->{choice} eq $ALWAYS ? "  ** ALWAYS FINE, in every file and message ** id $n->{id}, $n->{rule}\n"
+                                    : "  Just this once: id $n->{id}, $n->{rule}\n" . join('', map { "    in $_\n" } @p))
+         . "    why: $a->{reason}\n";
+}
+
+# Record the lines and say what happened, with how to go on.
+sub record {
+    my ($root, $lines, $list, @once) = @_;
+    my ($ok, $why) = CWF::Privacy::record_acceptance($root, $lines);
+    return refuse("not everything was recorded: $why. What was written takes no effect alone; put "
+                . 'that right and answer again') unless $ok;
+    print "$PROG: recorded, and staged in .privgrep-allow:\n$list";
+    my ($octets) = read_bytes("$root/.privgrep-allow");
+    my ($held) = CWF::Privacy::acceptance_lines($octets);
+    for my $id (@once) {
+        next unless grep { /\A$id\t\*\*\t/ } @{ $held || [] };
+        print "$PROG: id $id is also accepted always, and that entry still stands. To end it: "
+            . "$PROG --revoke=$id, remove its lines from .privgrep-allow, stage the file, then answer again.\n";
+    }
+    print "Run the refused step again as it was. A review round in f- or g- needs the record committed "
+        . 'first, with cwf-seal work. ' . ($o{tap}
+            ? "Commit without naming paths, or the record is left out.\n"
+            : "A commit limited to named paths must name .privgrep-allow too.\n");
     return 0;
 }
 
-# The scanner's baseline report, one line each. Findings not baselined (which
-# can run to thousands) are summarised per rule and id: a count and the first
-# place, so the entries to confirm stay readable.
-sub print_baseline_output {
-    my ($out) = @_;
+# The findings not baselined (which can run to thousands), summarised per rule
+# and id: a count and the first place.
+sub print_left {
+    my (@left) = @_;
     my (%n, %first, @order);
-    for my $line (split /^/, $out // '') {
-        $line =~ s/\n\z//;
-        if ($line =~ /\A(.*?): (\S+): not baselined: (.*) \[id ([0-9a-f]{16})\]\z/) {
-            my $key = "$2 [id $4]: $3";
-            push @order, $key unless $n{$key}++;
-            $first{$key} //= $1;
-            next;
-        }
-        print display($line), "\n";
+    for my $f (@left) {
+        my $key = "$f->{rule} [id $f->{id}]: " . ($f->{kind} eq 'clear' ? 'it must be removed'
+                                                                       : 'no entry can name its file alone');
+        push @order, $key unless $n{$key}++;
+        $first{$key} //= "$f->{place}:$f->{line}";
     }
-    print "not baselined: $n{$_} x ", display($_), "\n    first at ", display($first{$_}), "\n"
-        for @order;
+    print "not baselined: $n{$_} x $_\n    first at $first{$_}\n" for @order;
     return;
 }
 
 sub baseline {
-    my ($root) = @_;
-    # What runs is verified first, as the commit check does, so the scanner
-    # that writes the record is the one the install recorded.
-    my $install = Cwd::realpath("$FindBin::Bin/../../..");
-    my ($vok, $vwhy) = CWF::Privacy::verify_running($install, scripts => [$SELF]);
-    return refuse("the privacy code does not match its recorded hashes ($vwhy); restore it with "
-                . 'cwf-manage update, or find out why it differs') unless $vok;
-    my $foreign = CWF::Privacy::foreign_scanner($root, $install);
-    return refuse($foreign) if defined $foreign;
-    my $state = CWF::Privacy::scanner_state($root);
-    return refuse("the privacy scanner is broken: $state->{why}") if $state->{state} eq 'broken';
-    return refuse('no privacy scanner is configured, so there is nothing to baseline')
-        unless $state->{state} eq 'configured';
-    my $path = "$root/.privgrep-allow";
-    my ($before, $why) = read_bytes($path);
-    return refuse("the acceptance record cannot be read ($why)") unless defined $before || $why eq 'absent';
-    my ($had_lines, $hwhy) = CWF::Privacy::acceptance_lines($before);
-    return refuse(".privgrep-allow cannot be read: $hwhy") unless $had_lines;
-    my %had = map { $_ => 1 } @$had_lines;
-    my ($out, $code) = capture_cmd({ chdir => $root, stderr => 'inherit' },
-                                   @{ $state->{argv} }, 'baseline');
-    my ($after) = read_bytes($path);
-    my ($after_lines, $awhy) = CWF::Privacy::acceptance_lines($after);
-    my @added = grep { !$had{$_} } @{ $after_lines || [] };
-    my $restore = sub {
-        my $ok = eval {
-            if (defined $before) { write_bytes($path, $before, mode => 'preserve') }
-            elsif (-e $path)     { unlink $path or die "$!\n" }
-            1;
-        };
-        return $ok ? '' : ' (and the record could not be put back: restore .privgrep-allow by hand)';
-    };
-    if ($code == 2 || $code < 0) {
-        return refuse('the scanner\'s baseline failed; nothing was recorded' . $restore->());
+    my ($root, $state) = @_;
+    # The scan applies the record, so what it finds is what no entry holds.
+    my $r = CWF::Privacy::scan($root, $state, 'tree');
+    return refuse($r->{broken}) unless $r->{ran};
+    my $can = sub { return $_[0]{kind} ne 'clear' && defined $_[0]{once} };
+    my @left = grep { !$can->($_) } @{ $r->{findings} };
+    print_left(@left);
+    print "$PROG: the findings above marked `not baselined` must be fixed, not accepted here\n" if @left;
+    my (@lines, $list);
+    for my $n (@{ CWF::Privacy::note_findings([grep { $can->($_) } @{ $r->{findings} }]) }) {
+        push @lines, CWF::Privacy::note_entries($n, $ONCE, 'baseline');
+        $list .= shown({ choice => $ONCE, reason => 'baseline' }, $n);
     }
-    return refuse(".privgrep-allow no longer parses after the baseline ($awhy); nothing was "
-                . 'recorded' . $restore->()) unless $after_lines;
-    print_baseline_output($out);
-    print "$PROG: the findings above marked `not baselined` must be fixed, not accepted\n" if $code == 1;
-    unless (@added) {
+    unless (@lines) {
         print "$PROG: no new entries to accept\n";
-        return $code == 1 ? 1 : 0;
+        return @left ? 1 : 0;
     }
-    # What is confirmed is exactly what will be recorded: the lines the
-    # baseline added, read back from the record, not the scanner's account.
-    my @wide = grep { all_paths((split /\t/)[1]) } @added;
-    return refuse(scalar(@wide) . ' added entries would accept a finding on every path; nothing '
-                . 'was recorded' . $restore->()) if @wide;
-    my $list = join '', map { my ($id, $glob, $reason) = split /\t/, $_, 3;
-                              '  id ' . display($id) . ' in ' . display($glob) . ': '
-                            . display($reason) . "\n" } @added;
-    $why = confirm(scalar(@added) . " entries were appended to .privgrep-allow:\n$list",
-                   'accept ' . scalar(@added));
-    if (length $why) {
-        return refuse("$why; the record is put back as it was" . $restore->());
-    }
-    my ($ok, $rwhy) = CWF::Privacy::record_acceptance($root, \@added, record => 0);
-    return refuse("nothing more was recorded: $rwhy") unless $ok;
-    print "$PROG: recorded and staged " . scalar(@added) . " entries; you may edit their reasons "
-        . "in .privgrep-allow before committing\n";
-    return $code == 1 ? 1 : 0;
+    my $why = confirm($list, scalar @lines);
+    return refuse($why) if length $why;
+    return record($root, \@lines, $list) || (@left ? 1 : 0);
 }
 
-# '' when the owner typed $want at the terminal, else why not. The stdin test
-# is friction, not a control: it keeps an agent's run from prompting.
+# '' when the owner confirmed the list at the terminal, else why not.
 sub confirm {
-    my ($shown, $want) = @_;
-    my $remedy = "run $PROG yourself, in your own terminal";
-    return "the owner confirms this by typing at a terminal, and stdin is not one: $remedy"
-        unless -t STDIN;
-    my ($no, $phrase) = confirm_typed("${shown}Type '$want' to record it: ", $want);
-    return '' unless defined $no;
-    return $no eq 'mismatch' ? "$phrase; nothing was recorded" : "$phrase: $remedy";
+    my ($list, $n) = @_;
+    my ($no, $phrase) = confirm_typed("\nThis will be recorded:\n${list}Type 'accept $n' to record it: ", "accept $n");
+    return defined $no ? "$phrase; nothing was recorded" : '';
 }

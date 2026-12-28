@@ -10,6 +10,8 @@ use Test::More;
 use File::Temp qw(tempdir);
 use Cwd ();
 use CWFTest::Fixtures qw(write_file run_cmd isolate_git);
+use CWFTest::PrivacyFixtures qw(trust_ledger);
+use CWF::Privacy ();
 use CWF::Seal ();
 CWFTest::Fixtures::tap_utf8();
 use CWF::TaskState ();
@@ -257,6 +259,71 @@ subtest 'the judgement at a commit (Task 333)' => sub {
     write_file($a, $plan);
     write_file($b, $text);
     git('commit', '-qam', 'as it was');
+};
+
+subtest '347 TC-19: an acceptance the owner adds is not work to review' => sub {
+    local $CWF::ReportPreserve::HOME_OF = sub { $home };
+    trust_ledger($repo);
+    waive('g');
+    my $file = "$repo/.privgrep-allow";
+    my $id = '0123456789abcdef';
+    my @l = map { "$id\t$_.md\tgeneric" } 'a' .. 'e';
+    my $accept = sub { my ($ok, $why) = CWF::Privacy::record_acceptance($repo, [@_]); die $why unless $ok };
+    my $close  = sub { return CWF::Seal::closure($task, 'g', @_) };
+    my $both   = sub { write_file($file, $_[0]); git('add', '-f', '.privgrep-allow') };
+    $accept->($l[0]);
+    is_deeply([$close->()], [], 'the first a repository has: closes');
+    git('commit', '-qm', 'accepted');
+    is_deeply([$close->()], [], 'and once committed');
+    waive('g');
+    write_file($file, $l[0]);
+    git('commit', '-qam', 'no last line break');
+    waive('g');
+    $accept->(@l[0 .. 2]);
+    is_deeply([$close->()], [], 'after a record with no last line break: closes');
+    my $good = "$l[0]\n$l[1]\n$l[2]\n";
+    is(CWFTest::Fixtures::must_read_text($file), $good, 'the record is as expected');
+
+    my $refused = sub {
+        my ($name) = @_;
+        like(($close->())[0], qr/work changed.*\.privgrep-allow/, "$name: refused");
+    };
+    for my $c (['an entry the ledger lacks', "$good$l[3]\n"], ['another reason', "$l[0]\n$id\tb.md\tedited\n"],
+               ['a line twice', "$good$l[2]\n"], ['a comment', "$good# why\n"], ['a blank line', "$good\n"],
+               ['a removed line', "$l[1]\n$l[2]\n"], ['a changed line', "$id\ta.md\tother\n$l[1]\n"],
+               ['a longer last line', "$l[0] and more\n"], ['no last line break', "$l[0]\n$l[1]"]) {
+        $both->($c->[1]);
+        $refused->($c->[0]);
+    }
+    $both->($good);
+    chmod 0755, $file;
+    git('add', '-f', '.privgrep-allow');
+    $refused->('an executable file');
+    chmod 0644, $file;
+    $both->($good);
+    write_file($file, "$good$l[3]\n");
+    $refused->('a good staged copy with another on disk');
+    write_file($file, $good);
+    is_deeply([$close->()], [], 'and as it was: closes');
+    rename $file, "$home/allow" or die;
+    symlink "$home/allow", $file or die;
+    git('add', '-f', '.privgrep-allow');
+    $refused->('a link');
+    unlink $file;
+    $both->($good);
+
+    write_file("$repo/lib/x.pm", "347\n");
+    like(($close->())[0], qr/work changed.*lib\/x\.pm/, 'other work beside it: refused');
+    git('checkout', '--', 'lib/x.pm');
+    git('commit', '-qm', 'accepted more');
+    unlink "$repo/.claude/settings.json";
+    $refused->('an untrusted ledger');
+    is_deeply([$close->(past => 1)], [], 'a closure made earlier needs no ledger');
+    trust_ledger($repo);
+    git('rm', '-q', '--cached', '.privgrep-allow');
+    unlink $file;
+    git('commit', '-qm', 'gone');
+    $refused->('the whole record removed');
 };
 
 chdir $orig;

@@ -31,8 +31,9 @@ MAP's agents are as below; what changes:
    exit 3 the round limit reached, exit 4 the rounds uncountable: stop and put the owner's
    choice; exit 4 with `round-limit-invalid`: fix `max_review_rounds`, then re-run; exit 5
    `privacy-ask` and exit 6 `privacy-stop`: the [privacy step](../glossary.md#privacy-step)
-   opened no round, so put each listed finding to the owner, or report the listed files,
-   then re-run; `uncommitted`: commit the plan with `cwf-seal work <num> <letter>
+   opened no round, so put each listed finding to the owner ([Putting a privacy finding to
+   the owner](security-review.md#putting-a-privacy-finding-to-the-owner)), or report the
+   listed files, then re-run; `uncommitted`: commit the plan with `cwf-seal work <num> <letter>
    --co-developed-by='<Model> <model-id>'`, then re-run). Its `.out`
    is every reviewer's `{changeset_file}`, in place of
    `plan_change_committed`/`plan_change_worktree`; each `prior_round_lens_review[<lens>]: …`
@@ -876,7 +877,9 @@ weight says so, as there. For example:
 ```
 
 A finding declined as not real restates the reviewer's grade as its weight, as the
-second line does. A privacy line needs no weight; `raised` and `backlog` lines keep the
+second line does. A privacy line needs no weight, and like the report it answers it
+neither quotes the private text nor restates the fact it gives away: say what was done
+("the line is removed"). `raised` and `backlog` lines keep the
 plain `- <lens>-<n>: <verb> — <why>` form. Every line, `applied` included, is written
 **before** its flag is recorded: the flag helper warns when an `applied` or `declined`
 line has no weight, and re-running it once the line is written replaces the flag.

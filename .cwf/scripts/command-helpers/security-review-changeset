@@ -682,9 +682,10 @@ my @untracked = $seal_ctx ? () : list_untracked_files();
     print {*STDERR} "privacy: $_\n" for @{ $step->{notes} || [] };
     if ($step->{exit}) {
         print {*STDERR} map { "privacy: $_\n" } @{ $step->{lines} };
+        print {*STDERR} map { "$_\n" } CWF::Privacy::ask_lines($wt_top, $step->{ask}) if $step->{exit} == 5;
         print {*STDERR} $step->{exit} == 5
-            ? "$PROG: privacy-ask: put each finding above to the owner, record the answer, "
-            . "then run this again; no review round is opened\n"
+            ? "$PROG: privacy-ask: put each finding above to the owner, commit the answer with "
+            . "cwf-seal work, then run this again; no review round is opened\n"
             : "$PROG: privacy-stop: the files above need the owner; no review round is opened\n";
         exit $step->{exit};
     }

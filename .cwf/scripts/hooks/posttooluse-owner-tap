@@ -1,15 +1,17 @@
 #!/usr/bin/env perl
 #
 # posttooluse-owner-tap — run the command a question showed, once the owner has
-# answered it Yes (Task 339)
+# answered it Yes (Task 339), or record their answers to questions about privacy
+# findings, with cwf-privacy-accept (Task 347)
 #
 # CWF::ToolCheck::Plugin::OwnerTap says which questions and commands qualify. It
 # checked the question before the owner saw it, and is asked again here, because
 # the harness lets a question through when that check is killed or not registered.
 #
 # POSTURE: anything not recognised runs nothing. An ordinary question, and any
-# answer but Yes, is passed over in silence: the harness already gives the agent
-# the answer, and posttooluse-owner-question-stop deals with no answer.
+# answer but Yes (or one that accepts a finding), is passed over in silence: the
+# harness already gives the agent the answer, and posttooluse-owner-question-stop
+# deals with no answer.
 #
 # The agent must not start this itself, with an answer it made up: TrustFiles
 # denies a Bash call that names it, and cwf-claude-settings-merge grants it nothing.
@@ -41,50 +43,91 @@ my $CONTROL = 'Run `.cwf/scripts/command-helpers/workflow-manager control` to se
 my $FAILED = '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":'
            . '"The CwF hook that acts on the answer to a question failed. If the question showed a command '
            . 'and the owner answered Yes, that command may or may not have run: claim neither. '
-           . $CONTROL . '."}}';
+           . $CONTROL . '. If it was about a privacy finding, the answer may or may not be recorded: the owner '
+           . 'gives it again with .cwf/scripts/command-helpers/cwf-privacy-accept in their own terminal."}}';
 
 sub nothing_ran { return "The owner answered Yes, but nothing ran: $_[0]" }
+
+my $ACCEPT = '.cwf/scripts/command-helpers/cwf-privacy-accept';
+my $TYPED  = "The owner can answer in their own terminal instead:\n! $ACCEPT";
+sub not_recorded { return "Nothing was recorded for any privacy finding: $_[0]\n$TYPED" }
+
+# The answers to questions about privacy findings: the text for the agent, or undef.
+sub findings {
+    my ($tap, $resp) = @_;
+    my $answers = $resp->{answers};
+    my @given   = grep { defined && !ref } values %$answers;
+    return undef unless grep { CWF::ToolCheck::Plugin::OwnerTap::is_accepting($_) } @given;
+    return not_recorded($tap->{why}) if $tap->{why};
+    my $odd = odd($resp);
+    return not_recorded($odd) if defined $odd;
+    my @found = @{ $tap->{findings} };
+    return not_recorded('there must be one answer to each question that was asked.')
+        if keys %$answers != @found || grep { !exists $answers->{ $_->{question} } } @found;
+    return not_recorded('an answer is in the owner\'s own words. Read it as their message, then ask again if a '
+                      . 'decision is still needed.')
+        if @given != @found || grep { $_ ne 'No' && !CWF::ToolCheck::Plugin::OwnerTap::is_accepting($_) } @given;
+    my @accepted = grep { $_->{choice} ne 'No' }
+                   map { +{ id => $_->{id}, reason => $_->{reason}, fixed => $_->{fixed},
+                            choice => $answers->{ $_->{question} } } } @found;
+    my ($failed, $text) = capture({ stdin => JSON::PP->new->ascii->encode(\@accepted) }, $ACCEPT, '--tap');
+    return "The owner answered, and CwF recorded it. The output:\n$text" unless defined $failed;
+    return "The owner answered, but CwF did not finish recording it. $failed The output:\n$text\nNothing takes "
+         . "effect until all of an answer is written, and giving it again completes it. $TYPED";
+}
+
+# Why a response is not a plain set of answers, or undef.
+sub odd {
+    my ($resp) = @_;
+    my %known = map { $_ => 1 } qw(questions answers annotations);
+    return 'the answer came with something CwF does not recognise.' if grep { !$known{$_} } keys %$resp;
+    my $notes = $resp->{annotations};
+    return 'the owner added a note. Read it as their message, then ask again if a decision is still needed.'
+        if defined $notes && !(ref $notes eq 'HASH' && !%$notes);
+    return undef;
+}
 
 # The text for the agent, or undef for silence.
 sub act {
     my ($data) = @_;
     return undef unless ref $data eq 'HASH' && ($data->{tool_name} // '') eq 'AskUserQuestion';
     my $questions = ref $data->{tool_input} eq 'HASH' ? $data->{tool_input}{questions} : undef;
-    my $tap = CWF::ToolCheck::Plugin::OwnerTap::check($questions) or return undef;
-
     my $resp = $data->{tool_response};
     return undef unless CWF::IO::is_answered($resp);
+    my $tap = CWF::ToolCheck::Plugin::OwnerTap::check($questions, "$FindBin::Bin/../../..") or return undef;
     my $answers = $resp->{answers};
+    return findings($tap, $resp) if $tap->{findings};
     return undef unless grep { defined && !ref && $_ eq 'Yes' } values %$answers;
 
     return nothing_ran($tap->{why}) if $tap->{why};
-    my %known = map { $_ => 1 } qw(questions answers annotations);
-    return nothing_ran('the answer came with something CwF does not recognise.')
-        if grep { !$known{$_} } keys %$resp;
     return nothing_ran('there must be one answer, to the question that was asked.')
         unless keys %$answers == 1 && exists $answers->{ $questions->[0]{question} };
-    my $notes = $resp->{annotations};
-    return nothing_ran('the owner added a note. Read it as their message, then ask again if a decision is still needed.')
-        if defined $notes && !(ref $notes eq 'HASH' && !%$notes);
+    my $odd = odd($resp);
+    return nothing_ran($odd) if defined $odd;
 
     return run(@{ $tap->{argv} });
 }
 
-sub run {
-    my (@argv) = @_;
+# Run a command within the limit: (why it failed, or undef; its output, bounded).
+sub capture {
+    my ($opt, @argv) = @_;
     my ($out, $code, $detail) = CWF::IO::capture_cmd(
-        { chdir => "$FindBin::Bin/../../..", env => { CWF_OWNER_TAP => 1 }, stderr => 'merge',
-          timeout => TIME_LIMIT }, @argv);
+        { chdir => "$FindBin::Bin/../../..", stderr => 'merge', timeout => TIME_LIMIT, %$opt }, @argv);
     # display() escapes what decode_text would die on, line breaks included.
     my $text = join '', map { my $nl = s/\n\z// ? "\n" : ''; CWF::IO::display($_) . $nl } split /^/, $out;
     $text = "[cut: only the end is shown]\n" . substr($text, -(MAX_OUTPUT)) if length $text > MAX_OUTPUT;
+    return (undef, $text) if $code == 0;
+    return ($code > 0                    ? "It failed, with exit code $code."
+          : ($detail // '') eq 'timeout' ? 'It was stopped after ' . TIME_LIMIT . ' seconds.'
+          :                                'It could not be started, or was killed.', $text);
+}
 
+sub run {
+    my (@argv) = @_;
+    my ($failed, $text) = capture({ env => { CWF_OWNER_TAP => 1 } }, @argv);
     my $said = "The owner answered Yes, and CwF ran: @argv\n";
-    return $said . "Exit code 0. Its output:\n$text" if $code == 0;
-    $said .= $code > 0                        ? "It failed, with exit code $code."
-           : ($detail // '') eq 'timeout'     ? 'It was stopped after ' . TIME_LIMIT . ' seconds.'
-           :                                    'It could not be started, or was killed.';
-    return "$said Its output:\n$text\n$CONTROL. If the command is still needed, the owner can type it in "
+    return $said . "Exit code 0. Its output:\n$text" unless defined $failed;
+    return "$said$failed Its output:\n$text\n$CONTROL. If the command is still needed, the owner can type it in "
          . "their own terminal:\n! @argv";
 }
 

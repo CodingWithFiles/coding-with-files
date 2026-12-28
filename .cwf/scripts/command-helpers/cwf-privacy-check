@@ -23,12 +23,14 @@
 #       outright: a session could have written the ledger, and could answer a
 #       terminal prompt through a terminal of its own (owner decision). The
 #       route is to make the ledger trusted (enable the sandbox, run
-#       cwf-claude-settings-merge), then `! cwf-privacy-accept`;
+#       cwf-claude-settings-merge);
 #       a staged acceptance record that does not parse;
 #       a staged privacy block in the project config that does not parse, or
 #       that lowers privacy.scanner or drops privacy.required;
 #     and any finding, except one inside an intact preserved report, which is
 #     reported and left for the history rewrite (FR1d).
+# With the refusal of a finding for the owner to judge it prints the question to
+# put, and leaves the note an answer is checked against (CWF::Privacy).
 # No output holds a term: findings are re-rendered from the scanner's fields.
 #
 # Exit: 0 clean, 1 refused (findings or a core refusal), 2 broken or a usage
@@ -83,7 +85,7 @@ sub main {
         return 0;
     }
     return fix_tree($root) if $fix_tree;
-    my @refusals;
+    my (@refusals, @open);
     if ($staged) {
         my ($core, $cwhy) = core_refusals($root);
         return broken($cwhy) unless $core;
@@ -101,14 +103,15 @@ sub main {
             }
         }
         push @refusals, CWF::Privacy::finding_line($f);
+        push @open, $f;
     }
     unless (@refusals) {
         print 'privacy: ' . ($staged ? 'the staged changes are' : 'the commit message is') . " clean\n";
         return 0;
     }
     print {*STDERR} "$PROG: refused:\n", map { "  $_\n" } @refusals;
-    print {*STDERR} "$PROG: fix each one; a generic finding the owner may accept with "
-                  . "cwf-privacy-accept, in their own terminal\n";
+    print {*STDERR} "$PROG: fix each one, or put it to the owner if the question for it is below\n",
+                    map { "$_\n" } CWF::Privacy::ask_lines($root, \@open);
     return 1;
 }
 
@@ -125,7 +128,7 @@ sub core_refusals {
     print 'privacy: an accepted entry is added: ' . CWF::Privacy::acceptance_shown($_) . "\n"
         for @{ $add->{vouched} };
     push @out, map { "$ALLOW: the added entry " . CWF::Privacy::acceptance_shown($_)
-                     . unvouched_why($add) } @{ $add->{unvouched} };
+                     . CWF::Privacy::unvouched_why($add) } @{ $add->{unvouched} };
     # A staged privacy block that is weaker than the committed one.
     # Both copies are checked as the settings reader checks them, so a staged
     # block the scanner would refuse after the commit is refused before it.
@@ -146,17 +149,6 @@ sub core_refusals {
             if $old->{required} && !$new->{required};
     }
     return (\@out);
-}
-
-# Why an added acceptance line is not vouched for, and the route.
-sub unvouched_why {
-    # With the sandbox off or the file-tool denies missing, a session could
-    # have written the ledger itself, so no addition is vouched for.
-    return ' cannot be vouched for: the acceptance ledger is not trusted here (the sandbox is '
-         . 'off, or the file-tool denies are missing); enable the sandbox and run '
-         . 'cwf-claude-settings-merge, then the owner adds it with `! cwf-privacy-accept`'
-        if $_[0]{untrusted};
-    return ' is not in the owner\'s acceptance ledger; the owner adds it with cwf-privacy-accept';
 }
 
 # The clean-up (FR4): the privacy step run over the tracked tree, so it fixes

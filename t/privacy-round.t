@@ -64,6 +64,7 @@ subtest 'TC-3.1: the privacy step fixes clear findings and lists the rest' => su
     is($step->{exit}, 5, 'an in-token term: put to the owner (exit 5)');
     like(join("\n", @{ $step->{lines} }), qr/tok\.md:1: core\/private-term-in-token/, 'named by rule');
     unlike(join("\n", @{ $step->{lines} }), qr/\Q$TERM\E/, 'no line holds the term');
+    is_deeply([map { $_->{place} } @{ $step->{ask} }], ['tok.md'], 'and it is handed on to be asked about');
     is(must_read_text("$repo/tok.md"), "the x${TERM}y token\n", 'and it is not replaced');
 
     write_file("$repo/tracked.md", "on $TERM\n");

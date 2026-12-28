@@ -171,6 +171,10 @@ single copy; agent bodies link here rather than restating it.
 
 ### Layout
 
+**A made-up home path** in your report takes the form `/home/<user>` or
+`C:\Users\<user>`, brackets included: the privacy scanner passes over it. A made-up
+user name in its place stops the round until the owner has judged it.
+
 Write your reasoning as prose first: what you checked, what you
 concluded, and the numbered specifics of each finding with the location
 it derives from. Then close with **exactly one** fenced `cwf-review`
@@ -263,6 +267,12 @@ summary naming `FR5`, `§ 3.2`, or "the second finding" is not.
   strictly-earlier letter bound` — dense, and unresolvable a phase later.
 - ✓ `excluding template stubs would turn a supplying reason code into an omitting
   one — under-supply risk`
+
+**A privacy report is the exception**: its summary names the kind of knowledge, never
+the text or the fact it gives away, since the report is committed and outlives the fix.
+
+- ✗ a summary that says which company an internal address belongs to
+- ✓ `one line names an internal host that tells a reader who runs the service`
 
 The byte layer is re-applied by the helper at assembly, not only at capture,
 because your bytes do not reach it directly: they are transcribed into a wf file

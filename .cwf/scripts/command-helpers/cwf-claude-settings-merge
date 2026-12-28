@@ -129,8 +129,7 @@ my $HELPER_DIR = '.cwf/scripts/command-helpers';
 # The privacy owner routes (Task 317) are here for the same reason: each writes
 # what only the owner may decide (an acceptance, the ledger, a discarded round,
 # a rewritten history), so each always prompts. cwf-privgrep is run by
-# CWF::Privacy, never by an agent directly: its `baseline` writes the
-# acceptance record.
+# CWF::Privacy, never by an agent directly.
 #
 # posttooluse-owner-tap runs a command on the owner's answer, which it reads from
 # its input (Task 339). It is registered as a hook all the same.

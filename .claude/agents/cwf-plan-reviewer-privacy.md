@@ -67,7 +67,9 @@ must not look for it.
 
 Every privacy finding is ambiguous: the owner decides whether it is generic or
 private. Name where it is and what kind of knowledge it is. **Never quote the
-suspected private text itself.**
+suspected private text, and never restate the fact it gives away**, in a
+finding, your reasoning or your summary: describe its kind ("a person's full
+name", "an internal host name"). Your report is committed, and outlives the fix.
 
 ## Report contract
 

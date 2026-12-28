@@ -19,6 +19,8 @@ use Cwd ();
 use Digest::SHA ();
 use CWFTest::Fixtures qw(write_file must_read_text run_cmd isolate_git);
 use CWFTest::GitHooks qw(install_dispatcher write_hashes copy_tree);
+use CWFTest::PrivacyFixtures qw(trust_ledger);
+use CWF::Privacy ();
 use CWF::ReportPreserve ();
 use CWF::Seal ();
 use CWF::TaskState ();
@@ -513,6 +515,39 @@ subtest 'TC-18 to TC-21: the squash' => sub {
     accepted('a planted directory elsewhere', '-m', 'docs');
     git('add', $T);
     refused($none, 'a planted directory does not switch the check off', '-m', 'Task 7: X');
+};
+
+subtest '347 TC-19, TC-20: a squash or checkpoint that carries an added acceptance' => sub {
+    local $CWF::ReportPreserve::HOME_OF = sub { $home };
+    my $line = "0123456789abcdef\t:message:0123456789abcdef\tgeneric";
+    for my $version ('2.2', '2.1') {
+        ready($version);
+        trust_ledger($repo);
+        write_file("$repo/.privgrep-allow", "$line forged\n");
+        git('add', '.privgrep-allow');
+        refused(qr/refusing to squash task 7/, "$version: an entry the ledger lacks", '-m', 'Task 7: X');
+        unlink "$repo/.privgrep-allow";
+        git('rm', '-q', '--cached', '.privgrep-allow');
+        my ($ok, $why) = CWF::Privacy::record_acceptance($repo, [$line]);
+        ok($ok, "$version: the owner accepts the message") or diag $why;
+        accepted("$version: the squash with it", '-m', 'Task 7: X');
+        next unless $version eq '2.2';
+        my $later = sub { CWF::Seal::verify_squash($repo, head(), undef, past => 1) };
+        is($later->(), undef, 'and it verifies later');
+        # As with the hooks off: no check at the commit, so the next start is the last to see it.
+        write_file("$repo/.privgrep-allow", "$line\nfedcba9876543210\t**\tforged\n");
+        git('add', '.privgrep-allow');
+        git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '--amend', '--no-edit');
+        like($later->(), qr/an acceptance that the owner's ledger does not hold/, 'a forged entry in it does not');
+        git('reset', '-q', '--hard', 'HEAD@{1}');
+        is($later->(), undef, 'the same squash without it does');
+    }
+    repo();
+    trust_ledger($repo);
+    waive('f');
+    CWF::Privacy::record_acceptance($repo, [$line]);
+    accepted('a checkpoint with it', '-m', $CP);
+    reads_closed('f', 'the checkpoint');
 };
 
 subtest 'TC-22: squashes and merges left alone' => sub {

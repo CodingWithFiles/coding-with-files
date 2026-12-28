@@ -673,9 +673,12 @@ artefact), so CwF and your project can each run hooks without replacing the othe
   `pre-commit.d/15-cwf-privacy` and `commit-msg.d/15-cwf-privacy` run the privacy
   check (`cwf-privacy-check`) on the staged changes and on the commit message, when a
   privacy scanner is configured; with none they pass. A refusal names each finding
-  and its fix. A finding that is generic is yours to accept, in your own terminal,
-  with `cwf-privacy-accept` (`! cwf-privacy-accept …` from Claude Code), which
-  records it in `.privgrep-allow` and in this repository's ledger under `~/.cwf/privacy/`
+  and its fix. A finding that is generic is yours to accept. In Claude Code the agent asks
+  you, and your answer is the acceptance: `Always fine` (in every file and commit message),
+  `Just this once` (this file, or this one commit message) or `No`. Elsewhere, run
+  `.cwf/scripts/command-helpers/cwf-privacy-accept` in your own terminal after the refusal:
+  it goes through the findings, shows the whole list, and you confirm it once. Either
+  way the answer is recorded in `.privgrep-allow` and in this repository's ledger under `~/.cwf/privacy/`
   (one directory per repository, named as Claude Code names its project directories).
   `cwf-privacy-accept --revoke=<id>` takes an acceptance back out of that ledger.
   `commit-msg.d/16-cwf-closure` runs the closure gate (`cwf-commit-closure-check`): it
