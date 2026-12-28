@@ -860,6 +860,31 @@ for my $c (['unusable config', "{ SECRET\e\n", qr/cwf-project\.json is not valid
         like($err, qr/is held at/, '318 FR2: and the session is told');
     }
 
+    # Task 348: a reviewer from an earlier run is resumed under the current one.
+    # The real start hook writes its second line; the launch line still decides,
+    # and the other reviewers' attribution is untouched.
+    {
+        my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1);
+        my $earlier = sprintf('%d-%d-abcdef02', time - 600, $$);
+        $archive->($parent, $earlier);
+        plant_ledger($parent, 'agent-1', $earlier);
+        my $start = "$FindBin::Bin/../.cwf/scripts/hooks/subagentstart-changeset-review-ledger";
+        for my $who (['agent-1', 'security'], ['agent-2', 'robustness']) {
+            CWFTest::Fixtures::run_cmd({ chdir => $root, stdin => payload(
+                hook_event_name => 'SubagentStart', agent_id => $who->[0],
+                agent_type => "cwf-$who->[1]-reviewer-changeset", message => '') }, $start);
+        }
+        is(scalar(() = read_file("$parent/review-run-ledger") =~ /^agent_id=agent-1 /mg), 2,
+           '348: the resume added a second line');
+        run_hook(payload(message => $REPORT), $root);
+        run_hook(payload(message => $REPORT, agent_id => 'agent-2',
+                         agent_type => 'cwf-robustness-reviewer-changeset'), $root);
+        ok(!-e target_of($leaf), '348: the resumed reviewer does not enter the current round');
+        is(read_file($held_of->($parent, $earlier)), $REPORT, '348: its report is held under its launch run');
+        is(read_file(target_of($leaf, 'robustness')), $REPORT, '348: a reviewer of the current round is captured');
+        ok(!(grep { /attribution unavailable/ } log_lines($root)), '348: and the ledger was readable throughout');
+    }
+
     # AC4 (NFR3): one membership answer. Capture decides; classify and the held
     # list read its result, so with one marker, ledger and clock they agree.
     {

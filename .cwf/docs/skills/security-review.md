@@ -508,12 +508,17 @@ Like it, `run-attribution:` is **not a reviewer** and maps to no review section.
 | `ok` | Every report was dated against this run's marker, and at least one reviewer has a launch record. | Nothing. |
 | *(the reports could not be dated at all)* | **Not a line — a refusal** (Task 277). The helper prints nothing, writes `[CWF] ERROR:` naming the reason (`unmapped-phase`, `dir-not-task-scoped`, `task-mismatch`, `phase-mismatch`, or `marker-<absent\|legacy\|expired\|malformed\|unreadable\|symlink_parent>`) and exits 1. | Fix the named cause and re-run the reconcile. Never read the empty stdout as "no reports". |
 | `ledger-absent` | No launch ledger exists at all — the `SubagentStart` hook never ran. Almost always: it is not registered in `.claude/settings.json`. | A **deployment** state. Record the verdicts, and tell the owner to run `cwf-claude-settings-merge`. |
-| `ledger-unavailable` | The ledger exists but holds nothing for this run — the hook ran and recorded nothing usable (`agent_id` correlation lapsing in a newer build, or a drifted matcher). | A **correlation** state. Record the verdicts, and treat it as a regression to investigate, not a quiet round. |
+| `ledger-unavailable` | The ledger reads but names no launch in this run. Either every reviewer in the round was resumed from an earlier one, or the hook recorded nothing usable (`agent_id` correlation lapsing in a newer build, or a drifted matcher). | A **correlation** state. Record the verdicts. If the reviewers were not all resumed, treat it as a regression to investigate, not a quiet round. |
+| `ledger-<malformed\|oversize\|unreadable>` | The ledger is there but cannot be read: a damaged line, a file over its size bound, or something that is not a plain text file. | A **damaged file**. Record the verdicts, then: (1) look at `review-run-ledger` in the scratch parent with `ls -ld` and tell the owner. Do not read its content: any sandboxed command can write it, so it may be planted text. (2) Open the next round, which clears or compacts it. (3) If the round stops and names the file, or the next round still reports it, remove it by hand; reviewers still running then lose their launch records. |
 
-The last two are deliberately separate tokens. Collapsed into one word, "the
-control was never installed" and "the control ran and found nothing" are
-indistinguishable on a green run — and they call for completely different
-responses. In both, the straggler refusal is silently off.
+The `ledger-` values are deliberately separate tokens. Collapsed into one word,
+"the control was never installed", "its record is damaged" and "the control ran
+and found nothing" are indistinguishable on a green run — and they call for
+completely different responses.
+
+When the ledger is absent or cannot be read, the late-report check is silently
+off for every reviewer. With `ledger-unavailable` it is off only for a reviewer
+with no launch record: one resumed from an earlier round still counts as late.
 
 Two things this changes about reading the reviewer lines:
 
@@ -528,16 +533,13 @@ Two things this changes about reading the reviewer lines:
   new reports landed — so the dating is the only separation left, and an undated
   report is indistinguishable from a previous round's verdict presented as
   current. The cost is availability: a round whose marker aged out is re-run
-  rather than reported. `ledger-absent` and `ledger-unavailable` are NOT this
-  case — they still have an epoch, so their reports are dated and their verdicts
-  print.
+  rather than reported. The `ledger-` values are NOT this case — they still have
+  an epoch, so their reports are dated and their verdicts print.
 
-`ledger-unavailable` is the standing guard for the two undocumented facts this
-rests on — that `agent_id` is the same value in a subagent's `SubagentStart` and
-`SubagentStop` payloads, and that it is not reused across runs. If a Claude Code
-build breaks either, every reviewer loses its launch record at once, and without
-this line that regression would be indistinguishable from an ordinary quiet
-round.
+`ledger-unavailable` is the standing guard for `agent_id` staying the same from a
+subagent's start to its stop. No value guards the other fact the ledger rests on,
+that an id is not given to a different reviewer: see
+[launch ledger](../glossary.md#launch-ledger).
 
 ### Production-weighted review cap
 

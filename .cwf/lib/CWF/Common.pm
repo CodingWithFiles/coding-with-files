@@ -797,9 +797,9 @@ our %RUN_MARKER = (
 );
 
 # One ledger for both families, not one each. An `agent_id` identifies a single
-# subagent launch, so entries cannot collide across families; and compaction is
-# by each entry's own run epoch, which is family-agnostic. Two files would need
-# two sweeps and could disagree about which one holds a given id.
+# subagent, so entries cannot collide across families; and compaction is
+# by run epoch, which is family-agnostic. Two files would need two sweeps and
+# could disagree about which one holds a given id.
 my $RUN_LEDGER_BASENAME = 'review-run-ledger';
 # The ledger's lock (Task 318): the launch hook appends under it shared,
 # compaction rewrites under it exclusive.
@@ -818,7 +818,8 @@ use constant RUN_MARKER_TTL => 7200;
 
 # How long run state is kept, in seconds (Task 318): ledger lines, capture-record
 # lines and run directories (archived markers and held reports) are dropped by
-# the run boundary once their run id's epoch is older than this, never sooner.
+# the run boundary once their run id's epoch is older than this, never sooner; a
+# reviewer's ledger lines only once all of them are (Task 348).
 # Assumption: the longest realistic gap between a round and its refresh is a
 # weekend away from a session; past that, a new round is the cheaper recovery.
 use constant REVIEW_RETENTION => 72 * 60 * 60;
@@ -1465,9 +1466,9 @@ sub ledger_entry_text {
 #   {not_a_repo, absent, symlink_parent, mkdir_failed, unreadable, oversize,
 #    malformed}.
 #
-# A DUPLICATE agent_id IS `malformed` for the whole file, matching the marker's
-# repeated-key rule and for the same reason: the ledger is append-only, so
-# appending a second line for an id already present is the cheapest in-place
+# THE FIRST LINE FOR AN agent_id STANDS; later ones are checked and ignored
+# (Task 348). A resumed reviewer starts again under its own id, so a second line
+# is ordinary. The ledger is append-only, so a second line is also the cheapest
 # identity swap available, and "last one wins" would honour it.
 sub read_ledger {
     my ($path) = @_;
@@ -1495,7 +1496,7 @@ sub read_ledger {
         my ($id, $run) = ($1, $2);
         return wantarray ? (undef, 'malformed') : undef unless $id  =~ $AGENT_ID_RE;
         return wantarray ? (undef, 'malformed') : undef unless $run =~ $RUN_ID_RE;
-        return wantarray ? (undef, 'malformed') : undef if exists $entries{$id};
+        next if exists $entries{$id};
         $entries{$id} = { run => $run, epoch => $1 + 0 };
     }
     return wantarray ? (\%entries, undef) : \%entries;
@@ -1680,14 +1681,12 @@ sub free_text_refusal_is_content {
 # `run=… phase=… reviewer=… sha256=…` BEFORE it writes the report, so a report
 # path whose bytes have no line for (run, phase, reviewer) was not written by it.
 #
-# WHY NOT THE LEDGER. Its grammar is one line per agent_id and a duplicate makes
-# the whole file `malformed`, which fails the straggler refusal OPEN; a capture
+# WHY NOT THE LEDGER. Only its first line for an agent_id counts, and a capture
 # writes up to twice per reviewer per run (create + upgrade).
 #
-# ONE FILE PER FAMILY, RESET TO EMPTY AT THAT FAMILY'S RUN BOUNDARY
-# (CWF::ArtefactHelpers::begin_review_run). Only the current run's lines are
-# ever read, so earlier runs' lines have no reader and need no compaction; and an
-# EMPTY file rather than none means a record missing mid-run is itself a signal.
+# ONE FILE PER FAMILY, COMPACTED BY RETENTION AT THAT FAMILY'S RUN BOUNDARY
+# (CWF::ArtefactHelpers::begin_review_run), which makes an EMPTY file rather than
+# leave none, so a record missing mid-run is itself a signal.
 #
 # THE DIGEST IS OVER THE OCTETS WRITTEN, and every verifier hashes raw file
 # bytes. Hashing text decoded through :encoding(UTF-8) would make every

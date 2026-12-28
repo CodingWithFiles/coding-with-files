@@ -887,6 +887,32 @@ subtest 'stage: lock retry, literal pathspec, ls-files confirmation' => sub {
         is(CWFTest::Fixtures::read_file($ledger), $text, 'nothing younger than retention dropped');
     };
 
+    # Task 348: dropping an aged launch line while its reviewer's resume line
+    # stays would turn the resume line into the launch.
+    subtest '348: compaction keeps or drops a reviewer whole' => sub {
+        my $aged   = sprintf('%d-1-abcdef01', $NOW - $RET - 1);
+        my $young  = sprintf('%d-1-abcdef02', $NOW - 60);
+        my $resumed = CWF::Common::ledger_entry_text('agent-r', $aged)
+                    . CWF::Common::ledger_entry_text('agent-r', $young);
+        my $gone    = CWF::Common::ledger_entry_text('agent-g', $aged) x 2;
+        my $filler  = join '', map { scalar CWF::Common::ledger_entry_text("agent-$_", $aged) } 1 .. 20;
+        for my $case (['readable', undef], ['oversize', 1000]) {
+            my ($what, $max) = @$case;
+            my ($base, $parent, $leaf) = $fresh->();
+            local $CWF::Common::SCRATCH_BASE = $base;
+            local $CWF::Common::RECORD_MAX_BYTES = $max // $CWF::Common::RECORD_MAX_BYTES;
+            my $ledger = scalar CWF::Common::run_ledger_path();
+            CWFTest::Fixtures::write_file($ledger, $gone . $filler . $resumed);
+            my (undef, $why) = CWF::Common::read_ledger($ledger);
+            is($why, $max ? 'oversize' : undef, "$what: the fixture reads as meant");
+            my ($log, $run, $err) = $boundary->($leaf);
+            ok($run, "$what: the boundary ran") or diag($err);
+            is(CWFTest::Fixtures::read_file($ledger), $resumed, "$what: only the resumed reviewer is left, whole");
+            is(scalar CWF::Common::read_ledger_entry($ledger, 'agent-r'), $aged,
+               "$what: and it still resolves to its launch run");
+        }
+    };
+
     subtest '318: a held lock skips compaction and logs it' => sub {
         my ($base, $parent, $leaf) = $fresh->();
         local $CWF::Common::SCRATCH_BASE = $base;

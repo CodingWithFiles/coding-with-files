@@ -55,7 +55,7 @@
 #                   .cwf/docs/skills/security-review.md § "The changeset context
 #                   block").
 #                   then one
-#                   `run-attribution: ok|ledger-absent|ledger-unavailable` line.
+#                   `run-attribution: ok|ledger-<reason>` line.
 #                   FOUR line shapes, not two. A `[CWF] WARNING:` goes to
 #                   stderr on zero matches, a per-file read failure (that file's
 #                   line is `error`), a report with no verdict (its cause, and what
@@ -68,11 +68,9 @@
 #                   `ok` means every report was dated against this run's marker.
 #                   There is no `unavailable` token: a round that cannot be dated
 #                   at all refuses instead (Task 277, see Exit).
-#                   `ledger-absent` means the
-#                   SubagentStart hook never ran (usually: not registered) and
-#                   `ledger-unavailable` means it ran but recorded nothing for
-#                   this run (correlation lapsed, or a drifted matcher). In both
-#                   the straggler refusal is silently off. A report NOT NEWER than
+#                   The `ledger-` values, their meanings and what to do are in
+#                   [Run attribution](../../docs/skills/security-review.md#run-attribution-run-attribution).
+#                   A report NOT NEWER than
 #                   the run epoch is not classified at all — it gets a `missing:`
 #                   line, because this reviewer produced nothing this round.
 #                   When there is no run epoch at all, nothing is printed and the
@@ -291,9 +289,8 @@ if (defined $dir) {
     # `ttl => 'exempt'`) did its own dating and is unaffected — classify_dir
     # returns `attribution => undef` for exactly those callers.
     #
-    # Every OTHER attribution shortfall keeps its existing non-fatal
-    # `run-attribution: unavailable (<reason>)` line below: `ledger-absent` and
-    # `ledger-unavailable` still have an epoch and still date their reports.
+    # A `ledger-` value is not this case: it still has an epoch, so its reports
+    # are dated and its line is printed below.
     if (!defined $res->{run_epoch}) {
         my $why = defined $res->{attribution} ? $res->{attribution} : 'unavailable (unknown)';
         warn "[CWF] ERROR: $PROG: cannot date the reports against this review run "
@@ -336,12 +333,9 @@ if (defined $dir) {
     # `changeset-context:` it is not a reviewer and maps to no review section.
     #
     # `ok` means the reports were dated against this run's marker and every one
-    # that survived is this round's. `unavailable (<reason>)` means they could
-    # not be dated — the verdicts above still stand, but nothing has been
-    # checked about their age. `ledger-absent` and `ledger-unavailable` are
-    # narrower and more alarming: the marker was fine, but no reviewer in this
-    # round has a launch record. They are separate tokens because they call for
-    # different responses — see CWF::SecurityReview::ledger_state.
+    # that survived is this round's. A `ledger-` value means the marker was fine
+    # but no reviewer has a launch record for this round — see
+    # CWF::SecurityReview::ledger_state.
     emit("run-attribution: $res->{attribution}")
         if defined $res->{attribution};
     finish($dir);

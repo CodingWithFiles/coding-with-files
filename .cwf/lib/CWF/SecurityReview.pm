@@ -316,33 +316,26 @@ sub run_attribution {
 # WHY A WHOLE-ROUND CHECK RATHER THAN N PER-REVIEWER ONES. This helper never
 # sees an `agent_id` — it reads files, not payloads — so it cannot ask whether a
 # particular reviewer was ledgered. What it CAN see is the state that matters
-# most: no entry for the current run means the SubagentStart hook did not
-# record anything, and without a line saying so that regression is
-# indistinguishable from an ordinary quiet round.
+# most: no entry for the current run means that no reviewer was launched in it
+# (all were resumed) or that the SubagentStart hook recorded nothing usable, and
+# without a line saying so that regression is indistinguishable from an ordinary
+# quiet round.
 #
-# TWO REFUSAL TOKENS, NOT ONE, and the distinction is the point. Three different
-# causes would otherwise arrive as the same word:
+# ONE TOKEN PER CAUSE, because each calls for a different response: a hook that
+# never ran, a file that cannot be read and a run with no launch in it must not
+# arrive as the same word. A failed read is `ledger-` and the reader's reason,
+# always a fixed token: a session reads this line, so nothing of the file or its
+# path may reach it. The values, their meanings and the remedies are the table in
+# [Run attribution](../../docs/skills/security-review.md#run-attribution-run-attribution).
 #
-#   `ledger-absent`      no ledger file exists. The hook never ran — almost
-#                        always because it is not registered in
-#                        .claude/settings.json. A DEPLOYMENT state.
-#   `ledger-unavailable` the file exists but holds nothing for this run. The
-#                        hook ran and produced nothing usable — `agent_id`
-#                        correlation lapsing in a newer build, or a drifted
-#                        matcher. A CORRELATION state.
-#
-# Collapsing them is the "a clean start looks identical to success"
-# anti-pattern: a reader of a green run could not tell "the control ran and
-# found nothing" from "the control was never installed", and those call for
-# completely different responses.
-#
-# Returns 'ok', 'ledger-absent' or 'ledger-unavailable'.
+# Returns 'ok', 'ledger-unavailable' (it reads, and has nothing for this run) or
+# "ledger-$reason".
 sub ledger_state {
     my ($run_epoch) = @_;
     my ($path, $perr) = run_ledger_path();
-    return 'ledger-absent' unless defined $path;
+    return "ledger-$perr" unless defined $path;
     my ($entries, $rerr) = read_ledger($path);
-    return 'ledger-absent' unless $entries;
+    return "ledger-$rerr" unless $entries;
     for my $id (keys %$entries) {
         return 'ok' if $entries->{$id}{epoch} == $run_epoch;
     }
@@ -380,8 +373,7 @@ sub ledger_state {
 #   { states  => [ [ $who, $state ], ... ],  # sorted by FILENAME, print order
 #     missing => [ $who, ... ],              # in @expect order
 #     run_epoch => $epoch | undef,
-#     attribution => 'ok' | 'ledger-absent' | 'ledger-unavailable'
-#                    | 'unavailable (<reason>)' | undef,
+#     attribution => a ledger_state value | 'unavailable (<reason>)' | undef,
 #     unreadable_dir => 1 | 0,
 #     source    => { $who => 'preserved' },  # the verdict came from the copy
 #     copy      => { $who => [$path, $octets] },  # ... read from here, as read;

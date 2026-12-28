@@ -382,8 +382,8 @@ sub unlink_guarded {
     return "cannot remove $what$path: $!";
 }
 
-# Drop ledger entries whose own run epoch is older than REVIEW_RETENTION (or
-# future-dated); keep the rest. Runs under the ledger lock held exclusive, so a
+# Drop the reviewers none of whose lines is within REVIEW_RETENTION; keep the
+# rest whole (see _compact_lines). Runs under the ledger lock held exclusive, so a
 # launch's append (shared) cannot land in the old inode and be lost: it waits,
 # or appends unlocked after its bound and logs that it may be. Returns undef on
 # success or a message.
@@ -421,10 +421,13 @@ sub _compact_ledger {
 }
 
 # Keep the lines of $path whose `run=` id's epoch is within REVIEW_RETENTION
-# of $now (and not future-dated); drop the rest. The caller holds the file's
-# lock exclusive. A line with no run id is dropped: neither file has any other
-# kind. Never drops a young line to meet $RECORD_MAX_BYTES: over it, the size is
-# logged. create => 1 makes an absent file empty (the capture record).
+# of $now (and not future-dated); drop the rest. A line that starts with an
+# `agent_id` (the ledger's) is kept while any line of that id is: dropping a
+# launch line alone would leave the reviewer's resume line to read as its launch
+# (Task 348). The caller holds the file's lock exclusive. A line with no run id is
+# dropped: neither file has any other kind. Never drops a young line to meet
+# $RECORD_MAX_BYTES: over it, the size is logged. create => 1 makes an absent file
+# empty (the capture record).
 # Returns undef on success or a message.
 sub _compact_lines {
     my ($path, $now, $log, $what, %opt) = @_;
@@ -441,16 +444,18 @@ sub _compact_lines {
             unless $why eq 'absent';
         $current = '';
     }
-    my $kept = '';
+    my (@lines, %live);
     for my $line (split /^/m, $current) {
         my ($run) = $line =~ /(?:\A|\s)run=(\S+)/;
         next unless CWF::Common::is_run_id($run);
         my ($epoch) = $run =~ /\A([0-9]+)-/;
         my $age = $now - $epoch;
-        next if $age > CWF::Common::REVIEW_RETENTION() || $age < 0;
+        my $key = $line =~ /\Aagent_id=(\S+)/ ? $1 : $line;
+        $live{$key} = 1 if $age >= 0 && $age <= CWF::Common::REVIEW_RETENTION();
         $line .= "\n" unless $line =~ /\n\z/;
-        $kept .= $line;
+        push @lines, [$line, $key];
     }
+    my $kept = join '', map { $_->[0] } grep { $live{$_->[1]} } @lines;
     $log->("the $what holds " . length($kept) . ' bytes of lines younger than retention, over '
          . "its $CWF::Common::RECORD_MAX_BYTES-byte read bound; none was dropped")
         if length($kept) > $CWF::Common::RECORD_MAX_BYTES;

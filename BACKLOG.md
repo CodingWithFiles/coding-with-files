@@ -11231,22 +11231,6 @@ Task 339 lets the owner tap Yes to run the waiver, and Task 347 lets a tapped an
 - `cwf-history-scrub rewrite --reseal-broken`: a list entry is enough to start it, but it rewrites the whole history into a new clone and may run for longer than a hook is allowed to.
 - `cwf-seal waive <num> start`: the question must show the start commit, which the owner checks first.
 
-## Task: Resuming a stopped reviewer makes the whole launch ledger unreadable
-
-### UID: mmSSwZONyHjkySBy_VA_KA
-### Task-Type: bugfix
-### Priority: Medium
-### Security-Impact: Low
-### Identified in: Task 343 (implementation plan, third review round)
-
-When a reviewer subagent is stopped and then resumed, the harness fires `SubagentStart` a second time with the same `agent_id`. The ledger hook appends a second, identical line. `CWF::Common::read_ledger` treats a repeated id as `malformed` and rejects the whole file, so no launch in it can be attributed, in either review family, until the repeated line ages out in the run boundary's compaction. That took more than a round and can take days.
-
-Two effects. The check that refuses a report from an earlier run is off for that time, because an unreadable ledger fails open. And `CWF::SecurityReview::ledger_state` reports every read failure as `ledger-absent`, which the docs define as "the hook never ran, register it": the wrong cause and the wrong remedy.
-
-Seen in Task 343, third implementation-plan round: one stalled reviewer was stopped and resumed, both lines carried the same run id, and the round read `run-attribution: ledger-absent`. The verdicts were still dated against the run marker.
-
-Fix to weigh: `read_ledger` accepts a repeated id whose run is the same, and keeps `malformed` for one whose run differs. `ledger_state` returns `ledger-absent` only for a file that is absent, and names any other read failure.
-
 ## Task: README and INSTALL ask for Git 1.7+, which is older than CwF can run on
 
 ### UID: _iJ0J1a8oSQcB85R2G-oCw

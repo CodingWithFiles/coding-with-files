@@ -39,7 +39,8 @@
 # identical to the capture hook's — a drift between them shows up only as an
 # `unledgered` diagnostic, never as an error.
 #
-# APPEND-ONLY, ONE BOUNDED LINE PER LAUNCH. The reviewer MAP launches every
+# APPEND-ONLY, ONE BOUNDED LINE PER START. A resumed reviewer starts again and
+# gets another line; readers keep its first, the launch. The reviewer MAP launches every
 # lens in one parallel message, so up to five of these processes run at once
 # against one file. A read-modify-write through atomic_write_text would be
 # last-writer-wins: four entries lost, four reviewers `unledgered`, `unledgered`

@@ -455,18 +455,24 @@ subtest 'TC-13: agent_id charset is validated at write AND at lookup' => sub {
        'a well-formed id is accepted (both sides of the edge)');
 };
 
-subtest 'TC-14: a duplicate agent_id makes the whole ledger malformed' => sub {
-    plan tests => 2;
+# Task 348. A resumed reviewer starts again under its own id, so a second line is
+# ordinary. It is also the cheapest identity swap in an append-only file, so it
+# must never count: the first line, written at launch, stands.
+subtest 'TC-14: the first line for an agent_id stands' => sub {
+    plan tests => 7;
     my ($guard, $base, $parent) = fresh_base();
     local $CWF::Common::SCRATCH_BASE = $base;
     my $path = scalar(run_ledger_path());
-    write_file($path, "agent_id=a1 run=$RUN_A\nagent_id=a1 run=$RUN_B\n");
+    for my $case (['the same run', $RUN_A, $RUN_A], ['a later run', $RUN_A, $RUN_B],
+                  ['an earlier run', $RUN_B, $RUN_A]) {
+        my ($what, $first, $second) = @$case;
+        write_file($path, "agent_id=a1 run=$first\nagent_id=a2 run=$RUN_B\nagent_id=a1 run=$second\n");
+        is(scalar(read_ledger_entry($path, 'a1')), $first, "a second line naming $what moves nobody");
+        is(scalar(read_ledger_entry($path, 'a2')), $RUN_B, "$what: the other reviewer keeps its run");
+    }
+    write_file($path, "agent_id=a1 run=$RUN_A\nagent_id=a1 run=not-a-run\n");
     my (undef, $err) = read_ledger($path);
-    # Appending is the only write this file admits, so a second line for an id
-    # already present is the cheapest in-place identity swap available.
-    is($err, 'malformed', 'a duplicate id is refused, not resolved last-wins');
-    my (undef, $eerr) = read_ledger_entry($path, 'a1');
-    is($eerr, 'malformed', 'and the lookup inherits the refusal');
+    is($err, 'malformed', 'a badly formed second line still fails the file');
 };
 
 subtest 'TC-17: oversize, non-regular and symlinked ledgers are refused' => sub {

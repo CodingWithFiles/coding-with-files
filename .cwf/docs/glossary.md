@@ -758,8 +758,10 @@ new round. It is removed with its run folder at retention (`REVIEW_RETENTION`, 7
 
 ## launch ledger
 
-`<scratch-parent>/review-run-ledger` — one line per reviewer launch, recording which
-[run marker](#run-marker) was current when that subagent *started*:
+`<scratch-parent>/review-run-ledger` — one line each time a reviewer starts, recording
+which [run marker](#run-marker) was current. A resumed reviewer starts again under its own
+`agent_id`: its first line, written at launch, stands, and later ones are ignored
+(Task 348):
 
 ```
 agent_id=<id> run=<epoch>-<pid>-<8 hex>
@@ -799,7 +801,9 @@ in one parallel message, so several SubagentStart hooks write at once: a whole-f
 rewrite would be last-writer-wins, and a lost entry fails *open*, leaving the check off in
 its normal case while looking enabled. And the run boundary must not wipe it — the
 previous run's entries are the only evidence a straggler is a straggler — so entries are
-dropped by their own recorded run epoch, never by truncation.
+dropped by recorded run epoch, never by truncation. A reviewer's lines go together, once
+none is within retention: dropping the launch line alone would leave the resume line to
+read as the launch.
 
 **The failures fall one way by design.** A ledger that names a different run refuses the
 capture. A ledger with no entry for this `agent_id`, or one that cannot be read at all,
@@ -808,16 +812,17 @@ mismatch, never on the absence of evidence — the right asymmetry for a path wh
 mode is losing a real reviewer's work.
 
 **This rests on two undocumented properties of `agent_id`**: that it is *stable* across
-SubagentStart and SubagentStop, and that it is *not reused* across runs. Stability is what
-makes the lookup work at all. Uniqueness is what makes the refusal safe — with ids reused
-per run (say `1`..`5` rather than a UUID), a surviving previous-run entry for the same id,
-combined with this run's start hook not having fired, would refuse a *genuine* report.
-That is the one direction the design says cannot happen, reached by combining two
-conditions each of which looks benign alone.
+SubagentStart and SubagentStop, and that it is *not given to a different reviewer* (a
+resume keeps the same one). Stability is what
+makes the lookup work at all. Uniqueness is what makes the refusal safe: with ids reused
+per run (say `1`..`5` rather than a UUID), a surviving previous-run entry for the same id
+stands, and a *genuine* report is treated as late. It is then missing from its round, never
+read as a clean review.
 
-If a later build breaks either, every reviewer becomes unattributed at once, which is why
-`security-review-classify` emits a whole-round `run-attribution: ledger-absent` or
-`ledger-unavailable` rather than N per-reviewer lines.
+If a later build breaks the first, every reviewer becomes unattributed at once, which is
+why `security-review-classify` emits one whole-round `run-attribution:` line rather than N
+per-reviewer ones. Its values are in
+[Run attribution](skills/security-review.md#run-attribution-run-attribution).
 
 **See**: [run marker](#run-marker), [hook](#hook)
 

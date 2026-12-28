@@ -2,6 +2,33 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 348: keep launch ledger readable on reviewer resume
+
+### Status: Complete (2026-12-28)
+### Impact: Resuming a stopped reviewer no longer makes the launch ledger unreadable, which had turned off the late-report check for every reviewer and been reported as a missing hook.
+
+### Changes
+- The first ledger line for a reviewer, written at launch, stands; later ones are checked and ignored. A resumed reviewer's report counts as late if its launch round has closed.
+- Old lines are cleared by reviewer, not one by one, so a resume line can never be left to read as the launch.
+- `run-attribution:` reports `ledger-malformed`, `ledger-oversize` or `ledger-unreadable` for a ledger that is there but cannot be read; `ledger-absent` now means only that there is none. One table in `security-review.md` gives each value's meaning and remedy.
+- Active time 0.6 h against an estimate of 1.8 h.
+
+### Retired Backlog Items
+#### Resuming a stopped reviewer makes the whole launch ledger unreadable
+
+<!-- UID: mmSSwZONyHjkySBy_VA_KA -->
+<!-- Security-Impact: Low; fixed -->
+
+When a reviewer subagent is stopped and then resumed, the harness fires `SubagentStart` a second time with the same `agent_id`. The ledger hook appends a second, identical line. `CWF::Common::read_ledger` treats a repeated id as `malformed` and rejects the whole file, so no launch in it can be attributed, in either review family, until the repeated line ages out in the run boundary's compaction. That took more than a round and can take days.
+
+Two effects. The check that refuses a report from an earlier run is off for that time, because an unreadable ledger fails open. And `CWF::SecurityReview::ledger_state` reports every read failure as `ledger-absent`, which the docs define as "the hook never ran, register it": the wrong cause and the wrong remedy.
+
+Seen in Task 343, third implementation-plan round: one stalled reviewer was stopped and resumed, both lines carried the same run id, and the round read `run-attribution: ledger-absent`. The verdicts were still dated against the run marker.
+
+Fix to weigh: `read_ledger` accepts a repeated id whose run is the same, and keeps `malformed` for one whose run differs. `ledger_state` returns `ledger-absent` only for a file that is absent, and names any other read failure.
+
+<!-- Note: The entry proposed accepting a repeated id only for the same run. The first line stands whichever run a later one names, so a resume in a later round no longer breaks the ledger either. -->
+
 ## Task 347: make privacy acceptance quick and lasting
 
 ### Status: Complete (2026-12-28)

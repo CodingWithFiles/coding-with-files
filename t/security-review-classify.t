@@ -701,6 +701,20 @@ sub run_argv {
         my (undef, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
         is($attr, 'ok', 'TC-27c: an entry for this run is the ok case');
     }
+    # Task 348: a ledger that is there but cannot be read is not a missing hook.
+    for my $case (['malformed', sub { writef($_[0], "agent_id=a1 PLANTED-TEXT\n") }],
+                  ['oversize',  sub { writef($_[0], 'x' x ($CWF::Common::RECORD_MAX_BYTES + 1)) }],
+                  ['unreadable', sub { symlink('/dev/null', $_[0]) or die "symlink: $!" }]) {
+        my ($reason, $plant) = @$case;
+        my ($repo, $leaf, $parent) = $mk_round->(
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n");
+        $plant->("$parent/review-run-ledger");
+        $report->($leaf, 'security', 'implementation-exec');
+        my ($out, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($attr, "ledger-$reason", "TC-27d: a ledger that reads as $reason is reported so");
+        like($out, qr/^security: findings$/m, "TC-27d: $reason — and the verdicts still print");
+        unlike($out, qr/PLANTED/, "TC-27d: $reason — nothing of the file is printed");
+    }
 
 }
 
