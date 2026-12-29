@@ -136,7 +136,9 @@ lines). Each step that can fail says where to go if it does.
 
    First commit or stash your own changes to `CLAUDE.md`, `.gitignore`, `.gitattributes`,
    `.claude/settings.json` and `.githooks/`: `update` changes them too but does not
-   check them, and step 3 stages them whole.
+   check them, and step 3 stages them whole. Your own `Read(...)` rules and `sandbox`
+   settings in `.claude/settings.json` are kept
+   ([What is yours and what is CwF's](.cwf/docs/sandboxing.md#what-is-yours-and-what-is-cwfs)).
 
    It does not count CwF's own untracked runtime files (the task stack, its logs and
    lock, `.cwf/tool-check/*/settings.local.json`) as changes, and it keeps them and
@@ -184,6 +186,14 @@ lines). Each step that can fail says where to go if it does.
    git add -- .githooks
    git add -- CLAUDE.md .gitignore .gitattributes .claude/settings.json
    git add -f -- .cwf/version
+   ```
+
+   If you changed the `sandbox` block of `implementation-guide/cwf-project.json`, commit
+   that file with `.claude/settings.json`: a merge tells its own sandbox settings from
+   yours by the last commit of the two. It is your file, not one an upgrade changes.
+
+   ```bash
+   git add -- implementation-guide/cwf-project.json
    ```
 
    A line that reports a path as not matching stages nothing: re-run it without that

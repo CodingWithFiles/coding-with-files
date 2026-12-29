@@ -11302,27 +11302,6 @@ At the round limit, `workflow-manager control` can tell the agent to commit a ph
 
 **Fix.** Decide it once, in `_limit_decision`: when the newest counted seal does not pass, answer `owner` with that seal's problem, and drop the line in `closure`. A test should assert that `control` and closure give the same answer. Check first that `validate` does not then flag phases already closed, for example if signing is made required later.
 
-## Task: Installing or updating CwF deletes the user's own Read deny rules and sandbox settings
-
-### UID: 0-io9SNdS_n6tqhjk8jviw
-### Task-Type: bugfix
-### Priority: High
-### Security-Impact: Medium
-### Identified in: Task 351 f-implementation-exec.md
-
-`cwf-claude-settings-merge` (`reconcile_sandbox`) removes every `Read(...)` rule in `permissions.deny` and the whole `sandbox` block from `.claude/settings.json` on every run, whoever wrote them, and also when CwF's own sandbox feature is off, which is the default. `/cwf-init`, `scripts/install.bash` and `cwf-manage update` all run it. Nothing is printed. A project that denied `Read(./.env)` or turned the sandbox on is less protected afterwards, without anyone noticing.
-
-Seen in all four kinds of fresh install and in both updates of Task 351, and with v1.1.257, v1.1.307 and v2.0.328 as well, so it is not new. `Bash(...)` deny rules are kept.
-
-The code does this on purpose: it treats the shape of an entry as proof that CwF wrote it. `.cwf/docs/sandboxing.md` says that this part of the file is CwF's and that overrides belong in `settings.local.json`, but also that turning the feature off removes "everything the sandbox wrote", and `INSTALL.md` says nothing.
-
-Wanted: an entry that CwF did not write is kept. An entry nobody can account for is kept too, and printed.
-
-For the fix:
-- The `sandbox` knobs in `cwf-project.json` do not tell CwF's rules from the user's: they hold only the current paths. Take a path off `credential-deny-list` and its old rules would look like the user's and stay. The comment above `reconcile_sandbox` gives this as the reason for clearing everything. The previous paths are in the settings file itself, in `sandbox.filesystem.denyRead`, until the block is deleted.
-- The `sandbox` block needs its own answer: a user's block must be told from CwF's, and CwF's must still go when the feature is turned off.
-- `t/cwf-claude-settings-merge.t` asserts that an identical user entry is deleted when the feature is off, so that test changes with the fix.
-
 ## Task: The upgrade steps end in a failing validate and leave new agent links uncommitted
 
 ### UID: u6hl6K5jFnq2FORPf6mX8Q

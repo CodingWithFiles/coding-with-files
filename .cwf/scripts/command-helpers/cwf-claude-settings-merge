@@ -22,8 +22,10 @@
 # PreToolUse/UserPromptSubmit entry that pre-fix /cwf-init wrote.
 #
 # Idempotent: re-running adds only missing entries; existing user entries are
-# preserved. CwF no longer sets env.PERL5OPT; a value other than the one it
-# used to set is reported for review and never changed (check_env).
+# preserved. Of the sandbox settings and Read(...) denies, it removes only what
+# git shows it wrote (last_sandbox_record), and prints each one. CwF no
+# longer sets env.PERL5OPT; a value other than the one it used to set is reported
+# for review and never changed (check_env).
 #
 # Usage:
 #   .cwf/scripts/command-helpers/cwf-claude-settings-merge [--dry-run]
@@ -45,7 +47,8 @@ use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 use CWF::Validate::Hooks ();
 use CWF::TaskLayout ();
 use File::Basename ();
-use CWF::IO qw(display init_script read_bytes write_bytes);
+use CWF::Common ();
+use CWF::IO qw(decode_json_text decode_text display init_script read_bytes write_bytes);
 use CWF::Privacy ();
 init_script();
 
@@ -180,8 +183,8 @@ sub read_latin1_json {
     my ($path) = @_;
     my ($bytes, $why, undef, $detail) = read_bytes($path);
     die '[CWF] ERROR: cannot open ' . display($path) . ": $why ($detail)\n" unless defined $bytes;
-    my $obj = eval { JSON::PP->new->decode($bytes) };
-    die '[CWF] ERROR: cannot parse ' . display($path) . ': ' . display($@) . "\n" if $@;
+    (my $obj, $why, $detail) = decode_json_text($bytes);
+    die '[CWF] ERROR: cannot parse ' . display($path) . ': ' . display($detail) . "\n" unless defined $obj;
     return $obj;
 }
 
@@ -360,18 +363,16 @@ sub read_settings {
 # --- Merge -----------------------------------------------------------------
 sub merge_allow {
     my ($settings, $entries) = @_;
-    $settings->{permissions} ||= {};
-    $settings->{permissions}{allow} ||= [];
-    my $allow = $settings->{permissions}{allow};
-    my %seen  = map { $_ => 1 } @$allow;
-    my $added = 0;
-    for my $e (@$entries) {
-        next if $seen{$e};
-        push @$allow, $e;
-        $seen{$e} = 1;
-        $added++;
-    }
-    return $added;
+    return add_missing($settings->{permissions}{allow} ||= [], @$entries);
+}
+
+# Append each entry the list lacks. Returns how many.
+sub add_missing {
+    my ($list, @entries) = @_;
+    my %seen = map { $_ => 1 } plain_strings($list);
+    my @new  = grep { !$seen{$_}++ } @entries;
+    push @$list, @new;
+    return scalar @new;
 }
 
 # Locate (or create) the group within @$groups that a hook with $matcher
@@ -855,15 +856,9 @@ sub read_tool_check_config {
     return $t;
 }
 
-# A permissions.deny entry is CWF-owned iff it is a Read(...) rule (R2), or one
-# of the privacy trust-file denies (Task 317, CWF::Privacy::TRUST_FILE_DENIES).
-# In the generated settings.json those regions are therefore CWF-owned
-# (ownership-by-shape, c-design D2): user Read overrides belong in
-# settings.local.json (higher precedence, untouched). Other denies (e.g.
-# Bash(curl *)) are user-owned and preserved. No sidecar, no persisted
-# provenance — removal touches only what CWF can itself re-derive.
-# Task 319 adds the transcript and owner-route script denies to the same set.
-# Task 322 adds the run-record denies (D6).
+# The denies written whether or not the sandbox is on, because the file tools are
+# not sandboxed: the privacy trust files (Task 317), the transcripts and
+# owner-route scripts (Task 319), and the run records (Task 322).
 my @CWF_FILE_DENIES = (@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
                        @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies());
 # Task 322 wrote these; Claude Code matches no path-scoped Write(...) rule
@@ -875,63 +870,162 @@ my @RETIRED_RUN_RECORD_DENIES = (
     'Write(**/plan-reviews/*/discarded)', 'Write(**/changeset-reviews/*/discarded)',
     'Write(**/plan-reviews/*/migrated)',  'Write(**/changeset-reviews/*/migrated)',
 );
-my %TRUST_FILE_DENY = map { $_ => 1 } @CWF_FILE_DENIES, @RETIRED_RUN_RECORD_DENIES;
-sub is_cwf_owned_deny {
-    my ($e) = @_;
-    return defined $e && !ref $e && ($e =~ /^Read\(.+\)$/ || $TRUST_FILE_DENY{$e});
-}
 
-# The privacy trust-file denies, written whether or not the sandbox is on: the
-# file tools are not sandboxed. reconcile_sandbox has already removed every
-# CwF-owned deny, so this adds the set back.
 sub reconcile_trust_denies {
     my ($settings) = @_;
-    $settings->{permissions}       ||= {};
-    $settings->{permissions}{deny} ||= [];
-    my %seen = map { $_ => 1 } grep { defined && !ref } @{ $settings->{permissions}{deny} };
-    push @{ $settings->{permissions}{deny} }, grep { !$seen{$_} } @CWF_FILE_DENIES;
+    my $deny = ($settings->{permissions} ||= {})->{deny} ||= [];
+    take_out($deny, @RETIRED_RUN_RECORD_DENIES);
+    add_missing($deny, @CWF_FILE_DENIES);
     return;
 }
 
-# Authoritatively reconcile the CWF-owned sandbox region. Every run first
-# removes the whole region (the sandbox.* block + all CWF-shaped Read(...) deny
-# entries) so a changed-then-disabled list leaves no orphans; then, when ON,
-# rewrites the desired set. failIfUnavailable is part of the CWF-owned block:
-# the cwf-project.json knob is authoritative and always reflected (overrides
-# belong in the knob / settings.local.json, never the generated file).
-# Returns the number of credential paths written.
-sub reconcile_sandbox {
-    my ($settings, $on, $fail_if_unavailable, @deny) = @_;
+# --- The sandbox settings (Task 352) ---------------------------------------
+# A user may write the same settings by hand, so what CwF wrote is not told from
+# their shape: git is the record.
 
-    delete $settings->{sandbox};
-    if (ref $settings->{permissions} eq 'HASH'
-        && ref $settings->{permissions}{deny} eq 'ARRAY') {
-        @{ $settings->{permissions}{deny} }
-            = grep { !is_cwf_owned_deny($_) } @{ $settings->{permissions}{deny} };
-        delete $settings->{permissions}{deny}
-            unless @{ $settings->{permissions}{deny} };
+# The deny rules CwF writes for one path on the credential list.
+sub path_rules { my ($p) = @_; return ("Read($p)", "Read($p/**)") }
+
+sub plain_strings {
+    my ($list) = @_;
+    return ref $list eq 'ARRAY' ? grep { defined && !ref } @$list : ();
+}
+
+# Remove each of @unwanted from @$list, wherever it stands. Returns those found.
+sub take_out {
+    my ($list, @unwanted) = @_;
+    my %unwanted = map { $_ => 1 } @unwanted;
+    my %found    = map { $_ => 1 } grep { $unwanted{$_} } plain_strings($list);
+    @$list = grep { !defined || ref || !$found{$_} } @$list if %found;
+    return grep { delete $found{$_} } @unwanted;
+}
+
+# Both keys the feature writes, with values it could have written.
+sub has_both_keys {
+    my ($settings) = @_;
+    my $box = $settings->{sandbox};
+    return ref $box eq 'HASH' && _cfg_is_bool($box->{enabled}) && $box->{enabled}
+        && _cfg_is_bool($box->{failIfUnavailable});
+}
+
+# What CwF had written when settings.json was last committed: \@paths (empty when
+# it was on with no path), or undef when nothing shows that it wrote anything.
+# The commit that last changed the file, not HEAD: turning the feature off may be
+# committed before the merge that acts on it. Both files, because the config
+# alone says what was asked for, not that a merge ran.
+sub last_sandbox_record {
+    delete local @ENV{@CWF::Common::GIT_LOCATION_VARS};
+    my ($rev, $code) = CWF::Common::pinned_git('.', 'rev-list', '-1', 'HEAD', '--', $settings_path);
+    return undef if $code;
+    chomp $rev;
+    return undef unless $rev =~ $CWF::Common::REV_RE;
+
+    my @committed;
+    for my $path ($config_path, $settings_path) {
+        my ($bytes, $failed) = CWF::Common::pinned_git('.', 'cat-file', 'blob', "$rev:./$path");
+        return undef if $failed;
+        my ($data) = decode_json_text($bytes);
+        return undef unless ref $data eq 'HASH';
+        push @committed, $data;
     }
+    my ($knobs, $settings) = ($committed[0]{sandbox}, $committed[1]);
+    return undef unless ref $knobs eq 'HASH' && _cfg_is_bool($knobs->{enabled}) && $knobs->{enabled}
+                     && has_both_keys($settings);
 
-    return 0 unless $on;
+    my ($fs, $permissions) = ($settings->{sandbox}{filesystem}, $settings->{permissions});
+    my %read = map { $_ => 1 } ref $fs eq 'HASH' ? plain_strings($fs->{denyRead}) : ();
+    my %rule = map { $_ => 1 } ref $permissions eq 'HASH' ? plain_strings($permissions->{deny}) : ();
+    return [ grep { $read{$_} && 2 == grep { $rule{$_} } path_rules($_) }
+             plain_strings($knobs->{'credential-deny-list'}) ];
+}
 
-    $settings->{sandbox} = {
-        enabled           => JSON::PP::true,
-        failIfUnavailable => ($fail_if_unavailable ? JSON::PP::true : JSON::PP::false),
-    };
-    if (@deny) {
-        $settings->{sandbox}{filesystem} = { denyRead => [ @deny ] };
-        $settings->{permissions}      ||= {};
-        $settings->{permissions}{deny} ||= [];
-        my %seen = map { $_ => 1 } @{ $settings->{permissions}{deny} };
-        for my $p (@deny) {
-            for my $rule ("Read($p)", "Read($p/**)") {
-                next if $seen{$rule};
-                push @{ $settings->{permissions}{deny} }, $rule;
-                $seen{$rule} = 1;
-            }
+sub check_sandbox_types {
+    my ($settings) = @_;
+    my ($at, $name) = ($settings, 'sandbox');
+    for my $level (['sandbox', 'HASH'], ['filesystem', 'HASH'], ['denyRead', 'ARRAY']) {
+        my ($key, $type) = @$level;
+        return unless exists $at->{$key};
+        $at = $at->{$key};
+        die "[CWF] ERROR: $settings_path: $name must be a JSON " . ($type eq 'HASH' ? 'object' : 'array') . "\n"
+            unless ref $at eq $type;
+        $name .= $key eq 'sandbox' ? '.filesystem' : '.denyRead';
+    }
+    return;
+}
+
+# Make the sandbox settings what the knobs ask for: remove what CwF wrote and no
+# longer wants, then, when on, set the two keys and add @paths. Returns what to
+# tell the user, as (\@removed, \@changed) texts.
+sub reconcile_sandbox {
+    my ($settings, $on, $fail_if_unavailable, @paths) = @_;
+    check_sandbox_types($settings) if $on;
+
+    my (@removed, @changed);
+    my $record      = last_sandbox_record();
+    my %wanted      = map { $_ => 1 } @paths;
+    my %wanted_rule = map { $_ => 1 } map { path_rules($_) } @paths;
+    my @dropped     = grep { !$wanted{$_} } @{ $record || [] };
+
+    my $box = $settings->{sandbox};
+    my $fs  = ref $box eq 'HASH' ? $box->{filesystem} : undef;
+    if (ref $fs eq 'HASH' && ref $fs->{denyRead} eq 'ARRAY') {
+        if (my @gone = take_out($fs->{denyRead}, @dropped)) {
+            push @removed, map { "sandbox.filesystem.denyRead: $_" } @gone;
+            delete $fs->{denyRead}   unless @{ $fs->{denyRead} };
+            delete $box->{filesystem} unless %$fs;
         }
     }
-    return scalar @deny;
+    my $permissions = $settings->{permissions};
+    if (ref $permissions eq 'HASH' && ref $permissions->{deny} eq 'ARRAY') {
+        push @removed, take_out($permissions->{deny}, grep { !$wanted_rule{$_} } map { path_rules($_) } @dropped);
+    }
+
+    if (!$on) {
+        if ($record && ref $box eq 'HASH') {
+            for my $key (qw(enabled failIfUnavailable)) {
+                next unless _cfg_is_bool($box->{$key}) && ($key ne 'enabled' || $box->{$key});
+                delete $box->{$key};
+                push @removed, "sandbox.$key";
+            }
+            delete $settings->{sandbox} unless %$box;
+        }
+        return (\@removed, \@changed);
+    }
+
+    $box = $settings->{sandbox} ||= {};
+    for my $want ([enabled => 1], [failIfUnavailable => $fail_if_unavailable]) {
+        my ($key, $value) = @$want;
+        my $old = $box->{$key};
+        push @changed, "sandbox.$key from " . JSON::PP->new->canonical->allow_nonref->encode($old)
+                     . ' to ' . ($value ? 'true' : 'false')
+            if exists $box->{$key} && !(_cfg_is_bool($old) && !$old == !$value);
+        $box->{$key} = $value ? JSON::PP::true : JSON::PP::false;
+    }
+    if (@paths) {
+        add_missing($box->{filesystem}{denyRead} ||= [], @paths);
+        add_missing($settings->{permissions}{deny} ||= [], map { path_rules($_) } @paths);
+    }
+    return (\@removed, \@changed);
+}
+
+# A value read from settings.json holds one character per octet, so it is decoded
+# to be shown. One with a \u escape above U+00FF is text already.
+sub shown {
+    my ($value) = @_;
+    return display(eval { decode_text($value) } // $value);
+}
+
+# The lines about the sandbox settings, in the order they are printed.
+sub sandbox_lines {
+    my ($kept, $removed, $changed) = @_;
+    my ($remove, $change) = $dry_run ? ('would remove', 'would change') : ('removed', 'changed');
+    return map { "[CWF] settings: $_\n" }
+        (map { "$remove CwF sandbox entry: " . shown($_) } @$removed),
+        (@$removed ? "to keep one of these as your own, commit $settings_path and $config_path, "
+                   . "then add it back to $settings_path" : ()),
+        (map { "$change " . shown($_) . ", as $config_path sets it" } @$changed),
+        ($kept ? 'kept sandbox.enabled and sandbox.failIfUnavailable. If CwF\'s sandbox feature wrote them, '
+               . 'delete them, sandbox.filesystem.denyRead and its Read(...) deny rules by hand' : ());
 }
 
 # Pure-Perl PATH probe: no shell, no `which`, no `command -v` builtin (avoids
@@ -1080,8 +1174,10 @@ my @dead_pruned = prune_dead_cwf_entries($settings);
 my $allow_added = merge_allow($settings, $allow_entries);
 my $hook_added  = merge_hooks($settings, $hook_entries);
 check_env($settings);
-my $deny_paths  = reconcile_sandbox($settings, $sandbox_on, $fail_if_unavailable, @deny);
+my @sandbox_edits = reconcile_sandbox($settings, $sandbox_on, $fail_if_unavailable, @deny);
 reconcile_trust_denies($settings);
+my $kept_keys     = !$sandbox_on && has_both_keys($settings);  # a scalar: in a list, a failed test is no argument
+my $sandbox_lines = join '', sandbox_lines($kept_keys, @sandbox_edits);
 
 sandbox_dep_guard() if $sandbox_on;
 warn_on_worktree_allowlist();
@@ -1096,7 +1192,8 @@ my $blob    = $encoder->encode($settings);
 my $sandbox_note = $sandbox_on
     ? "[CWF] sandbox: on (failIfUnavailable="
       . ($fail_if_unavailable ? 'true' : 'false')
-      . ", $deny_paths credential path(s))"
+      . ', ' . scalar(@deny) . " credential path(s)); commit $settings_path and $config_path "
+      . 'together, so that CwF can tell its entries from yours'
     : '';
 
 my $migrate_note = $pruned
@@ -1117,13 +1214,13 @@ my $relink_note = $pruned_stale
 if ($dry_run) {
     print $blob;
     print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note (dry-run)\n";
-    print $dead_lines;
+    print $dead_lines, $sandbox_lines;
     print "$sandbox_note (dry-run)\n" if $sandbox_on;
     exit 0;
 }
 
 atomic_write($blob);
 print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note\n";
-print $dead_lines;
+print $dead_lines, $sandbox_lines;
 print "$sandbox_note\n" if $sandbox_on;
 exit 0;

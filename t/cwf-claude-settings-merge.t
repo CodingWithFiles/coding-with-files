@@ -16,7 +16,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(run_cmd write_file write_file_bytes must_read_bytes must_read_json
-                         tap_utf8);
+                         tap_utf8 isolate_git git_must);
 use File::Spec;
 use File::Path qw(make_path);
 use CWF::Privacy ();
@@ -27,6 +27,9 @@ tap_utf8();
 
 my $REPO    = File::Spec->rel2abs("$FindBin::Bin/..");
 my $HELPER  = "$REPO/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
+# Written by every merge, in this order.
+my @FILE_DENIES = (@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
+                   @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies());
 
 # Build a tempdir with a synthetic manifest. $manifest is a hashref shaped like
 # { scripts => { name => { path => '.cwf/scripts/...', sha256 => '...',
@@ -640,7 +643,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     ok(!exists $s->{sandbox}, '(a) no sandbox key');
     # The privacy trust-file denies are written whatever the sandbox (Task 317):
     # the file tools are not sandboxed.
-    is_deeply($s->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
+    is_deeply($s->{permissions}{deny}, [@FILE_DENIES],
               '(a) only the trust-file denies');
     ok($s->{permissions}{allow} && @{ $s->{permissions}{allow} }, '(a) allow still populated');
 
@@ -651,7 +654,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     is($e2, 0, '(b) exit 0');
     my $s2 = read_settings($tmp2);
     ok(!exists $s2->{sandbox}, '(b) no sandbox key');
-    is_deeply($s2->{permissions}{deny}, [@CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
+    is_deeply($s2->{permissions}{deny}, [@FILE_DENIES],
               '(b) only the trust-file denies');
     ok(!exists $s2->{env}, '(b) no env object added');
 };
@@ -703,44 +706,360 @@ subtest 'TC-4/5: ON emits paired denyRead + Read(...) in the doc-specified form'
     ok($deny->{'Read(~/.aws/**)'}, 'Read(~/.aws/**) present');
 };
 
-# ----- TC-6: ownership-by-shape reconcile -----------------------------------
-subtest 'TC-6: reconcile by shape — removal, preservation, no orphan, AC1c' => sub {
-    plan tests => 9;
-    my $on = {
-        enabled                => JSON::PP::true,
-        'credential-deny-list' => ['~/.ssh'],
-    };
+#=============================================================================
+# Task 352 — the merge removes only what git shows CwF wrote
+#=============================================================================
 
-    # Non-CWF deny + a user-authored Read(~/.ssh) collision pre-seeded.
+my @FILES     = ('.claude/settings.json', 'implementation-guide/cwf-project.json');
+my $KEPT_LINE = qr/^\Q[CWF] settings: kept sandbox.enabled and sandbox.failIfUnavailable.\E/m;
+my $NEW_LINE  = qr/sandbox entry:|settings: (?:would change|changed|kept|to keep)/;
+my %ON        = (enabled => JSON::PP::true, failIfUnavailable => JSON::PP::true);
+
+sub on  { return { enabled => JSON::PP::true, 'credential-deny-list' => [@_] } }
+sub off { return { enabled => JSON::PP::false, 'credential-deny-list' => [@_] } }
+sub rules_of { return map { ("Read($_)", "Read($_/**)") } @_ }
+
+# A fixture that is a repository. Call inside `local %ENV = %ENV;`.
+sub repo_fixture {
     my $tmp = build_fixture(manifest => standard_manifest());
+    isolate_git(tempdir(CLEANUP => 1));
+    git_must($tmp, 'init', '-q');
+    git_must($tmp, 'config', 'user.name', 'Test');
+    git_must($tmp, 'config', 'user.email', 'test@example.invalid');
+    return $tmp;
+}
+
+# Commit the named files alone (both of them by default).
+sub commit_files {
+    my ($tmp, @files) = @_;
+    @files = @FILES unless @files;
+    git_must($tmp, 'add', '--', @files);
+    git_must($tmp, 'commit', '-q', '--allow-empty', '-m', 'x', '--', @files);
+    return;
+}
+
+# Merge, expecting success and a quiet Perl. Returns stdout.
+sub merge_ok {
+    my ($tmp, @args) = @_;
+    my ($exit, $out, $err) = run_helper($tmp, @args);
+    is($exit, 0, 'merge exits 0') or diag($err);
+    unlike($err, qr/ at \S+ line \d+/, 'no Perl warning');
+    return $out;
+}
+
+# The user's denies: everything but the trust-file denies every merge writes.
+sub user_denies {
+    my ($tmp) = @_;
+    my %trust = map { $_ => 1 } @FILE_DENIES;
+    my @deny = @{ read_settings($tmp)->{permissions}{deny} };
+    is(scalar(grep { $trust{$_} } @deny), scalar(keys %trust), 'each trust-file deny is there once');
+    return [ grep { !$trust{$_} } @deny ];
+}
+
+# A repository in which the feature wrote @paths, on top of $settings, committed.
+sub written_and_committed {
+    my ($settings, @paths) = @_;
+    my $tmp = repo_fixture();
+    write_settings($tmp, $settings);
+    write_config($tmp, on(@paths));
+    merge_ok($tmp);
+    commit_files($tmp);
+    return $tmp;
+}
+
+subtest 'Task 352 TC-1: the feature never on — nothing is lost' => sub {
+    my %network = (network => { allowedDomains => ['example.org'] });
+    my @cases = (
+        ['own rule and key', ['Read(./.env)'], { %network }, 0],
+        ['enabled alone',    ['Read(./.env)'], { enabled => JSON::PP::true }, 0],
+        ['the whole pattern', [rules_of('~/.ssh')],
+         { %ON, %network, filesystem => { denyRead => ['~/.ssh'] } }, 1],
+    );
+    for my $case (@cases) {
+        my ($name, $deny, $sandbox, $kept) = @$case;
+        for my $commit (0, 1) {
+            local %ENV = %ENV;
+            my $tmp = repo_fixture();
+            write_config($tmp, off('~/.ssh'));
+            write_settings($tmp, { permissions => { deny => $deny }, sandbox => $sandbox });
+            commit_files($tmp) if $commit;
+            my $out = merge_ok($tmp);
+            is_deeply(user_denies($tmp), $deny, "$name: denies kept in order (committed: $commit)");
+            is_deeply(read_settings($tmp)->{sandbox}, $sandbox, "$name: sandbox kept");
+            $kept ? like($out, $KEPT_LINE, 'the line for kept keys') : unlike($out, $NEW_LINE, 'no new line');
+            my $first = settings_bytes($tmp);
+            merge_ok($tmp);
+            is(settings_bytes($tmp), $first, "$name: second merge byte-identical");
+        }
+    }
+};
+
+subtest 'Task 352 TC-2: own entries survive the feature on, and off again' => sub {
+    local %ENV = %ENV;
+    my @own = ('Bash(curl *)', 'Read(./.env)', rules_of('~/own'));
+    my $network = { allowedDomains => ['example.org'] };
+    my $tmp = written_and_committed({
+        permissions => { deny => [@own] },
+        sandbox     => { network => $network, filesystem => { denyRead => ['~/own'] } },
+    }, '~/.ssh');
+    is_deeply(user_denies($tmp), [@own, rules_of('~/.ssh')], 'on: own denies first, in order');
+    is_deeply(read_settings($tmp)->{sandbox},
+              { %ON, network => $network, filesystem => { denyRead => ['~/own', '~/.ssh'] } }, 'on: own keys kept');
+    write_config($tmp, off('~/.ssh'));
+    merge_ok($tmp);
+    is_deeply(user_denies($tmp), \@own, 'off: own denies kept');
+    is_deeply(read_settings($tmp)->{sandbox},
+              { network => $network, filesystem => { denyRead => ['~/own'] } }, 'off: own keys kept');
+};
+
+subtest "Task 352 TC-3: CwF's own entries go, each printed once" => sub {
+    for my $commit (0, 1) {
+        local %ENV = %ENV;
+        my $tmp = written_and_committed({}, '~/.ssh', '~/.aws');
+        write_config($tmp, on('~/.aws'));
+        commit_files($tmp, $FILES[1]) if $commit;
+        my ($exit, $dry) = run_helper($tmp, '--dry-run');
+        my $out = merge_ok($tmp);
+        is_deeply(user_denies($tmp), [rules_of('~/.aws')], "one path off the list (config committed: $commit)");
+        is_deeply(read_settings($tmp)->{sandbox}{filesystem}, { denyRead => ['~/.aws'] }, 'and off denyRead');
+        is_deeply([$out =~ /^\Q[CWF] settings: removed CwF sandbox entry: \E(.*)$/mg],
+                  ['sandbox.filesystem.denyRead: ~/.ssh', rules_of('~/.ssh')], 'each removal printed once');
+        is_deeply([$dry =~ /^\Q[CWF] settings: would remove CwF sandbox entry: \E(.*)$/mg],
+                  ['sandbox.filesystem.denyRead: ~/.ssh', rules_of('~/.ssh')], 'dry run: the same lines as "would"');
+        like($out, qr/^\Q[CWF] settings: to keep one of these as your own, commit .claude\/settings.json and implementation-guide\/cwf-project.json, then add it back to .claude\/settings.json\E$/m, 'how to keep one');
+
+        local %ENV = %ENV;
+        $tmp = written_and_committed({}, '~/.ssh', '~/.aws');
+        write_config($tmp, off('~/.ssh', '~/.aws'));
+        commit_files($tmp, $FILES[1]) if $commit;
+        $out = merge_ok($tmp);
+        is_deeply(user_denies($tmp), [], "off: both sets gone (config committed: $commit)");
+        ok(!exists read_settings($tmp)->{sandbox}, 'off: no sandbox object left');
+        like($out, qr/^\Q[CWF] settings: removed CwF sandbox entry: $_\E$/m, "$_ printed")
+            for qw(sandbox.enabled sandbox.failIfUnavailable);
+    }
+};
+
+subtest 'Task 352 TC-4: turning off — an old release, an empty list, a non-ASCII path' => sub {
+    local %ENV = %ENV;
+    # The order v1.1.257 wrote: the sets, then the trust-file denies.
+    my $tmp = repo_fixture();
     write_settings($tmp, {
-        permissions => { deny => ['Bash(curl *)', 'Read(~/.ssh)'] },
+        permissions => { deny => [rules_of('~/.ssh', '~/.aws'), @CWF::Privacy::TRUST_FILE_DENIES] },
+        sandbox     => { %ON, filesystem => { denyRead => ['~/.ssh', '~/.aws'] } },
     });
-    write_config($tmp, $on);
-    run_helper($tmp);
+    write_config($tmp, on('~/.ssh', '~/.aws'));
+    commit_files($tmp);
+    write_config($tmp, off('~/.ssh', '~/.aws'));
+    merge_ok($tmp);
+    is_deeply(user_denies($tmp), [], 'v1.1.257: the sets go');
+    ok(!exists read_settings($tmp)->{sandbox}, 'v1.1.257: the block goes');
+
+    local %ENV = %ENV;
+    $tmp = written_and_committed({});
+    write_config($tmp, off());
+    merge_ok($tmp);
+    ok(!exists read_settings($tmp)->{sandbox}, 'empty list: the two keys go');
+
+    local %ENV = %ENV;
+    $tmp = written_and_committed({}, '~/café');
+    write_config($tmp, off('~/café'));
+    my $out = merge_ok($tmp);
+    is_deeply(user_denies($tmp), [], 'non-ASCII path: the set goes');
+    like($out, qr/entry: \QRead(~\/café)\E$/m, 'and prints readably');
+};
+
+subtest 'Task 352 TC-5: the last path goes; a narrowed path keeps the shared rule' => sub {
+    local %ENV = %ENV;
+    my $tmp = written_and_committed({}, '~/.ssh');
+    write_config($tmp, on());
+    merge_ok($tmp);
+    is_deeply(read_settings($tmp)->{sandbox}, { %ON }, 'no empty filesystem or denyRead stays');
+
+    local %ENV = %ENV;
+    $tmp = written_and_committed({}, '~/.config');
+    write_config($tmp, on('~/.config/**'));
+    my $out = merge_ok($tmp);
+    is_deeply(user_denies($tmp), ['Read(~/.config/**)', 'Read(~/.config/**/**)'], 'the narrower set');
+    unlike($out, qr/entry: \QRead(~\/.config\/**)\E$/m, 'the shared rule is not printed as removed');
+};
+
+subtest 'Task 352 TC-6: identical user entries go, and can be put back for good' => sub {
+    local %ENV = %ENV;
+    my $tmp = written_and_committed({
+        permissions => { deny => ['Read(~/.ssh)'] }, sandbox => { enabled => JSON::PP::true },
+    }, '~/.ssh');
+    write_config($tmp, off('~/.ssh'));
+    my $out = merge_ok($tmp);
+    is_deeply(user_denies($tmp), [], 'removed');
+    like($out, qr/entry: \Q$_\E$/m, "$_ named") for 'Read(~/.ssh)', 'sandbox.enabled';
+    commit_files($tmp);
+
     my $s = read_settings($tmp);
-    my $d = deny_set($s);
-    ok($d->{'Read(~/.ssh)'},    'ON: managed Read present');
-    ok($d->{'Read(~/.ssh/**)'}, 'ON: managed Read/** present');
-    ok($d->{'Bash(curl *)'},    'ON: non-CWF deny preserved');
+    push @{ $s->{permissions}{deny} }, rules_of('~/.ssh');
+    $s->{sandbox} = { %ON, filesystem => { denyRead => ['~/.ssh'] } };
+    write_settings($tmp, $s);
+    for my $commit (0, 1) {
+        commit_files($tmp, $FILES[0]) if $commit;
+        merge_ok($tmp);
+        is_deeply(user_denies($tmp), [rules_of('~/.ssh')], "put back, they stay (committed: $commit)");
+        is_deeply(read_settings($tmp)->{sandbox}, $s->{sandbox}, 'the block too');
+    }
+};
 
-    # Change the list while still ON → old entry must not orphan.
-    write_config($tmp, { enabled => JSON::PP::true, 'credential-deny-list' => ['~/.aws'] });
-    run_helper($tmp);
-    $d = deny_set(read_settings($tmp));
-    ok(!$d->{'Read(~/.ssh)'},   'changed list: old Read(~/.ssh) removed (no orphan)');
-    ok($d->{'Read(~/.aws)'},    'changed list: new Read(~/.aws) present');
-    ok($d->{'Bash(curl *)'},    'changed list: non-CWF deny still preserved');
+subtest 'Task 352 TC-7: with no record, entries are kept and the user is told' => sub {
+    my %block = (%ON, filesystem => { denyRead => ['~/.ssh'] });
+    my $whole = { permissions => { deny => [rules_of('~/.ssh')] }, sandbox => {%block} };
+    my %case = (
+        'merged, never committed' => sub {
+            my $tmp = repo_fixture();
+            write_settings($tmp, {});
+            write_config($tmp, off());
+            commit_files($tmp);
+            write_config($tmp, on('~/.ssh'));
+            merge_ok($tmp);
+            return $tmp;
+        },
+        'on without a merge, settings not committed' => sub {
+            my $tmp = repo_fixture();
+            write_settings($tmp, $whole);
+            write_config($tmp, off());
+            commit_files($tmp);
+            write_config($tmp, on('~/.ssh'));
+            commit_files($tmp, $FILES[1]);
+            return $tmp;
+        },
+        'taken out of git' => sub {
+            my $tmp = written_and_committed({}, '~/.ssh');
+            git_must($tmp, 'rm', '-q', '--cached', $FILES[0]);
+            git_must($tmp, 'commit', '-q', '-m', 'x');
+            return $tmp;
+        },
+        "another repository's location variables" => sub {
+            my $other = written_and_committed({}, '~/.ssh');
+            my $tmp = repo_fixture();
+            write_settings($tmp, $whole);
+            $ENV{GIT_DIR}       = "$other/.git";
+            $ENV{GIT_WORK_TREE} = $other;
+            return $tmp;
+        },
+    );
+    for my $name (sort keys %case) {
+        local %ENV = %ENV;
+        my $tmp = $case{$name}->();
+        write_config($tmp, off('~/.ssh'));
+        my $out = merge_ok($tmp);
+        is_deeply(user_denies($tmp), [rules_of('~/.ssh')], "$name: the set stays");
+        is_deeply(read_settings($tmp)->{sandbox}, \%block, "$name: the block stays");
+        like($out, $KEPT_LINE, 'the line for kept keys');
+    }
+};
 
-    # Toggle OFF → whole managed family gone, including the AC1c collision entry.
-    write_config($tmp, { enabled => JSON::PP::false });
-    run_helper($tmp);
-    $s = read_settings($tmp);
-    ok(!exists $s->{sandbox}, 'OFF: sandbox block removed');
-    ok(!grep({ /^Read\(/ } @{ $s->{permissions}{deny} || [] }),
-       'OFF: every CWF-shaped Read(...) removed (incl. identical user entry — AC1c)');
-    is_deeply($s->{permissions}{deny}, ['Bash(curl *)', @CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES, @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
-              'OFF: only the non-CWF deny and the trust-file denies remain');
+subtest 'Task 352 TC-8: a path dropped before a commit stays; restoring the file clears it' => sub {
+    local %ENV = %ENV;
+    my $tmp = written_and_committed({}, '~/.ssh');
+    my $committed = settings_bytes($tmp);
+    write_config($tmp, on('~/.ssh', '~/.aws'));
+    merge_ok($tmp);
+    write_config($tmp, on('~/.ssh'));
+    merge_ok($tmp);
+    is_deeply(user_denies($tmp), [rules_of('~/.ssh', '~/.aws')], 'the dropped set stays');
+    write_file_bytes("$tmp/$FILES[0]", $committed);
+    merge_ok($tmp);
+    is_deeply(user_denies($tmp), [rules_of('~/.ssh')], 'restored and merged: the present list only');
+};
+
+subtest 'Task 352 TC-9: a line break or control character prints escaped' => sub {
+    local %ENV = %ENV;
+    my $tmp = written_and_committed({}, "~/a\nb\e[2J");
+    write_config($tmp, off());
+    my $before = settings_bytes($tmp);
+    my ($exit, $dry) = run_helper($tmp, '--dry-run');
+    is(settings_bytes($tmp), $before, 'dry run writes nothing');
+    my $out = merge_ok($tmp);
+    my $shown = 'CwF sandbox entry: Read(~/a\x{a}b\x{1b}[2J)' . "\n";
+    ok(index($out, "[CWF] settings: removed $shown") >= 0, 'one escaped line') or diag($out);
+    ok(index($dry, "[CWF] settings: would remove $shown") >= 0, 'dry run too');
+};
+
+subtest 'Task 352 TC-10: while on, the knob wins and the change is printed' => sub {
+    local %ENV = %ENV;
+    my $tmp = repo_fixture();
+    write_settings($tmp, { sandbox => { failIfUnavailable => JSON::PP::false } });
+    write_config($tmp, on());
+    my $out = merge_ok($tmp);
+    is_deeply(read_settings($tmp)->{sandbox}, { %ON }, 'the knob is written');
+    like($out, qr/^\Q[CWF] settings: changed sandbox.failIfUnavailable from false to true, as implementation-guide\/cwf-project.json sets it\E$/m, 'printed');
+    unlike($out, qr/changed sandbox\.enabled/, 'a key that was missing is not a change');
+    unlike(merge_ok($tmp), $NEW_LINE, 'the second run prints none');
+};
+
+subtest 'Task 352 TC-11: a value of the wrong type' => sub {
+    my %bad = (
+        'sandbox'                     => sub { $_[0]{sandbox} = 'x' },
+        'sandbox.filesystem'          => sub { $_[0]{sandbox}{filesystem} = [] },
+        'sandbox.filesystem.denyRead' => sub { $_[0]{sandbox}{filesystem}{denyRead} = '~/.ssh' },
+    );
+    for my $name (sort keys %bad) {
+        local %ENV = %ENV;
+        my $tmp = written_and_committed({}, '~/.ssh');
+        my $s = read_settings($tmp);
+        $bad{$name}->($s);
+        write_settings($tmp, $s);
+        my $before = settings_bytes($tmp);
+        my ($exit, undef, $err) = run_helper($tmp);
+        isnt($exit, 0, "$name: refused while on");
+        like($err, qr/^\Q[CWF] ERROR: .claude\/settings.json: $name must be a JSON \E/m, 'names the key');
+        is(settings_bytes($tmp), $before, 'the file is unchanged');
+        write_config($tmp, off('~/.ssh'));
+        merge_ok($tmp);
+        is_deeply(user_denies($tmp), [], "$name: off, the denies still go");
+        my $sandbox = read_settings($tmp)->{sandbox};
+        my $value = $name eq 'sandbox'            ? $sandbox
+                  : $name eq 'sandbox.filesystem' ? $sandbox->{filesystem}
+                  :                                 $sandbox->{filesystem}{denyRead};
+        is_deeply($value, $name eq 'sandbox' ? 'x' : $name eq 'sandbox.filesystem' ? [] : '~/.ssh', 'the odd value stays');
+    }
+};
+
+subtest 'Task 352 TC-11: a key of the wrong type, the feature off' => sub {
+    for my $box ({ enabled => JSON::PP::true, failIfUnavailable => 'true' },
+                 { enabled => 'true', failIfUnavailable => JSON::PP::true }) {
+        local %ENV = %ENV;
+        my $tmp = repo_fixture();
+        write_settings($tmp, { sandbox => $box });
+        write_config($tmp, off());
+        commit_files($tmp);
+        unlike(merge_ok($tmp), $NEW_LINE, 'nothing is said');
+        is_deeply(read_settings($tmp)->{sandbox}, $box, 'and nothing changes');
+    }
+};
+
+subtest 'Task 352 TC-12: a committed file that cannot be read is no record' => sub {
+    my $good = { sandbox => on('~/.ssh') };
+    my %bad = (
+        'config not JSON'      => [1, '{ no'],
+        'config a list'        => [1, '[]'],
+        'sandbox a string'     => [1, '{"sandbox":"on"}'],
+        'enabled a string'     => [1, '{"sandbox":{"enabled":"yes"}}'],
+        'list an object'       => [1, '{"sandbox":{"enabled":true,"credential-deny-list":{}}}'],
+        'settings not JSON'    => [0, '{ no'],
+        'permissions a string' => [0, '{"permissions":"x","sandbox":{"enabled":true,"failIfUnavailable":true,"filesystem":7}}'],
+    );
+    for my $name (sort keys %bad) {
+        local %ENV = %ENV;
+        my ($which, $text) = @{ $bad{$name} };
+        my $tmp = written_and_committed({}, '~/.ssh');
+        my $settings = settings_bytes($tmp);
+        write_file("$tmp/$FILES[$which]", $text);
+        # The settings file must change for this commit to be its last.
+        write_file_bytes("$tmp/$FILES[0]", "$settings\n") if $which;
+        commit_files($tmp);
+        write_file_bytes("$tmp/$FILES[0]", $settings);
+        write_config($tmp, on());
+        merge_ok($tmp);
+        is_deeply(user_denies($tmp), [rules_of('~/.ssh')], "$name: the set stays");
+    }
 };
 
 # ----- TC-6c: retired run-record Write denies --------------------------------
@@ -756,8 +1075,7 @@ subtest 'TC-6c: retired run-record Write denies are removed' => sub {
     my $s = read_settings($tmp);
     my $deny = $s->{permissions}{deny};
     is_deeply($deny, ['Bash(curl *)', 'Write(**/plan-reviews/*/other)',
-                      @CWF::Privacy::TRUST_FILE_DENIES, @CWF::Privacy::TRANSCRIPT_DENIES,
-                      @CWF::Privacy::OWNER_SCRIPT_DENIES, CWF::Privacy::run_record_denies()],
+                      @FILE_DENIES],
               'retired denies gone; user denies kept in order');
     ok(!grep({ m{^Write\(\*\*/(plan|changeset)-reviews/\*/(blank|discarded|migrated)\)$} } @$deny),
        'no retired run-record Write deny remains');
@@ -784,7 +1102,7 @@ subtest 'TC-6b: ON re-run is byte-identical (idempotent)' => sub {
 
 # ----- TC-7: failIfUnavailable authoritative (knob wins) --------------------
 subtest 'TC-7: failIfUnavailable is authoritative from the knob' => sub {
-    plan tests => 3;
+    plan tests => 2;
     # default true
     my $tmp = build_fixture(manifest => standard_manifest());
     write_config($tmp, { enabled => JSON::PP::true });
@@ -796,15 +1114,6 @@ subtest 'TC-7: failIfUnavailable is authoritative from the knob' => sub {
     write_config($tmp2, { enabled => JSON::PP::true, 'fail-if-unavailable' => JSON::PP::false });
     run_helper($tmp2);
     ok(!read_settings($tmp2)->{sandbox}{failIfUnavailable}, 'knob false → false (reflected)');
-
-    # hand-set settings.json value is overwritten by the knob (authoritative;
-    # overrides belong in the knob / settings.local.json — c-design D2).
-    my $tmp3 = build_fixture(manifest => standard_manifest());
-    write_settings($tmp3, { sandbox => { enabled => JSON::PP::true, failIfUnavailable => JSON::PP::false } });
-    write_config($tmp3, { enabled => JSON::PP::true });   # knob default true
-    run_helper($tmp3);
-    ok(read_settings($tmp3)->{sandbox}{failIfUnavailable},
-       'hand-set false overwritten → knob true wins (authoritative)');
 };
 
 # ----- TC-8: dep probe + first-run guard ------------------------------------

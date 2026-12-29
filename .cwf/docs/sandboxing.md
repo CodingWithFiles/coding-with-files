@@ -23,15 +23,14 @@ not an enforced boundary CWF stands behind.
 }
 ```
 
-`cwf-project.json` is the **single source of truth**. The generated
-`.claude/settings.json` region is CWF-owned and rewritten on every
-`cwf-claude-settings-merge` run — do not hand-edit it. Put your own overrides in
-`.claude/settings.local.json` (higher precedence, never touched by CWF) or in
-the knobs above.
+`cwf-project.json` is the **single source of truth** for what CwF writes. Every
+install, init and update merges it into `.claude/settings.json`. Your own
+`Read(...)` rules and `sandbox` settings there are kept: see
+[What is yours and what is CwF's](#what-is-yours-and-what-is-cwfs).
 
 - **`enabled`** — master toggle. Off (or absent) ⇒ CWF writes **zero** sandbox
-  keys and none of the sandbox's `permissions.deny` entries. Toggling off later
-  removes everything the sandbox wrote. One exception: the `Edit`/`Write` denies
+  keys and none of the sandbox's `permissions.deny` entries. Turning it off later
+  removes what CwF wrote, if that was committed (see below). One exception: the `Edit`/`Write` denies
   on the privacy trust files (`~/.cwf/privacy/**`, `~/.cwf/settings.json`,
   `**/.privgrep-allow`) are written whatever `enabled` says, because the file
   tools are not sandboxed. There is deliberately no `Read` deny on the ledger:
@@ -48,9 +47,34 @@ the knobs above.
 - **`planning-write-guard`** — enum `off` (default) | `observe` | `enforce`,
   even when `enabled` is true. See *Planning-write guard* below.
 
-To **narrow** a shipped default, add an `allowRead` entry (or use
-`settings.local.json`) — do **not** delete the deny line, as the next merge
-re-adds it.
+To **narrow** a shipped default, take the path off `credential-deny-list`, or add
+an `allowRead` entry. Do **not** delete the deny line: the next merge re-adds it.
+
+### What is yours and what is CwF's
+
+You can write the same settings by hand, so a merge asks git who wrote an entry. It
+looks at the last commit that changed `.claude/settings.json`. If
+`cwf-project.json` had `enabled: true` in that commit, and the committed settings
+hold what CwF writes, those entries are CwF's: `sandbox.enabled`,
+`sandbox.failIfUnavailable`, and for each listed path its `denyRead` entry with both
+`Read(...)` rules. Everything else is yours, and a merge leaves it alone. CwF never
+writes `.claude/settings.local.json`: put settings there that are yours alone.
+
+- **Commit both files together** after a merge that changes them. The merge asks for
+  this while `enabled` is on.
+- **Each removal is printed.** An entry of yours that CwF also wrote is CwF's, and
+  goes when CwF's does. To keep it, commit both files, then put it back.
+- **While `enabled` is on**, CwF's value for the two keys replaces yours, and the
+  change is printed. Other `sandbox` keys are kept, and can weaken the feature:
+  `allowRead` reopens a denied path.
+- **Before a commit, git cannot tell.** If you try the feature and turn it off without
+  committing in between, CwF's entries stay, and a line says so. To clear them,
+  restore the committed `.claude/settings.json` (`git restore .claude/settings.json`,
+  which drops your other uncommitted changes to it) and merge again, or delete them by
+  hand. A path you listed and took off again before a commit stays without a line.
+- **An entry of yours can be taken for CwF's** if it has CwF's exact form, both keys
+  included, and you commit `.claude/settings.json` while the committed
+  `cwf-project.json` still says `enabled: true`. Committing both files together avoids it.
 
 ## Limitations (read before relying on this)
 
