@@ -1,14 +1,15 @@
 # Standing Requirements
 
 ## Index Entry
-- **Summary**: The four standing requirements — Useful, Correct, Simple, Efficient — are the objectives every CwF decision is judged by, in that order, and they precede and govern every task's own requirements.
+- **Summary**: The four objectives every CwF decision is judged by, in order (Useful, Correct, Simple, Efficient), and the solution-size rule: a solution no more complex than its problem, whatever the precedent.
 - **Applies-when**: a change writes or edits a task's requirements, makes or reviews a decision that trades one objective against another, or argues that a more useful, correct or simpler alternative was available.
 
 No `Applies-to` glob: any change can be useless, incorrect, over-built or wasteful, so
 the honest superset is the whole repo and the semantic condition above does the work
 instead.
 
-The `## Standing Requirements` section below is the sole definitional home of the four.
+The `## Standing Requirements` section below is the sole definitional home of the four,
+and of the solution-size rule that follows them.
 `template-copier-v2.1` splices it verbatim into every new task's
 `b-requirements-plan.md`, and `plan-mechanical-check` compares the two at requirements
 review, so a task-local edit is reported as a deviation from this file.
@@ -28,7 +29,7 @@ restatements drift. Worse, they drift *quietly*: nobody diffs a boilerplate bloc
 requirement that has been reworded into something weaker reads exactly like one that has
 not.
 
-So the four live here and are **spliced** into each task's `b-requirements-plan.md` at
+So they live here and are **spliced** into each task's `b-requirements-plan.md` at
 creation, rather than being written into the template or left as a pointer. Three
 consequences follow, and each was a deliberate choice:
 
@@ -49,8 +50,8 @@ integrity-tracked in `.cwf/security/script-hashes.json`.
 
 - **Existing code is not exempt.** What exists is judged by the same four objectives as
   what is added. Judge it when a change touching it is proposed: that is when the cost
-  of removing it is lowest. A removal states its trade-off like any other decision, and
-  "it has always been done this way" is not a reason to keep something.
+  of removing it is lowest. A removal states its trade-off like any other decision. The
+  solution-size rule in the block below says what precedent is worth.
 - **Goal ownership stands.** The model weighs how to reach the owner's goal, never
   whether to narrow it; see
   [Goal integrity and scope changes](../skills/cwf-agent-shared-rules.md#goal-integrity-and-scope-changes).
@@ -88,3 +89,5 @@ by how much.
 **Correct** — Does it work and give the right result? Security is part of this.
 **Simple** — Is it simple to understand, and simple to use?
 **Efficient** — Least code, least maintenance, least run time.
+
+**A solution no more complex than its problem.** State the problem, constraints included; a solution more complex than that is probably wrong. Precedent does not change this. We keep doing things the way we have (code, data and record shapes, conventions, and the methods we work by, CwF's own included) only while the evidence supports it. Evidence against includes code that exists only to manage a pattern's own side effects, repeated defects of one class, and cost that grows with each new instance. Consistency is a benefit weighed under Simple, never a substitute for judging the pattern.

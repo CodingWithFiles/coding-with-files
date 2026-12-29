@@ -150,7 +150,7 @@ subtest 'TC-P: a chore task answers for touched code in d-' => sub {
 # restate the convention. must_read_text dies on a missing file, and the
 # positive control proves the same reader and patterns can match.
 subtest 'TC-Q: the plan-phase prompts cite the convention, never copy it' => sub {
-    my @banned = (qr/3–30×/, qr/orders of magnitude/, qr/always been done this way/);
+    my @banned = (qr/3–30×/, qr/orders of magnitude/, qr/Precedent does not change this/);
     my %label = (
         'planning.md'                => '**Objectives prompt**',
         'requirements.md'            => '**Trade-off statement**',
@@ -160,11 +160,17 @@ subtest 'TC-Q: the plan-phase prompts cite the convention, never copy it' => sub
     my @templates = map { ".cwf/templates/pool/$_.md.template" }
         qw(a-task-plan b-requirements-plan c-design-plan d-implementation-plan);
     my @docs = map { ".cwf/docs/workflow/phases/$_" } sort keys %label;
-    plan tests => 2 + @banned * (@templates + @docs) + 2 * @docs;
+    plan tests => 4 + @banned * (@templates + @docs) + 2 * @docs;
 
     my $conv = CWFTest::Fixtures::must_read_text("$REPO/$CONVENTION");
     like($conv, $banned[0], 'control: the convention has the weighting ratio');
-    like($conv, $banned[2], 'control: the convention has the habit phrase');
+    is(scalar(() = $conv =~ /$banned[2]/g), 1, 'control: the convention has the solution-size rule, once');
+    like(section_of("$REPO/$CONVENTION") // '',
+         qr/^\*\*A solution no more complex than its problem\.\*\* [^\n]*never a substitute for judging the pattern\.$/m,
+         'the rule opens and closes in the block every new task is given (Task 349)');
+    like(section_of("$REPO/$CONVENTION", 'Applying the model') // '',
+         qr/\*\*Existing code is not exempt\.\*\*.*cost\s+of removing it is lowest/s,
+         '"Applying the model" still covers judging and removing existing code');
 
     for my $rel (@templates, @docs) {
         my $text = CWFTest::Fixtures::must_read_text("$REPO/$rel");

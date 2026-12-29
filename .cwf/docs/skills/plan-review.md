@@ -906,8 +906,8 @@ The one home of the weighing rule for review findings (Task 312.3). The objectiv
 how they apply in general are the [standing
 requirements](../conventions/standing-requirements.md#applying-the-model); this section
 holds only what is particular to a finding. Nobody is right by rank: neither the
-reviewers nor the live session wins by rule, and a fix more complex than the problem it
-solves is probably wrong. For each finding of a `findings` lens, in this order:
+reviewers nor the live session wins by rule, and the [solution-size
+rule](../conventions/standing-requirements.md) applies to a fix as to any solution. For each finding of a `findings` lens, in this order:
 
 1. **Does it bear on a security control?** Ask this first of every finding the reviewer
    did not key as security. If yes, designate it (`--security`); the security rule then

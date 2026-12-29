@@ -34,7 +34,7 @@
     "cwf-plan-reviewer-improvements" : {
       "path" : ".claude/agents/cwf-plan-reviewer-improvements.md",
       "permissions" : "0400",
-      "sha256" : "567d9ea8efb5d4a1f26918445bf0dcabd55ba34687be979e973bc2e9ee7c17f1"
+      "sha256" : "a5cb8a4f8e5139d8d71cffad8ee6bd86f52f28e7fcf752eefcc42a1f7c5e5e9a"
     },
     "cwf-plan-reviewer-misalignment" : {
       "path" : ".claude/agents/cwf-plan-reviewer-misalignment.md",
@@ -201,7 +201,7 @@
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0400",
-      "sha256" : "a0d1ecc18d956dec854434fdf13a045410c90040c89ef19e0ae6eb88fdbbdff6"
+      "sha256" : "293aac1b1ca7962c728d7d18066f11568312ed4e2808c5b3a890f21f13130cb7"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",
@@ -256,7 +256,7 @@
     "alignment-convention-standing-requirements" : {
       "path" : ".cwf/docs/conventions/standing-requirements.md",
       "permissions" : "0400",
-      "sha256" : "8a4b189d5471434b37d577a4351bb70c95ae14be35d8eba83875bc6750473805"
+      "sha256" : "7f2d30eaae6b9b16da5111ed11a4fc954b2cd372d17a1f60fb2cf322a39ca23a"
     },
     "alignment-convention-subagent-tool-selection" : {
       "path" : ".cwf/docs/conventions/subagent-tool-selection.md",

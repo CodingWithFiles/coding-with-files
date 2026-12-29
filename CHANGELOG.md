@@ -2,6 +2,40 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 349: judge precedent and solution size in reviews
+
+### Status: Complete (2026-12-29)
+### Impact: Plan reviews could accept a needless part because "the last one did it this way". Every new task now carries the rule that a solution is no more complex than its problem, whatever the precedent, and a reviewer asks what any extra is for.
+
+### Changes
+- The solution-size rule is in the standing requirements block that each new task is given. Tasks already open keep their old text, and a requirements review reports the difference.
+- In requirements, design and implementation plan reviews, the improvements reviewer weighs the solution against the problem. An extra part is a finding only when it can name a smaller solution that keeps every stated constraint.
+- The same reviewer treats a copied pattern as a design choice, not as reuse.
+- Measured first: of 139 fix rounds in Tasks 323 to 348, 62 clearly repeated an earlier design fault and 22 perhaps did.
+- Active time 1.2 h against an estimate of 1.6 h.
+
+### Retired Backlog Items
+#### Judge precedent and solution size in design and review
+
+<!-- UID: vhVT0xInUmoFsjwbNZTSJQ -->
+
+Task 322 added a third phase run record, `rested`, beside `migrated` and `discarded`. The design's rationale was precedent ("the `discarded` precedent already does this"). Every plan review in c- and d- accepted that framing and reviewed how to fit the new kind in, never whether a third record was needed. Three f- review rounds then fixed bugs in the overlap between lists (a round in two lists at once), each fix adding a precedence rule, and the author-marked step-back line said "no" each time. The owner raised the design; Task 322 then dropped the list. The data fix is the entry "Simplify phase review records into one disposition record"; this entry is the process fix.
+
+##### What failed
+- **Precedent went unchallenged.** `standing-requirements.md` § "Applying the model" says "it has always been done this way" is not a reason to keep something, but (a) it covers keeping, not adding another instance or repeating a method, and (b) it is not in the standing block copied into each task's b- file, so no designer or reviewer had it in front of them.
+- **No lens judges the data model.** The lenses judge code (reuse, errors, conventions). Shared code (`compose_run_record` with a new kind) hid duplicated data: three mutually exclusive values of one attribute stored as three files.
+- **No check compares a solution with its problem.** The problem needed one marker per round; the solution had a list, detail files, cross-list precedence rules and per-list failure causes.
+- **The step-back is self-assessed.** From round 2 the author writes `step-back: yes|no`; nothing compares a round's findings with the last round's, so one bug class arriving three times reads as three small bugs.
+
+##### Proposed changes
+1. Replace the "Applying the model" bullet, and add it to the standing block, as: "**A solution no more complex than its problem.** State the problem, constraints included; a solution more complex than that is probably wrong. Precedent does not change this. We keep doing things the way we have (code, data and record shapes, conventions, and the methods we work by, CwF's own included) only while the evidence supports it. Evidence against includes code that exists only to manage a pattern's own side effects, repeated defects of one class, and cost that grows with each new instance. Consistency is a benefit weighed under Simple, never a substitute for judging the pattern." Changing the block changes every new task's b- file, so the standing-block check's expected text changes with it.
+2. In the c- and d- plan reviews (improvements, misalignment): "State the problem in a sentence, then the solution's moving parts. Is the solution more complex than the problem? If so, what is the extra for?" and "What fact does this store, where else is that fact stored, and can the copies disagree?"
+3. In the improvements lens: a copied pattern is a design choice; say whether its known costs apply here. Reused code does not make duplicated data reuse.
+4. From round 2, the misalignment reviewer gets the previous round's findings and answers the step-back: same bug class? If so, what design makes it impossible? A yes goes to the owner as a design question, not a fix.
+5. First, measure: count past fix rounds whose findings repeated one class, to size the problem before tuning the lenses.
+
+<!-- Note: Changes 1, 3 and 5 are done, and change 2 without its storage question; it covers requirements reviews too. The owner dropped the storage question, and change 4 after a trial in which the reviewer named the known repeated cause in 2 of 12 runs. -->
+
 ## Task 348: keep launch ledger readable on reviewer resume
 
 ### Status: Complete (2026-12-28)

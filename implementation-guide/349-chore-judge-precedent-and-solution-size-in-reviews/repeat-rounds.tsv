@@ -1,0 +1,140 @@
+task	phase	round	class	size	firm	author-step-back	cause
+324	changeset:implementation-exec	R2	repeat	design	weak	no	removed refresh and recorder mechanism left half-deleted in code and docs
+324	changeset:implementation-exec	R3	repeat	design	firm	no	owner-run git commands outside the sandbox execute repository-configured programs
+324	changeset:testing-exec	R2	fix-slip	-	-	no	-
+324	plan:design	R2	repeat	design	firm	yes	owner-run waiver runs git under agent-writable repository config
+324	plan:design	R3	repeat	design	firm	yes	owner-run waiver runs git under agent-writable repository config
+324	plan:implementation	R2	repeat	design	firm	yes	deletion slice is waived, so ad hoc checks replace review
+324	plan:implementation	R3	repeat	design	firm	yes	deletion slice is waived, so ad hoc checks replace review
+324	plan:requirements	R2	repeat	design	firm	yes	signed level rests on signing settings the agent can write
+324	plan:requirements	R3	repeat	design	firm	yes	signed level rests on signing settings the agent can write
+325	changeset:implementation-exec	R2	repeat	design	firm	no	no single exact predicate for what counts as a bookkeeping file
+325	changeset:implementation-exec	R3	repeat	design	firm	yes	no single exact predicate for what counts as a bookkeeping file
+325	changeset:testing-exec	R2	fix-slip	-	-	no	-
+325	changeset:testing-exec	R3	new	-	-	no	-
+325	plan:design	R2	repeat	design	firm	no	separate retrospective cutover that every round-check caller must handle
+325	plan:design	R3	repeat	design	firm	yes	separate retrospective cutover that every round-check caller must handle
+325	plan:implementation	R2	repeat	design	firm	no	closure comparisons leave out retrospective phase-file prose
+325	plan:implementation	R3	repeat	design	firm	no	closure comparisons leave out retrospective phase-file prose
+325	plan:requirements	R2	fix-slip	-	-	no	-
+325	plan:requirements	R3	repeat	design	weak	no	permitted after-seal edits listed separately from the existing shared mask
+326	changeset:implementation-exec	R2	repeat	design	firm	no	task locator treats a failed lookup as not in git
+326	changeset:implementation-exec	R3	repeat	design	firm	no	task locator treats a failed lookup as not in git
+326	plan:design	R2	repeat	design	firm	yes	start refusal not built on the existing typed refusal class
+326	plan:design	R3	repeat	design	firm	no	start refusal not built on the existing typed refusal class
+326	plan:implementation	R2	repeat	design	firm	no	each caller handles a failed start derivation its own way
+326	plan:implementation	R3	repeat	design	firm	no	each caller handles a failed start derivation its own way
+326	plan:requirements	R2	repeat	design	weak	yes	start rests on verifying the previous squash, recursively and without base
+326	plan:requirements	R3	repeat	design	weak	no	owner start confirmation not tied to the owner-only waiver route
+327	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+327	changeset:implementation-exec	R3	fix-slip	-	-	no	-
+327	plan:design	R2	fix-slip	-	-	yes	-
+327	plan:design	R3	repeat	design	weak	no	control's decision does not recognise an owner waiver before the close
+327	plan:implementation	R2	new	-	-	no	-
+327	plan:implementation	R3	repeat	design	firm	no	phase closure inferred from hand-writable commit subjects instead of seals
+327	plan:requirements	R2	repeat	design	firm	yes	phase-end continue by default, with owner stops listed as exceptions
+327	plan:requirements	R3	repeat	design	firm	yes	phase-end continue by default, with owner stops listed as exceptions
+328	changeset:implementation-exec	R2	repeat	design	firm	no	staging list copied into exec skills instead of held once
+328	changeset:implementation-exec	R3	repeat	design	firm	no	staging list copied into exec skills instead of held once
+328	plan:implementation	R2	fix-slip	-	-	no	-
+328	plan:requirements	R2	fix-slip	-	-	no	-
+328	plan:requirements	R3	fix-slip	-	-	no	-
+329	plan:requirements	R2	fix-slip	-	-	no	-
+329	plan:requirements	R3	repeat	design	firm	no	live write probe kept although the change cannot affect what it checks
+330	plan:implementation	R2	new	-	-	no	-
+330	plan:requirements	R2	fix-slip	-	-	no	-
+331	changeset:implementation-exec	R2	repeat	design	firm	no	HEAD read from the clone instead of once from the origin
+331	changeset:implementation-exec	R3	repeat	design	firm	no	verify checks names place by place and misses in-word terms
+331	plan:design	R2	repeat	design	weak	no	identity scan walks commits and tags separately from the existing walk
+331	plan:design	R3	repeat	design	firm	no	identity scan walks commits and tags separately from the existing walk
+331	plan:implementation	R2	repeat	design	firm	no	HEAD state not resolved once into one full answer
+331	plan:implementation	R3	repeat	design	firm	no	HEAD state not resolved once into one full answer
+331	plan:requirements	R2	fix-slip	-	-	no	-
+331	plan:requirements	R3	repeat	design	firm	no	verify depends on side files whose loss silently disables a check
+332	plan:design	R2	fix-slip	-	-	no	-
+332	plan:requirements	R2	repeat	design	firm	no	several record readers each skip unparsed entries silently
+333	changeset:implementation-exec	R2	repeat	design	firm	yes	hook re-derives checkpoint identity from message text and file names
+333	changeset:implementation-exec	R3	repeat	design	firm	yes	hook re-derives checkpoint identity from message text and file names
+333	plan:design	R2	repeat	design	firm	no	closure judged from files on disk, not the commit being judged
+333	plan:design	R3	fix-slip	-	-	no	-
+333	plan:implementation	R2	repeat	design	firm	yes	record check compares the worktree, not index with would-be commit
+333	plan:implementation	R3	repeat	design	firm	yes	record check compares the worktree, not index with would-be commit
+333	plan:requirements	R2	repeat	design	weak	yes	which commits close a phase and fail closed is not settled
+333	plan:requirements	R3	repeat	design	weak	no	which commits close a phase and fail closed is not settled
+334	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+334	plan:design	R2	repeat	design	weak	no	failed git config read is taken as signing not required
+334	plan:implementation	R2	fix-slip	-	-	no	-
+334	plan:requirements	R2	repeat	design	weak	yes	stale-answer tests required before any reuse is designed
+334	plan:requirements	R3	repeat	design	firm	no	stale-answer tests required before any reuse is designed
+335	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+335	plan:design	R2	fix-slip	-	-	yes	-
+335	plan:design	R3	new	-	-	yes	-
+335	plan:requirements	R2	fix-slip	-	-	yes	-
+335	plan:requirements	R3	repeat	design	firm	yes	new unstaged-submodule stop overlaps the existing uncommitted-work refusal
+336	changeset:implementation-exec	R2	fix-slip	-	-	yes	-
+336	plan:design	R2	fix-slip	-	-	yes	-
+336	plan:design	R3	new	-	-	no	-
+336	plan:requirements	R2	repeat	design	weak	yes	trial on an old plan cannot tell good wording from bad
+336	plan:requirements	R3	repeat	design	weak	yes	trial on an old plan cannot tell good wording from bad
+337	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+337	plan:design	R2	fix-slip	-	-	no	-
+337	plan:implementation	R2	repeat	wording	firm	no	text search for the old rule misses spelling and markup variants
+337	plan:requirements	R2	repeat	design	firm	yes	stored error reports stay replaceable by a later clean message
+337	plan:requirements	R3	repeat	design	firm	yes	stored error reports stay replaceable by a later clean message
+338	changeset:implementation-exec	R2	repeat	wording	firm	yes	texts and comments still state the old closing rule
+338	changeset:implementation-exec	R3	repeat	wording	firm	yes	texts and comments still state the old closing rule
+338	changeset:testing-exec	R2	fix-slip	-	-	yes	-
+338	plan:design	R2	repeat	wording	firm	no	list of texts stating the old rule is incomplete
+338	plan:design	R3	repeat	design	firm	no	unreviewed-fixes notice recomputed from records that can be lost
+338	plan:implementation	R2	fix-slip	-	-	no	-
+338	plan:implementation	R3	new	-	-	no	-
+338	plan:requirements	R2	repeat	design	weak	no	closing rule relies on an author weight held in free text
+338	plan:requirements	R3	repeat	design	firm	no	closing rule relies on an author weight held in free text
+339	plan:design	R2	repeat	design	firm	no	tap question recognised by exact text, so near-misses fail silently
+339	plan:requirements	R2	repeat	design	weak	yes	tap extended to privacy commands that do not suit it
+339	plan:requirements	R3	repeat	design	weak	no	agent, not the gate, composes what the owner sees
+340	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+340	plan:design	R2	repeat	design	firm	yes	release check's impact reading differs from the backlog parser
+340	plan:design	R3	repeat	design	firm	no	interrupted retire has no consistent way to be re-run
+340	plan:implementation	R2	fix-slip	-	-	no	-
+340	plan:requirements	R2	repeat	design	firm	yes	security issues inferred from backlog history that can lose them
+340	plan:requirements	R3	repeat	design	firm	yes	security issues inferred from backlog history that can lose them
+341	changeset:implementation-exec	R2	repeat	wording	firm	no	docs misdescribe what is cleaned in the kept report
+341	plan:design	R2	repeat	design	firm	yes	credential and path cleaning order makes a second pass differ
+341	plan:design	R3	repeat	design	firm	yes	credential and path cleaning order makes a second pass differ
+341	plan:requirements	R2	repeat	design	weak	yes	private-key coverage defined by listing quoted shapes
+341	plan:requirements	R3	fix-slip	-	-	yes	-
+342	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+342	plan:design	R2	fix-slip	-	-	yes	-
+342	plan:design	R3	fix-slip	-	-	yes	-
+342	plan:requirements	R2	repeat	design	weak	yes	exposed and damaged layers have separate rules instead of one
+342	plan:requirements	R3	repeat	design	weak	yes	slow layer input outlasts the hook's kill, which allows the call
+343	plan:design	R2	repeat	design	firm	yes	unreadable git objects handled at each call site, not once
+343	plan:design	R3	repeat	design	firm	no	unreadable git objects handled at each call site, not once
+343	plan:implementation	R2	fix-slip	-	-	yes	-
+343	plan:requirements	R2	fix-slip	-	-	yes	-
+343	plan:requirements	R3	repeat	design	firm	yes	dirty-tree rule restated in full instead of extending existing behaviour
+344	changeset:implementation-exec	R2	fix-slip	-	-	no	-
+344	plan:design	R2	repeat	design	weak	yes	next step computed apart from the creation order check
+344	plan:implementation	R2	new	-	-	no	-
+344	plan:requirements	R2	repeat	design	firm	yes	subtasks existing only on their own branch have no settled state
+344	plan:requirements	R3	repeat	design	firm	yes	subtasks existing only on their own branch have no settled state
+345	changeset:implementation-exec	R2	repeat	design	firm	yes	plan-history helper mixes main-tree and worktree roots
+345	changeset:testing-exec	R2	new	-	-	no	-
+345	plan:design	R2	new	-	-	no	-
+345	plan:implementation	R2	fix-slip	-	-	yes	-
+345	plan:requirements	R2	repeat	design	weak	yes	new conversion refusal specified apart from the existing filter refusal
+345	plan:requirements	R3	repeat	design	weak	yes	hidden-change test can refuse rounds where nothing is hidden
+346	plan:design	R2	fix-slip	-	-	no	-
+346	plan:requirements	R2	fix-slip	-	-	no	-
+347	changeset:implementation-exec	R2	fix-slip	-	-	yes	-
+347	plan:design	R2	repeat	design	weak	yes	acceptance record and owner's ledger can disagree, needing reconcile routes
+347	plan:design	R3	new	-	-	yes	-
+347	plan:implementation	R2	repeat	design	firm	yes	review checks do not vouch whole acceptance lines against the ledger
+347	plan:implementation	R3	repeat	design	firm	yes	privacy question recognised by a loose text marker
+347	plan:requirements	R2	repeat	design	firm	yes	one-message acceptance has no stable identity or scope
+347	plan:requirements	R3	repeat	design	firm	yes	one-message acceptance has no stable identity or scope
+348	changeset:implementation-exec	R2	fix-slip	-	-	yes	-
+348	plan:design	R2	fix-slip	-	-	no	-
+348	plan:requirements	R2	repeat	design	firm	yes	separate retention rule for a resumed reviewer's launch line
+348	plan:requirements	R3	repeat	design	firm	yes	separate retention rule for a resumed reviewer's launch line

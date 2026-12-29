@@ -11063,28 +11063,6 @@ One disposition record per phase, mapping each run key to exactly one of `migrat
 ### Why no review caught it
 The owner raised the separate-records design; none of the six reviewers did over three rounds, although the improvements and misalignment lenses exist to ask "fewer moving parts". Every finding was a local bug in the overlap, and each fix added another precedence rule. The lenses review the diff, and the diff only showed the new list as one more instance of an existing pattern. Consider, in this task or its own: a lens question that fires when a fix round's findings cluster in one interaction ("is this the same bug class as last round? what design makes it impossible?"), so that a recurring class is raised as a design question instead of being patched again.
 
-## Task: Judge precedent and solution size in design and review
-
-### UID: vhVT0xInUmoFsjwbNZTSJQ
-### Task-Type: chore
-### Priority: High
-### Identified in: 322
-
-Task 322 added a third phase run record, `rested`, beside `migrated` and `discarded`. The design's rationale was precedent ("the `discarded` precedent already does this"). Every plan review in c- and d- accepted that framing and reviewed how to fit the new kind in, never whether a third record was needed. Three f- review rounds then fixed bugs in the overlap between lists (a round in two lists at once), each fix adding a precedence rule, and the author-marked step-back line said "no" each time. The owner raised the design; Task 322 then dropped the list. The data fix is the entry "Simplify phase review records into one disposition record"; this entry is the process fix.
-
-### What failed
-- **Precedent went unchallenged.** `standing-requirements.md` § "Applying the model" says "it has always been done this way" is not a reason to keep something, but (a) it covers keeping, not adding another instance or repeating a method, and (b) it is not in the standing block copied into each task's b- file, so no designer or reviewer had it in front of them.
-- **No lens judges the data model.** The lenses judge code (reuse, errors, conventions). Shared code (`compose_run_record` with a new kind) hid duplicated data: three mutually exclusive values of one attribute stored as three files.
-- **No check compares a solution with its problem.** The problem needed one marker per round; the solution had a list, detail files, cross-list precedence rules and per-list failure causes.
-- **The step-back is self-assessed.** From round 2 the author writes `step-back: yes|no`; nothing compares a round's findings with the last round's, so one bug class arriving three times reads as three small bugs.
-
-### Proposed changes
-1. Replace the "Applying the model" bullet, and add it to the standing block, as: "**A solution no more complex than its problem.** State the problem, constraints included; a solution more complex than that is probably wrong. Precedent does not change this. We keep doing things the way we have (code, data and record shapes, conventions, and the methods we work by, CwF's own included) only while the evidence supports it. Evidence against includes code that exists only to manage a pattern's own side effects, repeated defects of one class, and cost that grows with each new instance. Consistency is a benefit weighed under Simple, never a substitute for judging the pattern." Changing the block changes every new task's b- file, so the standing-block check's expected text changes with it.
-2. In the c- and d- plan reviews (improvements, misalignment): "State the problem in a sentence, then the solution's moving parts. Is the solution more complex than the problem? If so, what is the extra for?" and "What fact does this store, where else is that fact stored, and can the copies disagree?"
-3. In the improvements lens: a copied pattern is a design choice; say whether its known costs apply here. Reused code does not make duplicated data reuse.
-4. From round 2, the misalignment reviewer gets the previous round's findings and answers the step-back: same bug class? If so, what design makes it impossible? A yes goes to the owner as a design question, not a fix.
-5. First, measure: count past fix rounds whose findings repeated one class, to size the problem before tuning the lenses.
-
 ## Task: Show a phase's closing waiver to the next phase's reviewers
 
 ### UID: Zl34Q7n3rj8H1x8uqwmsxw
@@ -11304,3 +11282,31 @@ Outcome: the owner's answer to a raised finding is recorded as what settles it, 
 A way to consider: Task 347 extends the tap gate so that an answer to a privacy question is the acceptance. The same extension could record a raised finding's flag.
 
 To settle: whether a waiver is still wanted for a raised security finding, and what the seals and the status walk show for a finding settled this way.
+
+## Task: Give a chore's plan reviewers the requirements review as the previous phase
+
+### UID: YW6eG99-Vl2wVFEN8zPF9A
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 349 (implementation plan, first review round)
+
+In a chore or hotfix, the reviewers of `d-implementation-plan.md` are told `prior_lens_review: absent: no previous reviewed phase`, although `b-requirements-plan.md` was reviewed and its reports are on disk. So they cannot see what the last review asked for or what was done about it.
+
+**Cause.** `%PREV_PLAN_TYPE` in `plan-round-resolve` always gives `design` as the phase before `implementation`. Those two task types have no design phase, so no round is found, and "none found" reads the same as "never reviewed".
+
+**Fix.** Take the previous phase from the reviewed plan phases the task's type has. Seen in Task 349, a chore.
+
+## Task: Make control and the closure gate judge the same round at the round limit
+
+### UID: L1yxe16WWZDd7NKrY7FrTA
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 349 (all six trial reviews of Task 325's implementation; still in the code by reading, not reproduced)
+
+At the round limit, `workflow-manager control` can tell the agent to commit a phase that the closure gate then refuses. No further round can open, so only the owner's waiver gets out, and `control` never asks for it.
+
+**Cause.** Two pieces of code each pick the phase's latest round. `_limit_decision` in `CWF::TaskState` takes the newest review seal, passing or not. `closure` in `CWF::Seal` judges the chain's tip, the newest passing one. `closure` corrects for the difference in one line (`agent-close` becomes `not-at-limit` when the two differ). `control` and the other callers of `limit_decision` have no such line.
+
+**When.** The newest round at the limit does not pass as a seal, for a reason other than a reviewer with no verdict (that already goes to the owner), and all its findings are flagged. For example, its signature does not verify. It is rare, and it fails closed: closure still refuses.
+
+**Fix.** Decide it once, in `_limit_decision`: when the newest counted seal does not pass, answer `owner` with that seal's problem, and drop the line in `closure`. A test should assert that `control` and closure give the same answer. Check first that `validate` does not then flag phases already closed, for example if signing is made required later.

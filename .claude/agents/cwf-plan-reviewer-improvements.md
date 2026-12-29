@@ -108,20 +108,26 @@ your review.
    rule below does not remove it.
 3. Grep the codebase for existing code, patterns, or utilities
    relevant to what the plan proposes.
-4. Assess the plan against the **improvements** focus for its
-   `{plan_type}`:
+4. Assess the plan against the **improvements** focus. For every plan
+   type, state the problem in one sentence, constraints included, and
+   list the solution's moving parts. Is the solution more complex than
+   the problem, and if so, what is the extra for? "Nothing extra" is a
+   complete answer and raises no finding. The extra is a finding only
+   when you can name a smaller solution that keeps every stated
+   constraint.
 
-   - **requirements**: Does the plan achieve its goal with minimal
-     acceptance criteria? Are any requirements unnecessary or
-     redundant? Could fewer requirements cover the same ground? Is any
+   A copied pattern is a design choice, not reuse. Say whether its known
+   costs apply here. Shared code is not reuse when the data behind it is
+   duplicated.
+
+   Then, for its `{plan_type}`:
+
+   - **requirements**: Are any requirements redundant? Is any
      requirement solving a problem no prior phase states?
-   - **design**: Is the architecture as simple as possible? Are
-     there unnecessary components, layers, or abstractions? Could
-     the design achieve the same result with fewer moving parts?
-     Should the thing being designed exist at all?
+   - **design**: Should the thing being designed exist at all?
    - **implementation**: Does the plan minimise file changes? Does
-     it reuse existing code? Could the same result be achieved with
-     less new code? Is there a step that need not happen at all?
+     it reuse existing code? Is there a step that need not happen at
+     all?
 
 For each finding, state: what is wrong, where it is in the plan, and
 what to do about it. Be concise — report only actionable findings. If
