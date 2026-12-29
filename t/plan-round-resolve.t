@@ -117,7 +117,7 @@ sub disposition {
 }
 
 # ---------------------------------------------------------------------------
-plan tests => 58;
+plan tests => 59;
 
 # --- TC-1/TC-2: argument bounds are rejected, never degraded -----------------
 subtest 'TC-1: --plan-type outside the enum is exit 2' => sub {
@@ -729,6 +729,32 @@ subtest 'TC-20: a degraded predecessor block is not read as a first round' => su
     unlike(disposition($out, 'prior_round_lens_review[security]'), qr/^none/,
            'and never `none`');
     is(disposition($out, 'previous_run_key'), $key, 'the block itself was found');
+};
+
+# --- Task 350: the previous phase comes from the task's phase set ------------
+subtest 'Task 350: in a v2.1 chore, which has no c-, d- follows b-' => sub {
+    plan tests => 4;
+    my ($repo, $tdir) = new_repo(type => 'chore');
+    my $key = 'dddddddddddd';
+    write_text("$tdir/b-requirements-plan.md",
+               "# Requirements\n\n## Task Reference\n- **Reviewers launched**: security\n\n## Goal\nx\n"
+             . review_block('requirements', $key, 'findings'));
+    write_text("$tdir/plan-reviews/requirements/$key/security.md", "<!-- Reviewer: security -->\n");
+    write_text("$tdir/d-implementation-plan.md", "# Implementation\n\n## Goal\nx\n");
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', 'a reviewed b- and a d-');
+    scratch_of($repo, '1');
+
+    my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=implementation');
+    is($rc, 0, 'exit 0');
+    like(disposition($out, 'prior_lens_review[security]'),
+         qr{/plan-reviews/requirements/$key/security\.md\z}, "d's reviewers get b's report");
+    ($out) = run_helper($repo, '--task-num=1', '--plan-type=requirements');
+    is(disposition($out, 'prior_lens_review[security]'), 'absent — no previous reviewed phase',
+       'and b- is the first reviewed phase');
+    ($out) = run_helper($repo, '--task-num=1', '--plan-type=design');
+    like(disposition($out, 'prior_lens_review[security]'), qr/\Apredecessor state unknown — /,
+         'a design plan, which the set does not hold, is unknown');
 };
 
 # --- TC-22/TC-26/TC-27/TC-30a: degradation direction and artefact hygiene ----

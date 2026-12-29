@@ -2,6 +2,28 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 350: find the previous reviewed plan phase by rule
+
+### Status: Complete (2026-12-29)
+### Impact: In a chore, which has no design phase, the implementation plan's reviewers were told there was no earlier review. They now get the requirements review.
+
+### Changes
+- A plan's reviewers get the report of the nearest earlier reviewed plan phase the task has. This comes from the task's own phases, in place of a fixed table.
+- When the task's phases cannot be determined, or do not include the plan under review, they are told that the earlier review is unknown, not that there is none.
+- The plan review instructions state the same rule, list every answer the script gives, and say to pass its warnings to the user.
+- Active time 0.4 h against an estimate of 0.65 h.
+
+### Retired Backlog Items
+#### Give a chore's plan reviewers the requirements review as the previous phase
+
+<!-- UID: YW6eG99-Vl2wVFEN8zPF9A -->
+
+In a chore or hotfix, the reviewers of `d-implementation-plan.md` are told `prior_lens_review: absent: no previous reviewed phase`, although `b-requirements-plan.md` was reviewed and its reports are on disk. So they cannot see what the last review asked for or what was done about it.
+
+**Cause.** `%PREV_PLAN_TYPE` in `plan-round-resolve` always gives `design` as the phase before `implementation`. Those two task types have no design phase, so no round is found, and "none found" reads the same as "never reviewed".
+
+**Fix.** Take the previous phase from the reviewed plan phases the task's type has. Seen in Task 349, a chore.
+
 ## Task 349: judge precedent and solution size in reviews
 
 ### Status: Complete (2026-12-29)

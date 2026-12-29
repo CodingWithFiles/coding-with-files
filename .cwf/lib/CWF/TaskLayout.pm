@@ -740,9 +740,8 @@ sub next_phase {
 
 # Every phase of the set BEFORE $stem, in set order.
 #
-# Not the mirror of next_phase: the one caller
-# (security-review-changeset) wants the whole prefix, not the immediate
-# predecessor. A prev_phase with no caller was specified and then dropped.
+# Not the mirror of next_phase: it gives the whole prefix, not the immediate
+# predecessor.
 #
 # Returns: { names => [...] } | { unknown => 1 } | { undeterminable => 1 }
 #

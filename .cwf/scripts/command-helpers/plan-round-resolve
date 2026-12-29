@@ -5,9 +5,9 @@
 #
 # Three inputs, per lens where the lens matters:
 #
-#   prior_lens_review        the CROSS-PHASE predecessor: the immediately
-#                            preceding plan phase's preserved report for this
-#                            lens. This is what `0f` in
+#   prior_lens_review        the CROSS-PHASE predecessor: the preserved report
+#                            for this lens of the nearest earlier plan phase
+#                            this task has. This is what `0f` in
 #                            .cwf/docs/skills/plan-review.md used to resolve by
 #                            hand; that step is now "run this helper and read
 #                            its dispositions".
@@ -67,8 +67,8 @@
 #     against ^[0-9a-f]{12}(-[0-9]+)?$ BEFORE it becomes a path segment or a
 #     pickaxe argument.
 #   * Every other segment is constructed: the task directory from CWF::TaskPath,
-#     the predecessor plan type from the fixed table below, the lens from the
-#     canonical set.
+#     the predecessor plan type from the fixed list below (the task's phase set
+#     only picks which entry), the lens from the canonical set.
 #   * A recorded `Report:` pointer is never used AS the path and never parsed
 #     back into a key. A wf file is author-editable, so a pointer is content.
 #   * A directory listing is never used to pick a run: several run directories
@@ -246,6 +246,7 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git isolated_git_opts mark_text_paths find_git_root scratch_dir scratch_fail_hint
                    changeset_reviewers path_contained $RUN_KEY_RE);
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
+use CWF::TaskLayout ();
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(reviewers_launched_get plan_review_header_get
                       plan_review_states_get previous_round);
@@ -259,18 +260,13 @@ init_script();
 
 my $PROG = 'plan-round-resolve';
 
-# The plan family's phase set is a closed enum. Both tables are FIXED here
-# rather than derived from the type name: deriving either would reintroduce the
+# The plan family's phase set is a closed enum. This list is FIXED here rather
+# than derived from the type name: deriving it would reintroduce the
 # attacker-controlled-token problem the construct-never-take rule closes.
 my %PLAN_FILE = (
     requirements   => 'b-requirements-plan.md',
     design         => 'c-design-plan.md',
     implementation => 'd-implementation-plan.md',
-);
-my %PREV_PLAN_TYPE = (
-    requirements   => undef,          # first reviewed phase
-    design         => 'requirements',
-    implementation => 'design',
 );
 
 # The run key is the one segment parsed out of markdown. Bounded before use.
@@ -539,13 +535,31 @@ sub resolve_same_phase {
     return %d;
 }
 
-# The cross-phase predecessor: the immediately preceding plan phase, from the
-# fixed table. Its run key and its recorded states come from ITS OWN wf file.
+# The nearest earlier plan phase this task has, as a plan type: 'none' if there
+# is no earlier one, 'unknown' if its phase set cannot say. A set comes from an
+# author-editable file, so its names are only looked up in %PLAN_FILE.
+sub previous_plan_type {
+    # The first reviewed phase whatever the set says, so the set is not asked.
+    return 'none' if $opt{plan_type} eq 'requirements';
+    my $before = CWF::TaskLayout::phases_before(CWF::TaskLayout::resolve($task_dir),
+                                                $PLAN_FILE{ $opt{plan_type} });
+    return 'unknown' unless $before->{names};
+    my %type_of = reverse %PLAN_FILE;
+    my @types = grep { defined } map { $type_of{$_} } @{ $before->{names} };
+    return @types ? $types[-1] : 'none';
+}
+
+# The cross-phase predecessor's run key and recorded states come from ITS OWN wf
+# file.
 sub resolve_cross_phase {
     my %d;
-    my $prev_type = $PREV_PLAN_TYPE{ $opt{plan_type} };
-    unless (defined $prev_type) {
+    my $prev_type = previous_plan_type();
+    if ($prev_type eq 'none') {
         $d{$_} = 'absent — no previous reviewed phase' for @lenses;
+        return %d;
+    }
+    if ($prev_type eq 'unknown') {
+        $d{$_} = unknown_predecessor() for @lenses;
         return %d;
     }
 
@@ -580,9 +594,10 @@ sub resolve_cross_phase {
 # file's `Run key:` line.
 sub resolve_cross_phase_v22 {
     my (@l) = @_;
-    my $prev_type = $PREV_PLAN_TYPE{ $opt{plan_type} };
-    my $absent = 'absent: no previous reviewed phase';
-    return map { $_ => $absent } @l unless defined $prev_type;
+    my $prev_type = previous_plan_type();
+    return map { $_ => 'absent: no previous reviewed phase' } @l if $prev_type eq 'none';
+    return map { $_ => unknown_predecessor(version => $format_version) } @l
+        if $prev_type eq 'unknown';
     my $prev = previous_round($task_dir, family => 'plan', phase => $prev_type);
     return map {
         $_ => previous_round_disposition(prev => $prev, lens => $_, task_dir => $task_dir,

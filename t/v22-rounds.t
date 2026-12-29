@@ -305,16 +305,18 @@ subtest 'classify_report: one rule, named arguments' => sub {
 
 # ---- Step 5: the producer and the v2.2 round record (D2, D3, D4) --------------
 
-# A committed v2.2 feature task, every phase file headed 2.2. Returns
-# ($root, $dir, $scratch) with the task's scratch leaf made.
+# A committed v2.2 task, every phase file headed 2.2: a feature, or a chore, which
+# has no c-. Returns ($root, $dir, $scratch) with the task's scratch leaf made.
 my $UID = 'A' x 22;
 
 sub v22_repo {
+    my ($type) = (@_, 'feature');
     my $root = tempdir(CLEANUP => 1) . '/repo';
-    my $dir  = "$root/implementation-guide/1-feature-rounds";
-    for my $f (qw(a-task-plan.md b-requirements-plan.md c-design-plan.md d-implementation-plan.md
+    my $dir  = "$root/implementation-guide/1-$type-rounds";
+    for my $f (grep { $type ne 'chore' || !/^c-/ }
+               qw(a-task-plan.md b-requirements-plan.md c-design-plan.md d-implementation-plan.md
                   e-testing-plan.md f-implementation-exec.md g-testing-exec.md j-retrospective.md)) {
-        write_file("$dir/$f", "# T\n**Task**: 1 (feature)\n\n## Task Reference\n"
+        write_file("$dir/$f", "# T\n**Task**: 1 ($type)\n\n## Task Reference\n"
             . "- **Template Version**: 2.2\n\n## Goal\nx\n\n## Status\n**Status**: In Progress\n");
     }
     write_file("$root/BACKLOG.md", "# Backlog\n\n## Task: One\n\n### UID: $UID\n\nbody one\n");
@@ -552,6 +554,53 @@ subtest 'TC-20: rounds before a passing waiver reach the next reviewers, but do 
     is($rc, 0, 'plan-round-resolve for d') or diag $err;
     like($out, qr/^- prior_lens_review\[security\]: \S*security\.md/m, "d's reviewers get c's report");
     unlike($out, qr/^- prior_lens_review\[security\]: absent/m, '...not absent');
+    done_testing;
+};
+
+# ---- Task 350: the previous reviewed phase comes from the task's phase set ----
+
+my %B_ROUND = (step => 'requirements-plan', family => 'plan', phase => 'requirements',
+               file => 'b-requirements-plan.md');
+
+# What plan-round-resolve tells the $lens reviewer of the $type plan.
+sub prior_lens {
+    my ($root, $type, $lens) = @_;
+    my ($rc, $out, $err) = in_repo($root, "$HELPERS/plan-round-resolve", '--task-num=1', "--plan-type=$type");
+    is($rc, 0, "plan-round-resolve for the $type plan") or diag $err;
+    return $out =~ /^- prior_lens_review\[\Q$lens\E\]: (.*)$/m ? $1 : '(no line)';
+}
+
+subtest 'Task 350: a chore has no design phase, so d- follows b-' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo('chore');
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %B_ROUND, state => 'findings');
+    is($rc, 0, 'a b round') or diag "$out$err";
+    my $b_report = qr{\A\S*/plan-reviews/requirements/[^/]+/security\.md\z};
+
+    like(prior_lens($root, 'implementation', 'security'), $b_report, "d's reviewers get b's report");
+    is(prior_lens($root, 'implementation', 'robustness'),
+       'not supplied: the previous round did not launch this lens',
+       'a lens that round did not launch is told so');
+    is(prior_lens($root, 'requirements', 'security'), 'absent: no previous reviewed phase',
+       'b- is the first reviewed phase');
+
+    write_file("$dir/c-design-plan.md", slurp("$dir/b-requirements-plan.md"));
+    commit_all($root, 'a design file a chore should not have');
+    like(prior_lens($root, 'design', 'security'), qr/\Apredecessor state unknown/,
+         'a leftover c-: the set does not place it, so unknown, never absent');
+    like(prior_lens($root, 'implementation', 'security'), $b_report, "and d- still gets b's report");
+    done_testing;
+};
+
+subtest 'Task 350: a design phase with no review is still the previous phase' => sub {
+    my ($root, $dir, $scratch, $parent) = v22_repo();
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %B_ROUND, state => 'findings');
+    is($rc, 0, 'a b round') or diag "$out$err";
+    like(prior_lens($root, 'design', 'security'), qr{/plan-reviews/requirements/}, "c- gets b's report");
+    is(prior_lens($root, 'implementation', 'security'), 'absent: no previous reviewed phase',
+       'd- is told c- has no review');
+    unlink "$dir/c-design-plan.md" or die "unlink: $!";
+    is(prior_lens($root, 'implementation', 'security'), 'absent: no previous reviewed phase',
+       'and the same when the c- file is missing');
     done_testing;
 };
 

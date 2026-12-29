@@ -201,7 +201,7 @@
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0400",
-      "sha256" : "293aac1b1ca7962c728d7d18066f11568312ed4e2808c5b3a890f21f13130cb7"
+      "sha256" : "201b124236366536cf31ec2ec1b4f43c6f382f7717a486f756b919f89c750149"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",
@@ -403,7 +403,7 @@
     },
     "CWF::TaskLayout" : {
       "path" : ".cwf/lib/CWF/TaskLayout.pm",
-      "sha256" : "36c0b54bfdb4d90e4feb8dd11d1eb0cfaa5221efeae258c096b9e822471aa280"
+      "sha256" : "d5bb576b1731d1a5b94dd4cd42062e99b32e826f9fe052f08ba4653108e06165"
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
@@ -575,7 +575,7 @@
     "plan-round-resolve" : {
       "path" : ".cwf/scripts/command-helpers/plan-round-resolve",
       "permissions" : "0500",
-      "sha256" : "2341c34b272428642f58a735fa7ef84cd0a4b4371028ac403ca338f8109d72a0"
+      "sha256" : "c347d02d1d5a35c0b51b16cd4d885687accd4544e55b647990dececd916ee8ef"
     },
     "checkpoints-branch-manager" : {
       "path" : ".cwf/scripts/command-helpers/checkpoints-branch-manager",

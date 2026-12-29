@@ -11283,19 +11283,6 @@ A way to consider: Task 347 extends the tap gate so that an answer to a privacy 
 
 To settle: whether a waiver is still wanted for a raised security finding, and what the seals and the status walk show for a finding settled this way.
 
-## Task: Give a chore's plan reviewers the requirements review as the previous phase
-
-### UID: YW6eG99-Vl2wVFEN8zPF9A
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 349 (implementation plan, first review round)
-
-In a chore or hotfix, the reviewers of `d-implementation-plan.md` are told `prior_lens_review: absent: no previous reviewed phase`, although `b-requirements-plan.md` was reviewed and its reports are on disk. So they cannot see what the last review asked for or what was done about it.
-
-**Cause.** `%PREV_PLAN_TYPE` in `plan-round-resolve` always gives `design` as the phase before `implementation`. Those two task types have no design phase, so no round is found, and "none found" reads the same as "never reviewed".
-
-**Fix.** Take the previous phase from the reviewed plan phases the task's type has. Seen in Task 349, a chore.
-
 ## Task: Make control and the closure gate judge the same round at the round limit
 
 ### UID: L1yxe16WWZDd7NKrY7FrTA

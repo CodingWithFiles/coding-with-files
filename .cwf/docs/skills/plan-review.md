@@ -39,8 +39,11 @@ MAP's agents are as below; what changes:
    `plan_change_committed`/`plan_change_worktree`; each `prior_round_lens_review[<lens>]: …`
    line it prints is that lens's `{prior_round_lens_review}`.
 3. **`plan-round-resolve`** gives `prior_lens_review[<lens>]` (the previous phase, from its
-   round records) and the cited files' history; no same-phase or `plan_change_*` input.
-4. **0e and 0f do not apply**: no revision line, no hand-built predecessor path.
+   round records) and the cited files' history; no same-phase or `plan_change_*` input. Its
+   values are those 0f lists for `prior_lens_review`, or `not supplied: <why>`. Pass any
+   `warning:` or `[CWF]` line it prints on stderr to the user verbatim.
+4. **0e does not apply, nor do 0f's same-phase and `plan_change_*` parts**: no revision line,
+   no hand-built predecessor path.
 5. **Launch the MAP.** The roster is the value you will pass as `--expect`.
 6. **Preserve, then classify**: `review-report-preserve --family=plan --task-num=<num>
    --expect=<roster>`, adding `--skipped=<lens>:<reason>` for a lens decided without a
@@ -68,7 +71,7 @@ a v2.1 task's `d-` round, closure and any waiver refuse until it is migrated wit
 
 ### 0. Pre-MAP resolvers
 
-Six resolvers run before the MAP. 0a–0d are deterministic helpers, all agent-invoked and self-managing — run each **exactly** as shown, with no surrounding redirect / `wc` / `cat` / `grep`. 0a–0c hand their output straight to an agent as a file path; 0d is the exception — you read its output and classify it here, because what the reviewer receives is a list you derive, not the helper's raw JSON. 0e is a single `git` command, and 0f is a lookup in a fixed table.
+Six resolvers run before the MAP. 0a–0d are deterministic helpers, all agent-invoked and self-managing — run each **exactly** as shown, with no surrounding redirect / `wc` / `cat` / `grep`. 0a–0c hand their output straight to an agent as a file path; 0d is the exception — you read its output and classify it here, because what the reviewer receives is a list you derive, not the helper's raw JSON. 0e is a single `git` command, and 0f is a helper whose printed dispositions you use as they are.
 
 **0a. Mechanical reference check**
 
@@ -258,8 +261,8 @@ Branch on the **exit code**:
   an uncommitted previous round, a scratch failure or a failed derivation, because each of
   those is a round with *fewer* inputs, not a round that cannot run.
 
-Regardless of exit code, surface any `warning:` line from the helper's stderr to the user
-verbatim, as 0b, 0c and 0d already require.
+Regardless of exit code, surface any `warning:` or `[CWF]` line from the helper's stderr to
+the user verbatim.
 
 **`plan_source_history` — the committed history of the source files the plan cites, and
 the provenance rule that governs it.** There may be zero such lines, or up to the helper's
@@ -309,16 +312,17 @@ and it runs before any path is constructed.
 
 **The five dispositions, and what each means.**
 
-`prior_lens_review` — the **cross-phase** predecessor, the immediately preceding plan
-phase's preserved report for this lens. Four states, from a fixed table
-(`requirements` → none; `design` → `requirements`; `implementation` → `design`):
+`prior_lens_review` — the **cross-phase** predecessor: this lens's preserved report from
+the nearest earlier reviewed plan phase (`b-`, `c-` or `d-`) in the task's phase set. Four
+states:
 
 - an **absolute path** — the predecessor's block records `findings` or `error` for this
   lens and the constructed path resolves;
 - `the <Lens> reviewer reported no findings on the previous phase` — from the
   authoritative record, never inferred from a missing file;
 - `predecessor state unknown — …` — anything else: no block, a degraded record, a run key
-  failing its charset test, or a path that does not resolve;
+  failing its charset test, a path that does not resolve, or a phase set that cannot be
+  determined or does not hold the phase under review;
 - `absent — no previous reviewed phase` — a `requirements` review, or a predecessor phase
   with no record at all.
 
