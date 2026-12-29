@@ -11290,10 +11290,90 @@ To settle: whether a waiver is still wanted for a raised security finding, and w
 ### Priority: Low
 ### Identified in: Task 349 (all six trial reviews of Task 325's implementation; still in the code by reading, not reproduced)
 
-At the round limit, `workflow-manager control` can tell the agent to commit a phase that the closure gate then refuses. No further round can open, so only the owner's waiver gets out, and `control` never asks for it.
+At the round limit, `workflow-manager control` can tell the agent to commit a phase that the closure gate then refuses. The gate is right: the decision belongs to the owner. `control` should put it to them directly, and today it does not.
+
+**What to keep.** The limit is there to stop an endless loop by bringing in the owner, whose judgement is worth more at that point than another round. A waiver is a fair price for that, not a fault to avoid. This entry only gets the question to the owner sooner.
+
+**Not the fix: a higher limit.** Raising `max_review_rounds` by one would make this rarer, but every phase that reached the limit with work left could pay for another round. That round could also get a good seal without the owner ever being told that the one before it failed.
 
 **Cause.** Two pieces of code each pick the phase's latest round. `_limit_decision` in `CWF::TaskState` takes the newest review seal, passing or not. `closure` in `CWF::Seal` judges the chain's tip, the newest passing one. `closure` corrects for the difference in one line (`agent-close` becomes `not-at-limit` when the two differ). `control` and the other callers of `limit_decision` have no such line.
 
-**When.** The newest round at the limit does not pass as a seal, for a reason other than a reviewer with no verdict (that already goes to the owner), and all its findings are flagged. For example, its signature does not verify. It is rare, and it fails closed: closure still refuses.
+**When.** The newest round at the limit does not pass as a seal, for a reason other than a reviewer with no verdict (that already goes to the owner), and all its findings are flagged. For example, its signature does not verify. It is rare, has not been reproduced, and fails closed: closure still refuses. Hence the low priority.
 
 **Fix.** Decide it once, in `_limit_decision`: when the newest counted seal does not pass, answer `owner` with that seal's problem, and drop the line in `closure`. A test should assert that `control` and closure give the same answer. Check first that `validate` does not then flag phases already closed, for example if signing is made required later.
+
+## Task: Installing or updating CwF deletes the user's own Read deny rules and sandbox settings
+
+### UID: 0-io9SNdS_n6tqhjk8jviw
+### Task-Type: bugfix
+### Priority: High
+### Security-Impact: Medium
+### Identified in: Task 351 f-implementation-exec.md
+
+`cwf-claude-settings-merge` (`reconcile_sandbox`) removes every `Read(...)` rule in `permissions.deny` and the whole `sandbox` block from `.claude/settings.json` on every run, whoever wrote them, and also when CwF's own sandbox feature is off, which is the default. `/cwf-init`, `scripts/install.bash` and `cwf-manage update` all run it. Nothing is printed. A project that denied `Read(./.env)` or turned the sandbox on is less protected afterwards, without anyone noticing.
+
+Seen in all four kinds of fresh install and in both updates of Task 351, and with v1.1.257, v1.1.307 and v2.0.328 as well, so it is not new. `Bash(...)` deny rules are kept.
+
+The code does this on purpose: it treats the shape of an entry as proof that CwF wrote it. `.cwf/docs/sandboxing.md` says that this part of the file is CwF's and that overrides belong in `settings.local.json`, but also that turning the feature off removes "everything the sandbox wrote", and `INSTALL.md` says nothing.
+
+Wanted: an entry that CwF did not write is kept. An entry nobody can account for is kept too, and printed.
+
+For the fix:
+- The `sandbox` knobs in `cwf-project.json` do not tell CwF's rules from the user's: they hold only the current paths. Take a path off `credential-deny-list` and its old rules would look like the user's and stay. The comment above `reconcile_sandbox` gives this as the reason for clearing everything. The previous paths are in the settings file itself, in `sandbox.filesystem.denyRead`, until the block is deleted.
+- The `sandbox` block needs its own answer: a user's block must be told from CwF's, and CwF's must still go when the feature is turned off.
+- `t/cwf-claude-settings-merge.t` asserts that an identical user entry is deleted when the feature is off, so that test changes with the fix.
+
+## Task: The upgrade steps end in a failing validate and leave new agent links uncommitted
+
+### UID: u6hl6K5jFnq2FORPf6mX8Q
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 351 f-implementation-exec.md
+
+Found in Task 351, updating a project first set up with v1.1.257 and running v1.1.307. Following `INSTALL.md` § "Upgrading an existing install" as written:
+
+- Step 6, `cwf-manage validate`, exits 1: `versioning.major_minor` is missing. Configs written by those releases never had it, their own `validate` did not ask for it, and the current one does. The message says how to fix it. Step 6 says to act on each line reported, but does not name this one, which every such project meets. A sentence there with `cwf-version-seed --fresh` would do. The update does not write the value because the seeder leaves an existing configuration alone on purpose; changing that is a decision of its own. Projects set up with v2.0.328 are not affected.
+- Step 5, `cwf-manage fix-security`, prints `validate: OK` just before. It checks only the security part, so the words claim too much.
+- Step 3's `git add` lines do not name `.claude/agents`, `.claude/skills` or `.claude/rules`. The step says "stage the rest yourself" and then calls its list "the files an upgrade changes". A release that adds an agent leaves its link untracked: here, both privacy reviewers. On another branch or clone `fix-security` then reports them missing. The skill and agent links are also left out by `/cwf-init` step 8, and all three kinds by the commit in `INSTALL.md` "Method 1: Git read-tree". The undo text in the upgrade section says "the links are untracked, so a revert does not bring them back", so it changes with them. Fix all of these together.
+- A task left open on its own branch is not covered. The guide does not say to bring the upgrade into that branch, nor that the migration sees only the tasks on the branch where it runs.
+
+## Task: cwf-init's commit step stages nothing when the tool-check is declined
+
+### UID: U2BMgAHvCsRG2Yl4UGw63Q
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 351 f-implementation-exec.md
+
+`/cwf-init` step 8 runs one `git add` that names `.cwf/tool-check/`. That directory exists only if the user accepted the tool-check in step 7b, and declining is the default. Git then exits 128 and stages none of the paths, so the following commit fails, or, after a script install that has already staged CwF's own files, commits those alone and leaves out the project configuration, `CLAUDE.md` and the settings. Seen in all four fresh installs of Task 351.
+
+The step also leaves out `.githooks` and `.gitattributes`, which init has just written, and the links under `.claude/`. The links belong to "The upgrade steps end in a failing validate and leave new agent links uncommitted".
+
+## Task: Small faults a new CwF user meets on the first day
+
+### UID: qznOruSsc6Xrwo-jzpMEog
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 351 f-implementation-exec.md
+
+All found in Task 351; none stops the work.
+
+- The first task of a fresh install has its review start refused, and the user must type a confirmation. `INSTALL.md` says so only for some upgrades (step 8), not for a fresh install. The confirmation also waives everything committed so far, so a first plan that is already committed is not reviewed. The guide should say to confirm first: with only `a-` committed, `security-review-changeset --phase-stem=requirements-plan` already prints the line to type (tried).
+- The configuration template still uses `security.review.max-lines-exclude-paths`, which CwF itself calls deprecated, so every review round of a new project prints two warnings.
+- After a manual install `cwf-manage status` says "No .cwf/version file found — is CWF installed?" and exits 1. `INSTALL.md` sends such an install to its recovery steps for updates, but the message does not, and "Update" under "Method 1: Git read-tree" does not say so either, though the one under Method 2 does.
+- Switching to a branch that does not have the current task prints "replaced a corrupt task stack". Nothing is corrupt: `CWF::TaskStack` meets a task name that this branch does not hold, and does the right thing.
+
+## Task: A manual install leaves CwF's reviewer agents without their read-only Bash limit
+
+### UID: XqtCN-Xx5ym9Bb6AQ-6KoQ
+### Task-Type: bugfix
+### Priority: High
+### Security-Impact: Medium
+### Identified in: Task 351 f-implementation-exec.md
+
+CwF's reviewer agents may run Bash, limited to read-only commands by the `agent-scope` tool-check. `scripts/install.bash` turns it on (`tool-check-seed seed-agent-scope`), and `.cwf/docs/tool-check-rules.md` says that a fresh install has it. The two manual methods in `INSTALL.md` never run that command and never say that something is missing. With no settings file `agent-scope` judges nothing, so a reviewer, which reads text that may be hostile, is held only by the session's own permissions.
+
+Seen in both manual installs of Task 351: `.cwf/scripts/hooks/pretooluse-bash-tool-check --check` shows all three layers as `absent`. Both script installs and both updates have it.
+
+A fresh clone lacks it as well, however the project was installed: the settings are in the user's home, not in the repository. Tried in Task 351: in a clone for another user all layers are `absent` and `validate` says OK. `cwf-manage update` sets it up. "Fresh clones" in `INSTALL.md` does tell a clone to run that, but only for the git hooks.
+
+Wanted: a route that reaches manual installs and clones, for example `tool-check-seed seed-agent-scope` in the manual steps and under "Fresh clones", or a note at session start when no layer is there. `/cwf-init` alone is not enough, because nobody runs it in a clone. The seeder exits 3 when the computer is already set up, which is fine, and 4 when it refuses the home directory, which leaves the limit off and must be said; `scripts/install.bash` handles both.

@@ -2,6 +2,17 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 351: check fresh installs and updates before release
+
+### Status: Complete (2026-12-29)
+### Impact: Fresh installs and updates from v2.0.328 and v1.1.307 were tried before a release. They work, but two security faults should be fixed first.
+
+### Changes
+- Tried all four ways to install, updates from two earlier releases with a task open, and the migration of open work, each in a box without a home directory or a network.
+- Every install and update deletes the user's own `Read(...)` deny rules and `sandbox` settings, and says nothing. Manual installs and fresh clones lack the read-only limit on CwF's reviewer agents. Both are in the backlog with a Medium security impact, so the release check refuses to publish until they are fixed.
+- Three smaller faults are in the backlog too: the upgrade steps, `/cwf-init`'s commit step, and what a new user meets on the first day.
+- No shipped file changed.
+
 ## Task 350: find the previous reviewed plan phase by rule
 
 ### Status: Complete (2026-12-29)
