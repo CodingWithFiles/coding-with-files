@@ -364,9 +364,9 @@ subtest 'FR4: a file below its ceiling is reported, not raised' => sub {
 # --- Task 159 FR2: fix-security --dry-run + unknown-arg rejection -------------
 
 # e-testing-plan TC-5: --dry-run previews a fixable perms repair without
-# mutating the filesystem, exits 0, and does not claim "validate: OK".
+# mutating the filesystem, exits 0, and does not claim "recorded files: OK".
 subtest 'FR2 dry-run: fixable perms previewed, not mutated (exit 0)' => sub {
-    plan tests => 7;
+    plan tests => 8;
     my $tmp = build_fixture();
     # Non-bootstrap target so the executable-bootstrap helper does not touch it.
     my $file = "$tmp/.cwf/scripts/command-helpers/cwf-version-tag";
@@ -378,11 +378,13 @@ subtest 'FR2 dry-run: fixable perms previewed, not mutated (exit 0)' => sub {
     like($out, qr{\[dry-run\]}, 'output carries [dry-run] marker');
     like($out, qr{would chmod}, 'output says "would chmod" not "chmod"');
     like($out, qr{cwf-version-tag}, 'names the file it would repair');
-    unlike($out, qr{validate: OK}, 'does NOT falsely claim validate: OK');
+    unlike($out, qr{: OK$}m, 'does NOT falsely claim the files are OK');
 
     # Sanity: the live path still repairs the same fixture (dry-run left it dirty).
-    my ($rc2) = run_fix_security($tmp);
+    my ($rc2, $out2) = run_fix_security($tmp);
     is($rc2, 0, 'live fix-security after dry-run repairs (exit 0)');
+    like($out2, qr{^\[CWF\] fix-security: repaired \d+ file\(s\); recorded files: OK$}m,
+         'and its last line claims only what it checked');
 };
 
 # e-testing-plan TC-6: a sha256-mismatch entry is surfaced as unfixable under

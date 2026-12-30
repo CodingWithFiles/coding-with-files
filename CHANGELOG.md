@@ -2,6 +2,60 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 354: install and update fixes
+
+### Status: Complete (2026-12-30)
+### Impact: Followed as written, the install and update steps left CwF's own files out of git, could commit a private hook, asked for a git too old to run CwF, and ended in failures that nothing explained. They now commit all of CwF and name each failure where it appears.
+
+### Changes
+- `/cwf-init`'s commit and the guide's upgrade step stage all of CwF, its links under `.claude/` included. Each line names one thing that may be absent, so a missing one no longer stops the rest.
+- A hook of the user's own that CwF moved is left out of the commit and named. The user commits it once read, or keeps it private in `.git/info/exclude`; CwF refuses a code review while it is neither.
+- Both undos make CwF's links again, whether or not git held them, and Method 1's removal takes them out of git.
+- The guide now covers the missing `versioning.major_minor` of older projects, the confirmation of a first task's start, an update with a task open, and another clone with untracked links.
+- CwF needs Git 2.31 or later; the guide and the README said 1.7.
+- `cwf-manage fix-security` ends `recorded files: OK`, not `validate: OK`, because it checks only the recorded files.
+- A new test runs the lines of the guide and the skill in scratch repositories.
+
+### Retired Backlog Items
+#### The upgrade steps end in a failing validate and leave new agent links uncommitted
+
+<!-- UID: u6hl6K5jFnq2FORPf6mX8Q -->
+
+Found in Task 351, updating a project first set up with v1.1.257 and running v1.1.307. Following `INSTALL.md` § "Upgrading an existing install" as written:
+
+- Step 6, `cwf-manage validate`, exits 1: `versioning.major_minor` is missing. Configs written by those releases never had it, their own `validate` did not ask for it, and the current one does. The message says how to fix it. Step 6 says to act on each line reported, but does not name this one, which every such project meets. A sentence there with `cwf-version-seed --fresh` would do. The update does not write the value because the seeder leaves an existing configuration alone on purpose; changing that is a decision of its own. Projects set up with v2.0.328 are not affected.
+- Step 5, `cwf-manage fix-security`, prints `validate: OK` just before. It checks only the security part, so the words claim too much.
+- Step 3's `git add` lines do not name `.claude/agents`, `.claude/skills` or `.claude/rules`. The step says "stage the rest yourself" and then calls its list "the files an upgrade changes". A release that adds an agent leaves its link untracked: here, both privacy reviewers. On another branch or clone `fix-security` then reports them missing. The skill and agent links are also left out by `/cwf-init` step 8, and all three kinds by the commit in `INSTALL.md` "Method 1: Git read-tree". The undo text in the upgrade section says "the links are untracked, so a revert does not bring them back", so it changes with them. Fix all of these together.
+- A task left open on its own branch is not covered. The guide does not say to bring the upgrade into that branch, nor that the migration sees only the tasks on the branch where it runs.
+
+#### cwf-init's commit step stages nothing when the tool-check is declined
+
+<!-- UID: U2BMgAHvCsRG2Yl4UGw63Q -->
+
+`/cwf-init` step 8 runs one `git add` that names `.cwf/tool-check/`. That directory exists only if the user accepted the tool-check in step 7b, and declining is the default. Git then exits 128 and stages none of the paths, so the following commit fails, or, after a script install that has already staged CwF's own files, commits those alone and leaves out the project configuration, `CLAUDE.md` and the settings. Seen in all four fresh installs of Task 351.
+
+The step also leaves out `.githooks` and `.gitattributes`, which init has just written, and the links under `.claude/`. The links belong to "The upgrade steps end in a failing validate and leave new agent links uncommitted".
+
+#### README and INSTALL ask for Git 1.7+, which is older than CwF can run on
+
+<!-- UID: _iJ0J1a8oSQcB85R2G-oCw -->
+
+`README.md` and the requirements list in `INSTALL.md` say "Git 1.7+". CwF's scripts use `git rev-parse --git-path`, which came with git 2.5, so a user on the stated minimum gets failures that the documentation says cannot happen.
+
+Outcome: both files state the oldest git on which CwF works, and that figure comes from the options the shipped scripts use.
+
+#### Old script installs fail validate on permissions with no documented fix
+
+<!-- UID: YbqeQm6OvLIGgpPWg08pPg -->
+
+A fresh v1.1.257 install by `scripts/install.bash` (umask 0077) fails `cwf-manage validate` straight away: 78 permission-excess violations (files recorded 0444 land 0600, scripts recorded 0500 land 0700), and SECTION_REFS is skipped because `cwf-markdown-reader` then fails its integrity check. The v1.1.257 installer sets no permissions, and its `INSTALL.md` gives a "Fix permissions" step only for the manual file-copy method. `cwf-manage fix-security` repairs all 78.
+
+The current `scripts/install.bash` clamps permissions and runs `fix-security`, so new installs are fixed. Users already on an old script install are not: `INSTALL.md` § "Update" should tell them to run `cwf-manage fix-security` (or the update path should do it) before the first validate.
+
+Found during the abandoned Task 303.3 (scratch install of v1.1.257, 2026-10-24).
+
+<!-- Note: No change was needed: the update's own last steps repair the permissions, and the guide already says to run them. -->
+
 ## Task 353: keep reviewers read only after a manual install
 
 ### Status: Complete (2026-12-30)

@@ -810,7 +810,8 @@ subtest 'Task 313.3 TC-3: on a resume, the refusal keeps the marker and prints t
     my ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.4');
     is($rc, 5, 'exit 5') or diag $out;
     like($out, qr/stopped part-way is still on disk/, 'says the laydown is still on disk');
-    like($out, qr/git -c core\.hooksPath=\/dev\/null clean -fd -e/, 'prints the restore');
+    like($out, qr/save any hook parts of your own.*^\[CWF\]   git -c core\.hooksPath=\/dev\/null clean -fd -e/ms,
+         'says to save .githooks parts, then prints the restore');
     ok(-f resume_marker($consumer), 'the marker stays');
 };
 
@@ -847,7 +848,8 @@ subtest 'Task 313.3 TC-4/TC-7: a sha256 refusal names a kept file the update cre
     is_deeply(\@rm, ["rm -f -- '.cwf/tool-check/bash/settings.local.json'"],
               'one removal line, for the created file only');
     like($out, qr/Quit any Claude Code session/, 'says to quit Claude Code');
-    like($out, qr/save any hook parts of your own/, 'says to save .githooks parts');
+    is(scalar(() = $out =~ /save any hook parts of your own/g), 1, 'says to save .githooks parts, once');
+    like($out, qr/make the cwf-\* links under \.claude again/, 'and to make the links again');
     like($out, qr/INSTALL\.md, "Undoing an uncommitted upgrade"/, 'names the section');
     my @restore = $out =~ /^\[CWF\]   (git .*)$/mg;
     is(scalar @restore, 4, 'four restore lines');

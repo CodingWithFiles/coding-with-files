@@ -155,7 +155,7 @@ agent away from commands which trip Claude Code's own permission prompts (e.g.
   ```
   Relay its stdout verbatim (it writes `{root}/.cwf/tool-check/bash/settings.json`
   and echoes the effective state). This checked-in file is a normal tracked
-  file; it is staged by the step-8 `git add` below. Turning it off later is
+  file; step 8 stages it with the rest of `.cwf/`. Turning it off later is
   `/cwf-config tool-check off` (project-local, gitignored).
 - Non-fatal: a helper failure here must NOT abort `/cwf-init`. Relay the error
   and continue to step 8 with tool-check left inert.
@@ -172,11 +172,28 @@ Run, using the Bash tool:
 - Non-fatal: on a non-zero exit, relay the error and continue to step 8.
 
 ### 8. Commit Init Output
-- Stage all files created or modified by init (include the tool-check settings
-  file if step 7b seeded it — it lives under `.cwf/tool-check/bash/`):
+- Stage CwF's own files and what init wrote. Run each line by itself, because a line
+  that names a missing path stages nothing:
   ```bash
-  git add implementation-guide/ .gitignore CLAUDE.md .claude/settings.json .claude/rules/ .cwf/tool-check/
+  git add -- implementation-guide .cwf .cwf-skills .cwf-rules .cwf-agents
+  git add -- CLAUDE.md .gitignore .claude/settings.json
+  git add -- .gitattributes
+  git add -f -- .cwf/version
+  git add -- ':(glob).claude/skills/cwf-*'
+  git add -- ':(glob).claude/rules/cwf-*'
+  git add -- ':(glob).claude/agents/cwf-*'
+  git add -- .githooks ':(exclude,glob).githooks/*.d/50-repo-default'
+  git status --short -uall -- ':(glob).githooks/*.d/50-repo-default'
   ```
+- Carry on when `.gitattributes`, `.cwf/version` or `.githooks` does not exist, or when the
+  project ignores `.claude/`. Relay any other failure to the user and stop.
+- The last line lists each hook of the user's own that step 6b moved out of `.git/hooks/`.
+  It may hold something private, so it is left out of the commit. For each, tell the user
+  its path, and that they choose before their first task, because CwF refuses a code review
+  while the file is untracked: read it and commit it, or keep it private by adding its path,
+  with a `/` before it, to `.git/info/exclude`. Until it is committed it runs only in this
+  checkout, not in other worktrees or clones. Do not print its contents, and do not stage it
+  or pass it to `cwf-seal work --add` for them.
 - Create the init commit now:
   ```bash
   git commit -m "Initialise CWF project configuration"
@@ -196,4 +213,4 @@ Run, using the Bash tool:
 - [ ] CWF artefacts applied via `cwf-apply-artefacts --bootstrap-init` (gitignore entries, .cwf-rules/, CLAUDE.md preamble, .claude/rules/ symlinks)
 - [ ] Rule re-injection hook configured in `.claude/settings.json`
 - [ ] Bash allowlist + Stop hooks registered via `cwf-claude-settings-merge`
-- [ ] Init commit created (mandatory — do not begin task work without it)
+- [ ] Init commit created (mandatory — do not begin task work without it); any moved hook left out and named to the user

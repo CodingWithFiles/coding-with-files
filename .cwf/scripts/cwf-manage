@@ -387,8 +387,14 @@ sub restore_lines {
 # The restore, as message lines.
 sub restore_block {
     my ($matchers) = @_;
-    return ("Restore the committed tree (INSTALL.md, \"Undoing an uncommitted upgrade\"):",
-            map { "  $_" } restore_lines($matchers));
+    return ("The restore resets .githooks too: first save any hook parts of your own that "
+          . "`git status --short -uall -- .githooks` lists. The release's scripts have run, so read "
+          . "each one before you put it back, and compare every 50-repo-default, one git ignores "
+          . "included, with .git/hooks/<hook>.cwf-moved.",
+            "Restore the committed tree (INSTALL.md, \"Undoing an uncommitted upgrade\"):",
+            (map { "  $_" } restore_lines($matchers)),
+            "The last line must print nothing. Then make the cwf-* links under .claude again, with "
+          . "the link lines of that section.");
 }
 
 # For a sha256 refusal: a removal line for each kept path present now that was
@@ -974,12 +980,9 @@ sub cmd_update {
             "Do not run CwF from this tree, do not re-run this update, and do not start Claude Code "
           . "in this repo until it is restored: hooks registered in .claude/settings.json run "
           . "scripts from this tree. Quit any Claude Code session open in this repo now.",
-            "The restore resets .githooks too: first save any hook parts of your own that "
-          . "`git status --short -- .githooks` lists.",
             created_kept_lines($git_root, $matchers, \%before, $record || !$resume),
             restore_block($matchers),
-            "The last line must print nothing. Then restore any deleted cwf-* link under .claude, "
-          . "revert this update's changes to CLAUDE.md, .gitignore, .gitattributes and "
+            "Then revert this update's changes to CLAUDE.md, .gitignore, .gitattributes and "
           . ".claude/settings.json, and check the source.",
             @left);
         print STDERR "[CWF] ERROR: " . shift(@lines) . "\n";
@@ -2070,7 +2073,7 @@ sub cmd_fix_security {
         printf "[CWF] [dry-run] fix-security: would repair %d file(s); 0 unfixable (no changes made)\n",
             scalar @$repaired;
     } else {
-        printf "[CWF] fix-security: repaired %d file(s); validate: OK\n", scalar @$repaired;
+        printf "[CWF] fix-security: repaired %d file(s); recorded files: OK\n", scalar @$repaired;
     }
     return;
 }

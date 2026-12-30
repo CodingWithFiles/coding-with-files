@@ -134,9 +134,15 @@ lines). Each step that can fail says where to go if it does.
    .cwf/scripts/cwf-manage update <tag>
    ```
 
+   Update between tasks if you can. With a task open, run this step and step 3 on that
+   task's branch: its review sets the release's own files aside, and the upgrade reaches
+   your main branch with the task. Do not update on the main branch and then merge or
+   rebase it into an open task: the next task's start would be refused.
+
    First commit or stash your own changes to `CLAUDE.md`, `.gitignore`, `.gitattributes`,
    `.claude/settings.json` and `.githooks/`: `update` changes them too but does not
-   check them, and step 3 stages them whole. Your own `Read(...)` rules and `sandbox`
+   check them, and step 3 stages them whole. A `50-repo-default` that you keep private
+   (step 3) can stay as it is. Your own `Read(...)` rules and `sandbox`
    settings in `.claude/settings.json` are kept
    ([What is yours and what is CwF's](.cwf/docs/sandboxing.md#what-is-yours-and-what-is-cwfs)).
 
@@ -183,9 +189,13 @@ lines). Each step that can fail says where to go if it does.
 
    ```bash
    git add -- .cwf .cwf-skills .cwf-rules .cwf-agents
-   git add -- .githooks
    git add -- CLAUDE.md .gitignore .gitattributes .claude/settings.json
    git add -f -- .cwf/version
+   git add -- ':(glob).claude/skills/cwf-*'
+   git add -- ':(glob).claude/rules/cwf-*'
+   git add -- ':(glob).claude/agents/cwf-*'
+   git add -- .githooks ':(exclude,glob).githooks/*.d/50-repo-default'
+   git status --short -uall -- ':(glob).githooks/*.d/50-repo-default'
    ```
 
    If you changed the `sandbox` block of `implementation-guide/cwf-project.json`, commit
@@ -197,9 +207,21 @@ lines). Each step that can fail says where to go if it does.
    ```
 
    A line that reports a path as not matching stages nothing: re-run it without that
-   path. Before staging `.githooks`, read each `50-repo-default` part the update reported
-   moving: it came from your private `.git/hooks/` and may hold things you do not want
-   committed (see "Commit `.githooks/`" under [4. Git hooks](#4-git-hooks)).
+   path. The three link lines stage only CwF's links, not your own skills, rules and
+   agents; they are refused if your project ignores `.claude/`, and then the links stay
+   out of git.
+
+   The last line lists each hook of yours that CwF moved out of `.git/hooks/` and that is
+   not in git as it stands. It may hold things you do not want committed, so the line
+   before leaves it out. Read it, then choose before the next code review, because CwF
+   refuses to review while an untracked file is there:
+   - it holds nothing private → commit it yourself;
+   - you want to keep it private → add its path, with a `/` before it, to
+     `.git/info/exclude`. It then runs only in this checkout, not in your other worktrees
+     or clones (see "Commit `.githooks/`" under [4. Git hooks](#4-git-hooks)).
+
+   If a review names the file and suggests `cwf-seal work --add`, do not let the agent run
+   that: it would commit the file.
 
    If it fails:
    - a change you did not expect → do not commit;
@@ -215,6 +237,15 @@ lines). Each step that can fail says where to go if it does.
    ```bash
    .cwf/scripts/cwf-manage fix-security
    ```
+
+   If you upgraded on an open task's branch, do this step and step 6 before the task
+   closes: until then the upgrade is a commit of its own, which can be reverted alone.
+
+   Another checkout may hold the `cwf-*` links under `.claude/` untracked. Git then
+   refuses the checkout, pull or merge that brings the upgrade: delete all of CwF's
+   untracked links there, not only those git names, and repeat the command. A branch from
+   before the upgrade may not hold the links, so CwF's skills are missing there until the
+   upgrade reaches it.
 
    If it fails:
    - exit 3 (a sha256 or missing-file failure) →
@@ -233,7 +264,19 @@ lines). Each step that can fail says where to go if it does.
    ```
 
    Act on each config, phase-set and backlog line it reports; any key it names is an
-   example of its kind. If it fails: a sha256 or missing-file line →
+   example of its kind. A project set up on `v1.1.307` or older has no
+   `versioning.major_minor` in `implementation-guide/cwf-project.json`, and `validate`
+   fails until it does. If the file has no `versioning` block, run:
+
+   ```bash
+   .cwf/scripts/command-helpers/cwf-version-seed --fresh
+   ```
+
+   If it has the block without that key, add the key by hand, as the message says. Either
+   way, check that the value is the version you want your next task to carry, and commit
+   the file.
+
+   If it fails: a sha256 or missing-file line →
    [undo the committed upgrade](#undoing-a-committed-upgrade). Only permission lines are
    repaired, and only with `fix-security`; never re-record hashes.
 7. Migrate v2.1 phase files in a task of their own, after the upgrade's task closes:
@@ -269,8 +312,8 @@ repository: the release's own scripts ran before any refusal or review. Any hook
 you restore below must be one you recognise.
 
 The restore below discards uncommitted changes under `.githooks/`, which `update`'s
-clean-tree check does not cover. Save any hook parts of your own that
-`git status --short -- .githooks` lists. Then put the CwF directories and `.githooks`
+clean-tree check does not cover. First save any hook parts of your own that
+`git status --short -uall -- .githooks` lists. Then put the CwF directories and `.githooks`
 back as `HEAD` has them, with git hooks off so nothing from the laid-down tree runs:
 
 ```bash
@@ -285,12 +328,25 @@ untracked; the `checkout` line restores only the directories `HEAD` tracks; `cle
 removes everything untracked under them except the files CwF keeps (the task stack, its
 logs and lock, and your tool-check settings), which each `-e` names. The last line must
 print nothing before you go on. A sha256 refusal prints these same lines, preceded by an
-`rm` line for any kept file the update itself created; run those too. Then copy back the
-hook parts of your own you saved.
+`rm` line for any kept file the update itself created; run those too.
+
+Then copy back the hook parts you saved, with their mode (`cp -p`). The release's scripts
+ran before you saved them, so read each one first, and leave out any you do not recognise.
+Compare every `50-repo-default` with `.git/hooks/<hook>.cwf-moved`, one you keep private
+included: the restore does not touch a file that `.git/info/exclude` names.
+
+Make CwF's links under `.claude/` again, so that they are those of the restored release,
+whether or not git holds them:
+
+```bash
+mkdir -p .claude/skills .claude/rules .claude/agents
+find .claude/skills .claude/rules .claude/agents -maxdepth 1 -type l -name 'cwf-*' -exec rm -f {} +
+git ls-tree --name-only HEAD -- .cwf-skills/ .cwf-rules/ .cwf-agents/ | grep '/cwf-' | while IFS= read -r p; do ln -s "../../$p" ".claude/${p#.cwf-}"; done
+git -c core.hooksPath=/dev/null reset -q HEAD -- ':(glob).claude/skills/cwf-*' ':(glob).claude/rules/cwf-*' ':(glob).claude/agents/cwf-*'
+```
 
 Then revert the update's changes to the rest of the files an upgrade changes (step 3):
-`CLAUDE.md`, `.gitignore`, `.gitattributes` and `.claude/settings.json`. Remove any `cwf-*` link under
-`.claude/` that the update added, and restore any it deleted. If `HEAD` has no
+`CLAUDE.md`, `.gitignore`, `.gitattributes` and `.claude/settings.json`. If `HEAD` has no
 `.githooks` and `git config core.hooksPath` reads `.githooks`, follow steps 1, 2 and 4
 of **Removing it** under [4. Git hooks](#4-git-hooks): they restore your previous hooks
 path and bring back hooks the update moved aside. Otherwise leave `core.hooksPath`
@@ -319,12 +375,14 @@ Use this after the upgrade is committed: `fix-security` exit 3, a missing or unr
      to change each such path (`git log -1 --format=%H -- <path>`), then revert it once:
      `git -c core.hooksPath=/dev/null revert <commit>`. A revert undoes the whole
      upgrade, every file an upgrade changes (step 3) included, so the install is back on
-     its previous release. Restore any `cwf-*` link under `.claude/` it changed: the
-     links are untracked, so a revert does not bring them back. If `HEAD` now has no
+     its previous release. Then make CwF's links again with the link lines of
+     [Undoing an uncommitted upgrade](#undoing-an-uncommitted-upgrade): git may not have
+     held them before the upgrade. If `HEAD` now has no
      `.githooks` and `git config core.hooksPath` reads `.githooks`, follow steps 1, 2
      and 4 of **Removing it** under [4. Git hooks](#4-git-hooks).
    - If a path's last commit is not the upgrade commit, the revert conflicts, the commit
-     is a merge, or no commit is found → stop, keep Claude Code closed, and check the
+     is a merge or also holds other work (an upgrade made inside a task that has since
+     closed), or no commit is found → stop, keep Claude Code closed, and check the
      source.
 3. Re-run `.cwf/scripts/cwf-manage fix-security`. Restart Claude Code only on exit 0. On
    any other exit, stop and check the source; do not loop.
@@ -428,7 +486,7 @@ preferred method; **copy** is the fallback for environments where read-tree cann
 
 ## Prerequisites
 
-- **Git** 1.7+
+- **Git** 2.31+
 - **Perl** 5.20+ (helper scripts)
 - **Bash** 4+ (helper scripts)
 - **Claude Code** (for slash commands / skills)
@@ -522,7 +580,8 @@ Upgrade with `cwf-manage update`: see [Upgrading an existing install](#upgrading
 
 From the version that introduces task-file format v2.2, `cwf-manage validate` reports how
 many top-level tasks still have phase files in the deprecated v2.1 format. Ask the agent to
-migrate them, in steps; each top-level task is migrated with its subtasks:
+migrate them, in steps; each top-level task is migrated with its subtasks. It sees only the
+tasks on the branch you run it on, so close open tasks, or merge them, first:
 
 1. **Report.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2` writes, per top-level task, a migration
    record (`implementation-guide/.migrations/v2.2/<task>.md`) listing what will change and
@@ -562,6 +621,7 @@ release that reads it), or remove its directory with `git rm -r`.
 ```bash
 git rm -r .cwf .cwf-skills .cwf-rules .cwf-agents
 rm -f .claude/skills/cwf-* .claude/rules/cwf-*.md .claude/agents/cwf-*.md  # remove symlinks
+git rm -q --ignore-unmatch -- ':(glob).claude/skills/cwf-*' ':(glob).claude/rules/cwf-*' ':(glob).claude/agents/cwf-*'
 git commit -m "Remove CWF"
 ```
 
@@ -640,6 +700,9 @@ Run the `/cwf-init` slash command in Claude Code. This creates:
 - `implementation-guide/` directory structure
 - `implementation-guide/cwf-project.json` project configuration
 - Navigation index in `implementation-guide/README.md`
+
+Before your first task's requirements, see
+[6. Confirm your first task's start](#6-confirm-your-first-tasks-start).
 
 ### 2. Configure .gitignore
 
@@ -792,6 +855,21 @@ Claude Code session. To see the list in force, run this in your own terminal:
 ```
 
 To change the list or switch the limit off, see `.cwf/docs/tool-check-rules.md`.
+
+### 6. Confirm your first task's start
+
+CwF refuses the first review of your first task until you confirm once where the task
+starts, because there is no earlier task to take it from. Your confirmation accepts
+everything committed so far **without review**. So give it once the task plan
+(`a-task-plan.md`) is committed and before the requirements are: later, it would skip the
+review of those too. This prints the line to run:
+
+```bash
+.cwf/scripts/command-helpers/security-review-changeset --phase-stem=requirements-plan
+```
+
+Check it as step 8 of [Upgrading an existing install](#upgrading-an-existing-install)
+says, then run it yourself. Later tasks start where the one before them closed.
 
 ## Verification
 

@@ -84,7 +84,7 @@ We welcome issues, pull requests, and suggestions! This project aims to become a
 
 CWF can be installed via a read-tree laydown (the default — it writes the `.cwf/` tree with no merge commit) or a plain file copy (for static/manual upgrades). Both methods are fully supported.
 
-**Prerequisites**: Git 1.7+, Perl 5.20+, Bash 4+, Claude Code.
+**Prerequisites**: Git 2.31+, Perl 5.20+, Bash 4+, Claude Code.
 
 ### Quick Install
 

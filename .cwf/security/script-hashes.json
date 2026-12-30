@@ -675,7 +675,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "957b90b2ecbbc4aeba9089687734bb8c5965cfa651d9900a4423f7a73ff77c6f"
+      "sha256" : "cfa4bb627c7d31c5976436771aa6b768f303ecbad528deef8b04a94fb682f6da"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
