@@ -29,10 +29,11 @@
 # .cwf/docs/sandboxing.md. Nothing here can close that, because closing it would
 # require the harness to fail closed.
 #
-# Its configurable part ships INERT: with no rule files present in any layer only
-# the ALWAYS_ON plugins act (TrustFiles on Bash, OwnerTap on questions to the
-# owner), and they read no layer. The other rules are operator-supplied across
-# three layers, low -> high, per plugin:
+# `bash-rules` ships INERT: with no rule files it denies nothing. `agent-scope`
+# ships with a list of its own, in force until the user has one (Task 353). The
+# ALWAYS_ON plugins (TrustFiles on Bash, OwnerTap on questions to the owner) read no
+# layer. The other rules are operator-supplied across three layers, low -> high, per
+# plugin:
 #   user-global    $HOME/.cwf/tool-check/<plugin>/settings.json        (perl OK)
 #   checked-in     {root}/.cwf/tool-check/<plugin>/settings.json       (perl IGNORED)
 #   project-local  {root}/.cwf/tool-check/<plugin>/settings.local.json (perl OK, gitignored)
@@ -132,24 +133,26 @@ sub plugin_dir {
 # Read one plugin's layers in ONE pass. Returns an arrayref of
 # { provenance, path, decoded, state } in low -> high precedence order — the
 # shape every plugin's load() takes. One pass, no second stat/read (NFR1).
+# A plugin with a list of its own puts it in here (with_shipped).
 #
 # A layer that cannot be used keeps its state and has no `decoded`: `bash-rules`
 # does without it, and `agent-scope` denies every bounded call until it is repaired.
 sub read_layers {
-    my ($root, $plugin_id) = @_;
+    my ($root, $pkg) = @_;
     my @layers;
-    for my $spec (layer_paths($root, plugin_dir($plugin_id))) {
+    for my $spec (layer_paths($root, plugin_dir($pkg->PLUGIN_ID))) {
         my ($prov, $path) = @$spec;
         my ($decoded, $state) = read_layer($path, $prov);
         push @layers, { provenance => $prov, path => $path,
                         decoded => $decoded, state => $state };
     }
-    return \@layers;
+    my $complete = $pkg->can('with_shipped');
+    return $complete ? $complete->(\@layers) : \@layers;
 }
 
-# A plugin that is fail-closed OR allow-on-match must be opted into: it ships
-# inert and only a trusted, non-clone-travelling layer may raise it to `enforce`
-# (DD4). A fail-open deny-on-match plugin defaults on, because it is inert
+# A plugin that is fail-closed OR allow-on-match must be opted into, unless it has a
+# default of its own: only a trusted, non-clone-travelling layer may raise it to
+# `enforce` (DD4). A fail-open deny-on-match plugin defaults on, because it is inert
 # anyway when it has no rules and already has its own kill-switch.
 sub activation_default {
     my ($pkg) = @_;
@@ -389,7 +392,7 @@ sub run_hook {
         next if $pkg->can('bounds') && !$pkg->can('bounds')->($data);
         my $layers = [];
         unless (always_on($pkg)) {
-            $layers = read_layers($root, $pkg->PLUGIN_ID);
+            $layers = read_layers($root, $pkg);
             next unless grep { $_->{state} ne 'absent' } @$layers;
         }
         # Resolved here, not in the child: a fail-closed plugin whose child gave no
@@ -527,7 +530,7 @@ sub run_check {
                 . "layer reads, replaces or switches them off)\n";
             next;
         }
-        my $layers = read_layers($root, $id);
+        my $layers = read_layers($root, $pkg);
         my ($activation, $by) = activation_of($pkg, $layers);
         printf "  activation: %-8s (from %s)\n", $activation, $by;
 
@@ -539,28 +542,6 @@ sub run_check {
             if exists $state->{active};
         printf "  inert: %s\n", ($state->{inert} ? 'yes (no effective rules)' : 'no')
             if exists $state->{inert};
-
-        # A plugin whose default is `enforce` and whose rules predate the
-        # `activation` key was OFF before that default changed and is ON after —
-        # armed by a version bump, with nothing in the project to review. Writing
-        # rules was explicitly not opting in, so this population exists.
-        if (activation_default($pkg) eq 'enforce'
-            && $pkg->MATCH_DISPOSITION eq 'allow-on-match') {
-            my $has_rules = 0;
-            my $has_activation = 0;
-            for my $l (@$layers) {
-                next unless ref $l->{decoded} eq 'HASH';
-                $has_rules = 1 if ref $l->{decoded}{rules} eq 'ARRAY'
-                               && @{ $l->{decoded}{rules} };
-                $has_activation = 1 if defined $l->{decoded}{activation};
-            }
-            print "  UPGRADE NOTE: this layer set carries rules but no `activation` "
-                . "key, and the\n"
-                . "  default is now `enforce`. It was OFF before the upgrade that "
-                . "changed that default.\n"
-                . "  Set \"activation\" explicitly to record the intent either way.\n"
-                if $has_rules && !$has_activation;
-        }
 
         print "  layers:\n";
         for my $l (@$layers) {
@@ -580,8 +561,8 @@ sub run_check {
 
         # The controls, named as INTENDED CONTROLS rather than as remediation.
         # Only shown for a plugin that is actually enforcing and has effective
-        # rules: on an inert or `off` plugin there is nothing to change, and
-        # printing it there would train the reader to skip it. Reuses
+        # rules: on an `off` plugin, or one with no rules, there is nothing to
+        # change, and printing it there would train the reader to skip it. Reuses
         # $l->{path} from the layer list rather than re-deriving the path.
         #
         # `observe` leads and the PROJECT-LOCAL scope is listed first, matching
@@ -591,8 +572,9 @@ sub run_check {
         #
         # Not while a trusted layer is unusable: the repair above comes first, and
         # switching the check down is no remedy for a broken file.
-        if ($activation eq 'enforce' && !$state->{inert}
-            && !grep { $_->{provenance} ne 'checked-in' && is_unusable($_->{state}) } @$layers) {
+        my $rules = (ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
+        my $unusable = grep { $_->{provenance} ne 'checked-in' && is_unusable($_->{state}) } @$layers;
+        if ($activation eq 'enforce' && @$rules && !$unusable) {
             my ($ug) = grep { $_->{provenance} eq 'user-global'   } @$layers;
             my ($pl) = grep { $_->{provenance} eq 'project-local' } @$layers;
             print "  to change this, set \"activation\" to \"observe\" (records "
@@ -632,12 +614,16 @@ sub run_check {
                 $d->{id}, $d->{layer}, $d->{why};
             $any_drop = 1;
         }
-        if ($state->{lint_emptied}) {
-            printf "  BROKEN CONFIG: all %d rule(s) failed the pattern lint. This is "
-                 . "NOT the same as\n"
-                 . "  having no rules — in-scope calls are DENIED rather than "
-                 . "abstained on. Fix or remove\n"
-                 . "  the rules above, or set activation to off.\n", $state->{lint_emptied};
+        # An allow-on-match plugin with no rule in force denies every call it judges.
+        if ($pkg->MATCH_DISPOSITION eq 'allow-on-match' && $activation ne 'off' && !@$rules && !$unusable) {
+            printf "  NOTHING ENABLED: every call that this plugin judges %s. The lists that decide it:\n",
+                $activation eq 'enforce' ? 'is refused' : 'would be refused under "enforce"';
+            for my $l (grep { ref $_->{decoded} eq 'HASH' && exists $_->{decoded}{rules} } @$layers) {
+                printf "    %s%s\n", $l->{path},
+                    $l->{provenance} eq 'checked-in' ? '   (a permit that it does not list stays out)' : '';
+            }
+            print "  Enable a permit, take the \"rules\" key out of the user-global file to get the shipped list,\n"
+                . "  or set \"activation\" to \"observe\" or \"off\".\n";
             $exit = 1;
         }
 
@@ -646,7 +632,7 @@ sub run_check {
         # every existing disable silently voids, re-widening the set with no diff
         # in the project to review. Today a stale disable and a working one look
         # identical, which is what this line fixes.
-        my %active_ids;
+        my %active_ids = map { $_->{id} => 1 } $pkg->can('DEFAULT_RULES') ? @{ $pkg->DEFAULT_RULES } : ();
         for my $l (@$layers) {
             for my $rule (@{ load_layer($l->{decoded}, $l->{provenance}) }) {
                 $active_ids{ $rule->{id} } = 1 unless $rule->{disabled};
@@ -674,7 +660,6 @@ sub run_check {
             . "     upstream tightening of these ids will not reach you)\n" if @over;
         print(@over ? join('', map { "    $_\n" } @over) : "    (none)\n");
 
-        my $rules = (ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
         printf "  effective rules (%d):\n", scalar @$rules;
         print  "    (none)\n" unless @$rules;
         for my $r (@$rules) {
@@ -685,15 +670,6 @@ sub run_check {
             # the ONLY compensating control there is — without it an operator
             # has no way to read back what is actually admitted.
             printf "            %s\n", $r->{regex} if defined $r->{regex};
-        }
-
-        # An allow-on-match plugin that is active with an empty allowlist would be
-        # a total in-scope outage if it denied on non-match. It abstains instead —
-        # flag it, because "active but enforcing nothing" is not what the operator
-        # who turned it on expects.
-        if ($pkg->MATCH_DISPOSITION eq 'allow-on-match' && $activation ne 'off' && $state->{inert}) {
-            print "  WARNING: active with an EMPTY allowlist — abstaining (no calls are "
-                . "allowed OR denied by this plugin). Add rules or set activation to off.\n";
         }
     }
 

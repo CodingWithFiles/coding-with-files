@@ -1937,6 +1937,16 @@ subtest 'TC-36: cwf-seal is granted only its work route' => sub {
               ["Bash($path work:*)"], 'only the work grant');
 };
 
+# Task 353 (e- TC-18): the merge changes the user's own list, so it always prompts.
+subtest 'TC-18 (353): tool-check-seed is granted by subcommand' => sub {
+    my $path = '.cwf/scripts/command-helpers/tool-check-seed';
+    my $tmp  = build_fixture(manifest => { 'tool-check-seed' => mk_entry($path) });
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'merge succeeds');
+    is_deeply([sort grep { index($_, $path) >= 0 } @{ read_settings($tmp)->{permissions}{allow} }],
+              [map { "Bash($path $_:*)" } qw(compare-agent-scope off on seed)], 'four subcommands, no broad grant');
+};
+
 # TC-4.24 (Task 302.4): the owner's answers stay unseeded — no grant reaches
 # `--waive --round` or `--re-review` — while the judgement helper, which cannot
 # record an owner answer, is seeded like any helper.

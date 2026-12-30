@@ -55,8 +55,8 @@ use constant MAX_CMD_BYTES => 64 * 1024;
 
 # load_layer($decoded, $provenance) -> arrayref of normalised rule entries in
 # document order. $decoded is the parsed JSON (a hashref) or undef. $provenance
-# is 'user-global' | 'checked-in' | 'project-local', supplied by the CALLER from
-# the path it read — NEVER taken from rule content, so a rule cannot self-assert
+# is 'shipped' | 'user-global' | 'checked-in' | 'project-local', supplied by the
+# CALLER from where it read them — NEVER taken from rule content, so a rule cannot self-assert
 # a more-trusted origin. A checked-in `perl` rule is dropped here, before any
 # compile. Malformed entries are skipped (fail-open), never fatal.
 #
@@ -336,15 +336,9 @@ sub unusable_text {
 # fail-open deny-on-match plugin (which is inert anyway when it has no rules,
 # and whose kill-switch is a separate, already-shipped mechanism).
 #
-# ONE SHIPPED PLUGIN DEPARTS FROM THAT RULE, deliberately (Task 253).
-# `agent-scope` is BOTH fail-closed and allow-on-match, and defaults to
-# `enforce`. The rule above assumes "ships inert" and "defaults off" are the same
-# statement; for that plugin they are not. Its operative permits live in a layer
-# file a clean install does not have, so it is inert on an unseeded host
-# regardless of activation — the default decides what happens once a set EXISTS.
-# Recorded here rather than left to drift, because this comment is the
-# single-sourced statement of the choice and a reader who only reads it would
-# otherwise conclude AgentScope had the wrong default.
+# ONE SHIPPED PLUGIN DEPARTS FROM THAT RULE, deliberately (Task 253): `agent-scope`
+# is BOTH fail-closed and allow-on-match, and defaults to `enforce`. It does not
+# ship inert either: its own list is in force until the user has one (Task 353).
 #
 # `fail_closed` says that the plugin's own failure denies. For such a plugin a
 # trusted layer that cannot be used (is_unusable) counts as `enforce` where it

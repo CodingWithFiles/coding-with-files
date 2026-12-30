@@ -1748,9 +1748,9 @@ may do; an `agent-scope` permit *admits* what it matches, so adding one widens
 it. "Add a rule" is therefore ambiguous across the two plugins in the one way
 that matters, and **permit** is reserved for the widening sense.
 
-The set of permits in force is the **permitted set**. It lives in a layer file,
-not in code — see
-[Widening](../docs/tool-check-rules.md#widening-agent-scope-is-a-hand-edit-and-that-is-deliberate).
+The set of permits in force is the **permitted set**. CwF ships one in code, the **shipped
+list**; a `rules` list in the user's own file replaces it, and a project's files narrow or add to
+either. See [Changing the list](tool-check-rules.md#changing-the-agent-scope-list).
 
 Do not confuse this framework sense with the older comment-level use of "the tool-check"
 to mean the one hook, nor with "pure policy", which names the I/O-free judgement module
@@ -1824,8 +1824,9 @@ question that shows it ([Putting an owner
 choice](skills/security-review.md#putting-an-owner-choice)), and the acceptance of privacy
 findings, on their answer to each ([Putting a privacy finding to the
 owner](skills/security-review.md#putting-a-privacy-finding-to-the-owner)). Every other
-owner route is typed in their own terminal. CwF's `TrustFiles` rule denies `cwf-seal
-waive` and `cwf-privacy-accept` to the agent's Bash tool.
+owner route is typed in their own terminal, such as `tool-check-seed merge-agent-scope`, which
+changes what CwF's reviewers may run. CwF's `TrustFiles` rule denies `cwf-seal waive`,
+`cwf-privacy-accept` and `merge-agent-scope` to the agent's Bash tool.
 
 At the default signing level this is a **convention, not a control**: the agent
 could write the same commit with plain git. See [Seal

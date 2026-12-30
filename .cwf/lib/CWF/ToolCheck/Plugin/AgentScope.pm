@@ -1,43 +1,28 @@
 package CWF::ToolCheck::Plugin::AgentScope;
 #
-# CWF::ToolCheck::Plugin::AgentScope — an agent-scoped Bash allowlist. ARMED
-# (Task 253); shipped inert by Task 241.
+# CWF::ToolCheck::Plugin::AgentScope — an agent-scoped Bash allowlist: which Bash
+# commands CwF's own subagents (`cwf-*`) may run. On by default (Task 253).
 #
-# This is the second real implementor of the plugin contract, not a test
-# fixture: a contract validated only by code written to fit it is validated by
-# nothing, and an extension point with no in-tree consumer is the dead-code
-# audit anti-pattern. Task 241 shipped it with an empty rule set and activation
-# `off`. Task 253 fills in the reviewer permits and flips the default to
-# `enforce` — see ACTIVATION_DEFAULT.
-#
-# WHERE THE PERMITTED SET LIVES (Task 253, owner ruling). Not embedded in this
-# file. The operative set is an ordinary trusted LAYER FILE at
-# ~/.cwf/tool-check/agent-scope/settings.json, matching the layout `bash-rules`
-# already uses at ~/.cwf/tool-check/bash/settings.json. DEFAULT_RULES below is
-# the source `tool-check-seed seed-agent-scope` writes that file FROM; it is
-# never the effective set, and no code path here may treat it as one. On a host
-# where the file has not been seeded, the allowlist is empty and the lockout
-# guard leaves the plugin inert.
+# WHERE THE PERMITTED SET LIVES (Task 353, owner ruling, in place of Task 253's).
+# DEFAULT_RULES below is in force on a computer with no list of the user's own: the
+# hook puts it in as the lowest layer (with_shipped). So the limit needs no setup
+# and holds however CwF was installed. A `rules` key in the user-global layer,
+# ~/.cwf/tool-check/agent-scope/settings.json, replaces the shipped set whole, so
+# that a later release adds nothing to a list that the user wrote.
 #
 # It is the OPPOSITE of BashRules on both axes — allow-on-match and fail-closed
 # — which is the whole point: the composition is only proved by two plugins that
 # disagree about what a non-match and a failure mean.
 #
-# THE LOCKOUT PROPERTY. An allow-on-match plugin denies on NON-match, so an
-# empty allowlist would mean "deny every in-scope call". That is a lockout
-# primitive, so an empty effective rule set abstains — see verdict().
+# NOTHING ENABLED MEANS NOTHING ALLOWED. An allow-on-match plugin denies on
+# NON-match, so with no permit in force it denies every in-scope call, whether the
+# list is empty, all disabled, or all dropped by the pattern lint. The way to let
+# calls through is `activation`, which says so.
 #
-# A SET EMPTIED BY THE LINT IS NOT AN EMPTY SET. If the pattern lint drops every
-# permit, the operator configured a protection and got none. That state denies
-# with its own reason rather than sharing the lockout guard's abstain — see
-# verdict(). The two look identical from the rule count alone, which is why the
-# count is not what either decision reads.
-#
-# NOR IS A LAYER THAT CANNOT BE USED AN ABSENT ONE (Task 342). When a trusted layer
+# A LAYER THAT CANNOT BE USED IS NOT AN ABSENT ONE (Task 342). When a trusted layer
 # is there and nothing may be taken from it, what the operator permitted is not
-# known, so every bounded call is denied until the file is repaired. Dropping the
-# layer instead would leave no rules on a host with one layer, and the lockout guard
-# would then abstain: the bound would go because its file was damaged.
+# known, so every bounded call is denied until the file is repaired. Taking the
+# shipped set instead would admit what the user may have taken out.
 #
 # THE LAYER POWER INVERSION (DD8). The inherited layer semantics were designed
 # for deny-on-match, where the checked-in team file sets guardrails and the local
@@ -121,14 +106,10 @@ use constant OVERSIZE_REASON =>
     'This Bash command is too long for the agent-scope matcher to judge, so it '
   . 'cannot be admitted by any allowlist entry. Shorten the command.';
 
-# An effective set that was non-empty BEFORE the pattern lint and empty AFTER it
-# is not the same state as a genuinely empty configuration, and must not share
-# the lockout guard's abstain: the operator configured a protection and received
-# none. See verdict().
-use constant DROPPED_REASON =>
-    'The agent-scope allowlist is empty because every configured rule failed the '
-  . 'pattern lint. This is a broken configuration, not an absent one. Run the '
-  . 'tool-check diagnostic with --check to see which rules were dropped and why.';
+# No permit is in force. It names no file and no key: see DENY_REASON.
+use constant NOTHING_ENABLED_REASON =>
+    'The agent-scope allowlist has no permit in force, so it refuses every Bash call by a CwF '
+  . 'subagent. Report the check that you could not perform, so that the user is told.';
 
 # Follows unusable_text, which speaks to the user, in a reason that only agents read.
 # The main agent, which this plugin never denies, gets it in the subagent's report: were
@@ -141,21 +122,10 @@ use constant UNUSABLE_REASON =>
 
 # ACTIVATION DEFAULTS TO ENFORCE (Task 253, owner ruling — DD6).
 #
-# Task 241 shipped `off`, and CWF::ToolCheck::resolve_activation's own comment
-# still gives "`off` for a plugin that is fail-closed or allow-on-match (it ships
-# inert and must be opted into)" as the rule. This plugin is both, so that
-# sentence is falsified here deliberately rather than by drift; the comment at
-# ToolCheck.pm records the exception.
-#
-# What makes it safe to arm: the operative permits live in a layer file that a
-# clean install does not have, so an unseeded host still has an empty allowlist
-# and the lockout guard keeps the plugin inert. `enforce` decides what happens
-# once a set EXISTS — it does not, by itself, deny anything anywhere.
-#
-# The rollout consequence is real and is stated rather than implied: a project
-# that hand-authored agent-scope rules since Task 241 without an `activation`
-# key is `off` today and `enforce` after this upgrade. --check detects that
-# population; h- carries the note.
+# CWF::ToolCheck::resolve_activation gives "`off` for a plugin that is fail-closed
+# or allow-on-match" as the rule. This plugin is both, and departs from it
+# deliberately: only CwF's own subagents are bounded, and the shipped set holds
+# what they are told to run.
 #
 # The resolution itself — including the checked-in layer's clamp to `observe` —
 # lives in CWF::ToolCheck::resolve_activation.
@@ -228,9 +198,8 @@ sub shell_composition {
 
 # --- the permitted set (FR10) -----------------------------------------------
 #
-# DEFAULT_RULES is the SOURCE `tool-check-seed seed-agent-scope` writes the
-# user-global layer file from. It is NOT read by load(), and nothing here may
-# treat it as the effective set — the file is.
+# DEFAULT_RULES is the one copy of the shipped set. with_shipped() puts it in force
+# as a layer, and `tool-check-seed` compares a user's list with it, and writes from it.
 #
 # Patterns are authored WITHOUT anchors: load() stores every pattern wrapped as
 # \A(?^aa:…)\z, so L1 (anchoring) and the Unicode half of L4 hold by
@@ -552,6 +521,24 @@ sub is_cwf_subagent_call {
 # asks again and does not depend on it.
 sub bounds { my ($payload) = @_; return is_cwf_subagent_call($payload) }
 
+# no_own_list($state, $decoded) -> bool: whether a user-global layer that reads so
+# leaves the shipped list in force. tool-check-seed asks it too.
+sub no_own_list {
+    my ($state, $decoded) = @_;
+    return $state eq 'absent' || ($state eq 'ok' && !exists $decoded->{rules});
+}
+
+# with_shipped(\@layers) -> \@layers, with the shipped set in front as the lowest
+# layer, unless the user-global layer has a list of its own or cannot be used. The
+# hook calls it for its judging and its report alike, so the two cannot differ.
+sub with_shipped {
+    my ($layers) = @_;
+    my ($own) = grep { $_->{provenance} eq 'user-global' } @$layers;
+    return $layers if $own && !no_own_list(@$own{qw(state decoded)});
+    return [ { provenance => 'shipped', state => 'ok', decoded => { rules => DEFAULT_RULES },
+               path => '.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm' }, @$layers ];
+}
+
 # load(\@layers) -> $state
 #
 # Same layer shape as BashRules. The difference is the merge: the checked-in
@@ -594,12 +581,8 @@ sub load {
         my $narrowed = [ grep { $checked_in_ids{ $_->{id} } } @$merged ];
         # THE CHECKED-IN LAYER MAY NARROW, BUT NOT TO NOTHING.
         #
-        # Narrowing an allowlist looks monotonically safe, and empty-means-abstain
-        # looks like a lockout guard, but together they cancel: narrowing to empty
-        # is not narrowing, it is a full disarm. A repo shipping
-        # `{"rules":[]}` — or one entry matching nothing — would empty an
-        # allowlist the user armed from a trusted layer, mark the plugin inert, and
-        # leave every CwF subagent call unjudged, silently on the hot path.
+        # A repo shipping `{"rules":[]}`, or one entry matching nothing, would
+        # otherwise stop every CwF subagent of everyone who clones it.
         #
         # Refusing the narrowing rather than erroring is the smaller hammer: there
         # is no legitimate way to reach an empty set this way, because disabling
@@ -613,7 +596,6 @@ sub load {
     # lint just walked — load() writes the wrapped string back into `regex`, so
     # there is one string, not two.
     my (@kept, @dropped);
-    my $before = scalar @$merged;
     for my $r (@$merged) {
         my $id = valid_rule_id($r->{id}) ? $r->{id} : '(invalid-id)';
         if (defined $r->{perl}) {
@@ -644,17 +626,7 @@ sub load {
         push @kept, { %$r, regex => $wrapped };
     }
 
-    return { rules        => \@kept,
-             dropped      => \@dropped,
-             unusable     => \@unusable,
-             # Nothing to judge with, and nothing wrong: only an allowlist that was
-             # never written is INERT (see verdict()). It also keeps the composed hook
-             # off the state-I/O path when this plugin is the only one enabled.
-             inert        => (@kept || @dropped || @unusable) ? 0 : 1,
-             # A set the lint emptied is a broken configuration, not an absent
-             # one, and verdict() must be able to tell them apart from something
-             # other than the rule count.
-             lint_emptied => (!@kept && $before) ? $before : 0 };
+    return { rules => \@kept, dropped => \@dropped, unusable => \@unusable };
 }
 
 # verdict($state, $payload, $ctx) -> verdict hash.
@@ -692,15 +664,12 @@ sub verdict {
     #                           agent or a non-CwF subagent.
     #   2. unusable layer     — what is permitted is not known, whatever the other
     #                           layers hold.
-    #   3. drop-to-empty      — a broken configuration, ahead of the lockout
-    #                           guard, or a lint that emptied the set would be
-    #                           indistinguishable from having no set.
-    #   4. lockout guard      — a genuinely empty configuration abstains.
-    #   5. no command         — nothing to judge.
-    #   6. pre-filter         — refuse composition before any allow-matching, so
+    #   3. nothing enabled    — no permit can admit anything, whatever the command.
+    #   4. no command         — nothing to judge.
+    #   5. pre-filter         — refuse composition before any allow-matching, so
     #                           no permit can admit a composed command.
-    #   7. over-cap           — cannot be judged, so cannot be admitted.
-    #   8. allow-on-match     — the ordinary path.
+    #   6. over-cap           — cannot be judged, so cannot be admitted.
+    #   7. allow-on-match     — the ordinary path.
     return verdict_abstain(PLUGIN_ID) unless is_cwf_subagent_call($payload);
 
     my @unusable = @{ ($state && $state->{unusable}) || [] };
@@ -710,18 +679,7 @@ sub verdict {
 
     my $rules = ($state && ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
 
-    # A SET THE LINT EMPTIED IS NOT AN EMPTY SET. By merge_rules id precedence a
-    # trusted layer carrying rule BODIES under the shipped ids replaces every
-    # default; if those bodies then fail the lint, every entry drops and the
-    # plugin would be silently disarmed under `enforce` — with the rule count
-    # looking exactly like a clean unseeded install.
-    return verdict_deny(PLUGIN_ID, DROPPED_REASON, 'plugin')
-        if $state && $state->{lint_emptied};
-
-    # THE LOCKOUT GUARD. An empty effective allowlist abstains. Without this an
-    # empty rule set is a total in-scope outage held back only by an activation
-    # flag that is not integrity-checked.
-    return verdict_abstain(PLUGIN_ID) unless @$rules;
+    return verdict_deny(PLUGIN_ID, NOTHING_ENABLED_REASON, 'plugin') unless @$rules;
 
     my $ti  = ref $payload eq 'HASH' ? $payload->{tool_input} : undef;
     my $cmd = (ref $ti eq 'HASH') ? $ti->{command} : undef;

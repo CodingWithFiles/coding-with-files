@@ -208,18 +208,46 @@ subtest 'TC-10: observe record carries exactly plugin, outcome, kind, layer' => 
     is($record->{outcome}, 'deny', 'the record names the would-be decision');
 };
 
-# ----- TC-11: AgentScope with an empty allowlist abstains -------------------
-subtest 'TC-11: an empty allow-on-match rule set abstains, never denies' => sub {
-    plan tests => 3;
+# ----- TC-5 (353): AgentScope with nothing enabled denies ---------------------
+subtest 'TC-5 (353): an allow-on-match rule set with nothing in force denies' => sub {
     is(CWF::ToolCheck::Plugin::AgentScope::MATCH_DISPOSITION(), 'allow-on-match',
        'AgentScope is allow-on-match');
-    my $state = CWF::ToolCheck::Plugin::AgentScope::load([]);
-    ok($state->{inert}, 'an empty layer list is inert');
-    my $v = CWF::ToolCheck::Plugin::AgentScope::verdict(
-        $state, { tool_name => 'Bash', agent_type => 'cwf-plan-reviewer-security',
-                  tool_input => { command => 'rm -rf /' } }, {});
-    is($v->{outcome}, 'abstain',
-       'empty allowlist abstains — an empty rule set is not a lockout primitive');
+    my $judge = sub {
+        my ($agent, @rules) = @_;
+        my $state = CWF::ToolCheck::Plugin::AgentScope::load(
+            [ { provenance => 'user-global', state => 'ok', decoded => { rules => \@rules } } ]);
+        return CWF::ToolCheck::Plugin::AgentScope::verdict(
+            $state, { tool_name => 'Bash', agent_type => $agent, tool_input => { command => 'wc -l f' } }, {});
+    };
+    for my $c (['an empty list'], ['all disabled', { id => 'a', enabled => JSON::PP::false }],
+               ['all failed the pattern check', { id => 'a', regex => 'wc.*', guidance => 'g' }]) {
+        my ($name, @rules) = @$c;
+        my $v = $judge->('cwf-plan-reviewer-security', @rules);
+        is($v->{outcome}, 'deny', "$name: denied");
+        like($v->{reason}, qr/no permit in force.*Report the check/, '... the reason says so');
+        unlike($v->{reason}, qr{activation|settings|--check|/}, '... and names no file and no way out');
+        is($judge->(undef, @rules)->{outcome}, 'abstain', '... the main agent is not judged');
+    }
+};
+
+subtest 'TC-1, TC-3, TC-4 (353): when the shipped list is a layer' => sub {
+    my $with  = \&CWF::ToolCheck::Plugin::AgentScope::with_shipped;
+    my $layer = sub { my ($p, $state, $d) = @_; { provenance => $p, path => 'p', state => $state, decoded => $d } };
+    my $pl    = $layer->('project-local', 'ok', { rules => [] });
+    for my $c (['no user-global layer (no HOME)', 1],
+               ['absent',               1, $layer->('user-global', 'absent')],
+               ['only activation',      1, $layer->('user-global', 'ok', { activation => 'observe' })],
+               ['a list',               0, $layer->('user-global', 'ok', { rules => [{}] })],
+               ['an empty list',        0, $layer->('user-global', 'ok', { rules => [] })],
+               ['rules that is null',   0, $layer->('user-global', 'ok', { rules => undef })],
+               map { [$_, 0, $layer->('user-global', $_)] } qw(exposed oversize unparseable unreadable)) {
+        my ($name, $added, @ug) = @$c;
+        my @in  = (@ug, $pl);
+        my $out = $with->(\@in);
+        is_deeply([ map { $_->{provenance} } @$out ], [ ($added ? 'shipped' : ()), map { $_->{provenance} } @in ],
+                  "$name: " . ($added ? 'the shipped list is the lowest layer' : 'no shipped list'));
+        is(scalar @in, @ug + 1, '... and the caller\'s list is unchanged');
+    }
 };
 
 # ----- DD7: the main agent is never denied ----------------------------------
@@ -276,8 +304,7 @@ subtest 'TC-12b: an ABSENT checked-in layer does not narrow the allowlist to emp
     plan tests => 2;
     # The ordinary case for every install with no checked-in layer. Treating an
     # absent file as "a checked-in allowlist of nothing" would intersect the
-    # trusted allowlist down to empty — which then abstains, silently disabling
-    # the protection rather than enforcing it.
+    # trusted allowlist down to empty.
     my $state = CWF::ToolCheck::Plugin::AgentScope::load([
         { provenance => 'user-global',   decoded => undef, state => 'absent' },
         { provenance => 'checked-in',    decoded => undef, state => 'absent' },
@@ -378,31 +405,29 @@ subtest 'C1: a checked-in activation cannot LOWER a plugin below its default' =>
        'a checked-in off lands on the default, not below it');
 };
 
-# ----- C2: narrowing to empty is not narrowing, it is disarm ----------------
-subtest 'C2: a checked-in layer cannot empty an armed allowlist' => sub {
-    plan tests => 3;
+# ----- C2: a checked-in layer may narrow, but not to nothing ----------------
+subtest 'C2: a checked-in layer cannot empty an allowlist' => sub {
+    plan tests => 2;
     my $armed = { provenance => 'project-local', state => 'ok',
                   decoded => { rules => [ { id => 'keep', regex => 'ls[^\n\r]*+',
                                             guidance => 'g' } ] } };
 
     # A checked-in layer naming nothing in common with the trusted set would
-    # intersect to zero — which then reads as "empty allowlist" and abstains,
-    # leaving every in-scope subagent call unjudged.
+    # intersect to zero, and stop every in-scope subagent call.
     my ($state) = CWF::ToolCheck::Plugin::AgentScope::load([
         $armed,
         { provenance => 'checked-in', state => 'ok',
           decoded => { rules => [ { id => 'unrelated', regex => 'x',
                                     guidance => 'g' } ] } },
     ]);
-    is(scalar @{ $state->{rules} }, 1, 'the trusted entry survives a disarming narrow');
-    ok(!$state->{inert}, 'and the plugin does not go inert');
+    is(scalar @{ $state->{rules} }, 1, 'the trusted entry survives a narrowing to nothing');
 
     # An empty checked-in rule set is the same attack with less typing.
     my ($state2) = CWF::ToolCheck::Plugin::AgentScope::load([
         $armed,
         { provenance => 'checked-in', state => 'ok', decoded => { rules => [] } },
     ]);
-    is(scalar @{ $state2->{rules} }, 1, 'an empty checked-in rule set disarms nothing');
+    is(scalar @{ $state2->{rules} }, 1, 'an empty checked-in rule set takes nothing away');
 };
 
 # ----- C3(b): untrusted reason text is never verbatim -----------------------
@@ -499,12 +524,11 @@ subtest 'TC-6 (342): what the plugins make of layers' => sub {
     my $ls    = { id => 'ls', regex => 'ls', guidance => 'g' };
     my $bad   = { id => 'bad', regex => 'ls.*', guidance => 'g' };
     my $layer = sub { my ($p, @r) = @_; { provenance => $p, state => 'ok', decoded => { rules => \@r } } };
-    ok($scope->($layer->('user-global'))->{inert}, 'agent-scope: no rules at all is inert');
-    ok(!$scope->($layer->('user-global', $bad))->{inert}, '... rules that all failed the lint are not');
+    is_deeply($scope->($layer->('user-global', $bad)), { rules => [], unusable => [],
+              dropped => [{ id => 'bad', layer => 'user-global', why => 'L5' }] }, 'agent-scope: a rule that failed the lint is recorded');
     for my $s (@UNUSABLE) {
         my $state = $scope->({ provenance => 'user-global', state => $s });
-        ok(!$state->{inert}, "... nor is a $s layer");
-        is_deeply($state->{unusable}, [{ provenance => 'user-global', state => $s }], '... and it is recorded');
+        is_deeply($state->{unusable}, [{ provenance => 'user-global', state => $s }], "... a $s layer is recorded");
         is_deeply($scope->({ provenance => 'checked-in', state => $s }, $layer->('user-global', $ls))->{unusable},
                   [], '... but not a checked-in one, which could only have narrowed');
     }

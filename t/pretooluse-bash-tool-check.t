@@ -473,7 +473,8 @@ subtest 'TC-U9: --check names both scopes, observe first, and only when enforcin
 
     # No rules anywhere -> bash-rules is inert -> nothing to change.
     my (undef, $bare) = run_hook($tmp, $hook, '', args => '--check');
-    unlike($bare, qr/to change this, set/, 'an inert plugin prints no control clause');
+    my ($part) = $bare =~ /^\[bash-rules\]\n(.*?)^\[/ms;
+    unlike($part, qr/to change this, set/, 'an inert plugin prints no control clause');
 
     write_settings("$tmp/home/.cwf/tool-check/bash/settings.json",
                    JSON::PP::true, $SED_RULE);

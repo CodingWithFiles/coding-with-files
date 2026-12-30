@@ -156,7 +156,7 @@ subtest 'TC-7 (AC1): nothing in an exposed layer has any effect' => sub {
                 want(sprintf('%s, %s at %04o', $folder, $prov, $mode),
                      { "$folder $prov" => { mode => $mode, text => js({ rules => [
                          { id => 'p', guidance => 'g', perl => "BEGIN { mkdir '$made' } sub { 1 }" } ] }) } },
-                     { agent => 'bounded' },
+                     { agent => $folder eq 'bash' ? 'other' : 'bounded' },
                      # A bash rule that matches denies; an agent-scope rule that matches permits.
                      $runs ? ($folder eq 'bash' ? 'deny' : 'allow') : ($folder eq 'bash' ? 'allow' : 'deny'),
                      sub { is(-d $made ? 1 : 0, $runs, $runs ? '... its code runs' : '... its code never runs') });
@@ -215,7 +215,8 @@ subtest 'TC-8, TC-9 (AC2 to AC4): a bounded call is denied, and nobody else is' 
     want('control: both sound, a command that neither permits',
          { map { ("agent-scope $_" => $PERMIT) } qw(user-global project-local) },
          { agent => 'bounded', command => 'curl x' }, 'deny');
-    want('control: no layer files', {}, { agent => 'bounded' }, 'allow');
+    want('control: no layer files, a call off the shipped list', {}, { agent => 'bounded' }, 'deny');
+    want('control: no layer files, a call on it', {}, { agent => 'bounded', command => 'wc -l README.md' }, 'allow');
     want('control: an unusable checked-in layer narrows nothing',
          { 'agent-scope checked-in' => '{', 'agent-scope user-global' => $PERMIT }, { agent => 'bounded' }, 'allow');
     want('control: a group-writable checked-in layer still narrows',
@@ -229,7 +230,7 @@ subtest 'TC-8, TC-9 (AC2 to AC4): a bounded call is denied, and nobody else is' 
 
 subtest 'TC-10: rules that all failed the lint still deny when no other plugin has any' => sub {
     want('no bash rules', { 'agent-scope user-global' => js({ rules => [{ %$LS, regex => 'ls.*' }] }) },
-         { agent => 'bounded' }, 'deny', sub { like($_[0]{reason}, qr/failed the pattern lint/, '... saying why') });
+         { agent => 'bounded' }, 'deny', sub { like($_[0]{reason}, qr/no permit in force/, '... saying why') });
     run_cases();
 };
 
@@ -244,9 +245,10 @@ subtest 'TC-11 (AC4): --check names an unusable layer' => sub {
                     my ($r) = @_;
                     isnt($r->{exit}, 0, '... exit status not zero');
                     like($r->{out}, qr/\QThe $prov layer is not used ($state): \E\w/, '... with its text');
-                    unlike($r->{out}, qr/EMPTY allowlist/, '... not called an empty allowlist')
+                    unlike($r->{out}, qr/NOTHING ENABLED/, '... not called a list that enables nothing')
                         if $folder eq 'agent-scope' && $prov ne 'checked-in';
-                    unlike($r->{out}, qr/to change this, set "activation"/, '... the repair is the only advice')
+                    my ($part) = $r->{out} =~ /^\[\Q$folder\E(?:-rules)?\]\n(.*?)^(?:\[|\z)/ms;
+                    unlike($part, qr/to change this, set "activation"/, '... the repair is the only advice')
                         unless $prov eq 'checked-in';
                     like($r->{out}, qr/\[agent-scope\]\n.*\n  activation: enforce  \(from $prov\)/, '... it decides')
                         if $folder eq 'agent-scope' && $prov ne 'checked-in';
@@ -255,7 +257,7 @@ subtest 'TC-11 (AC4): --check names an unusable layer' => sub {
         }
     }
     want('a sound layer with no rules', { 'agent-scope user-global' => js({ rules => [] }) }, { check => 1 }, 'report',
-         sub { is($_[0]{exit}, 0, '... exits 0'); like($_[0]{out}, qr/EMPTY allowlist/, '... and is called empty') });
+         sub { is($_[0]{exit}, 1, '... exits 1'); like($_[0]{out}, qr/NOTHING ENABLED/, '... and is said to enable nothing') });
     run_cases();
 };
 
@@ -301,7 +303,7 @@ subtest 'TC-13 (AC8): every layer at the size limit' => sub {
         my %layers = map { my $f = $_; map { ("$f $_" => $fill{$kind}) } keys %LAYER } qw(bash agent-scope);
         ok(length $fill{$kind} <= $LIMIT && length $fill{$kind} > $LIMIT - 100, "$kind: at the limit");
         in_time("$kind, the main agent", \%layers, { command => 'git status' }, 'allow');
-        in_time("$kind, a bounded call", \%layers, { command => 'git status', agent => 'bounded' }, 'allow');
+        in_time("$kind, a bounded call", \%layers, { command => 'git status', agent => 'bounded' }, 'deny');
     }
     my $rules = sub {
         my ($template) = @_;

@@ -272,21 +272,6 @@ subtest 'TC-L1d: the wrapper closes the `use re` exposure BY CONSTRUCTION' => su
     }
 };
 
-subtest 'a set the lint EMPTIED denies; a genuinely empty set abstains' => sub {
-    plan tests => 4;
-    # These two look identical from the rule count, which is why the count is
-    # not what either decision reads.
-    my $broken = state_of({ id => 'a', regex => 'ls\s++', guidance => 'g' });
-    is(scalar @{ $broken->{rules} }, 0, 'the lint emptied the set');
-    is(verdict_for($broken, 'ls')->{outcome}, 'deny',
-       'a broken configuration DENIES — the operator configured a protection');
-
-    my ($empty) = $P->can('load')->([]);
-    is(scalar @{ $empty->{rules} }, 0, 'a genuinely empty set is also empty');
-    is(verdict_for($empty, 'rm -rf /')->{outcome}, 'abstain',
-       'but an ABSENT configuration abstains — never a lockout primitive');
-};
-
 subtest 'TC-L6: the route that makes drop-to-empty REACHABLE' => sub {
     plan tests => 3;
     # A trusted layer carrying rule BODIES under the shipped ids replaces every
@@ -308,7 +293,7 @@ subtest 'TC-L6: the route that makes drop-to-empty REACHABLE' => sub {
     is(scalar @{ $state->{rules} }, 0, 'every shipped permit was shadowed, then dropped');
     is(scalar @{ $state->{dropped} }, scalar @$shipped, 'each drop is recorded');
     is(verdict_for($state, 'wc -l f')->{outcome}, 'deny',
-       'and the plugin DENIES rather than silently disarming under enforce');
+       'and the plugin DENIES');
 };
 
 subtest 'TC-B1 route 7: a bounded agent cannot write a loaded configuration path' => sub {
@@ -346,15 +331,14 @@ subtest 'the gate order is pinned — one assertion per ordering claim' => sub {
     plan tests => 4;
     my $broken = state_of({ id => 'a', regex => 'ls\s++', guidance => 'g' });
 
-    # 1 before 2: scope outranks the broken-config deny. A broken allowlist must
+    # 1 before 3: scope outranks the broken-config deny. A broken allowlist must
     # never reach the main agent, or the repair path closes.
     is(verdict_for($broken, 'ls', main => 1)->{outcome}, 'abstain',
-       'is_cwf_subagent_call runs BEFORE the drop-to-empty deny');
+       'is_cwf_subagent_call runs BEFORE the nothing-enabled deny');
 
-    # 2 before 3: the drop-to-empty deny outranks the lockout guard, or a lint
-    # that emptied the set would be indistinguishable from having no set.
-    is(verdict_for($broken, 'ls')->{outcome}, 'deny',
-       'the drop-to-empty deny runs BEFORE the lockout guard');
+    # 3 before 5: with no permit in force, the composition is not the reason.
+    like(verdict_for($broken, 'ls; id')->{reason}, qr/no permit in force/,
+       'the nothing-enabled deny runs BEFORE the pre-filter');
 
     # 5 before 7: the pre-filter outranks allow-matching, so no permit can admit
     # a composed command.
@@ -486,29 +470,15 @@ subtest 'an unusable trusted layer denies, whatever the other layers permit (Tas
        'the main agent is not judged');
 };
 
-subtest 'DEFAULT_RULES is the seeder SOURCE, never a fallback the loader reads' => sub {
-    plan tests => 3;
-    # e-'s exit checklist: "a build that quietly falls back to DEFAULT_RULES
-    # passes every other case here." This is that case.
-    #
-    # It is also the shape of a named anti-pattern: assuming a clean start means
-    # the policy loaded. A host with no layer file and a host with a seeded one
-    # must NOT look the same, and the difference has to be observable from the
-    # loader rather than inferred from a green suite.
-    my ($none) = $P->can('load')->([]);
-    is(scalar @{ $none->{rules} }, 0,
-       'with NO layers the allowlist is EMPTY — the constant is not a fallback');
-    ok($none->{inert}, 'and the plugin reports itself inert');
-
-    # The same host, once the layer file exists, is a different state.
-    my $shipped = $P->can('DEFAULT_RULES')->();
-    my ($seeded) = $P->can('load')->([
-        { provenance => 'user-global', state => 'ok',
-          decoded => { rules => [ map { { id => $_->{id}, regex => $_->{regex},
-                                          guidance => $_->{guidance} } } @$shipped ] } },
-    ]);
-    is(scalar @{ $seeded->{rules} }, scalar @$shipped,
-       'and with the layer present the permits load — the two states are distinguishable');
+subtest 'TC-1 (353): with no file the shipped list is in force, as a layer' => sub {
+    # load() itself never falls back: the hook puts the list in, so that --check
+    # shows it and the difference stays observable.
+    is_deeply($P->can('load')->([])->{rules}, [], 'load() of no layers has no permit');
+    my $state = $P->can('load')->($P->can('with_shipped')->([ { provenance => 'user-global', state => 'absent' } ]));
+    is_deeply([ map { "$_->{id} $_->{provenance}" } @{ $state->{rules} } ],
+              [ map { "$_->{id} shipped" } @{ $P->can('DEFAULT_RULES')->() } ], 'with_shipped() gives each shipped permit');
+    is(verdict_for($state, 'wc -l README.md')->{outcome}, 'abstain', 'a call on the list is not refused');
+    is(verdict_for($state, 'rm -rf /')->{outcome}, 'deny', 'one off it is');
 };
 
 # ----- the shipped permitted set --------------------------------------------
@@ -1210,7 +1180,7 @@ subtest 'D7: a STALE seeded permit is caught; a narrowed one is not an alarm' =>
     my $path = "$home/.cwf/tool-check/agent-scope/settings.json";
 
     unless (-f $path) {
-        plan skip_all => 'no user-global agent-scope layer — unseeded, not disagreeing';
+        plan skip_all => 'no user-global agent-scope layer — the shipped list is in force';
         return;
     }
 
@@ -1257,7 +1227,6 @@ subtest 'D7: a STALE seeded permit is caught; a narrowed one is not an alarm' =>
         or diag("$path differs from DEFAULT_RULES under: " . join(', ', @stale)
               . "\nEach still admits every shipped example, so the difference is a "
               . "stale copy or a WIDENING rather than a deliberate tightening.\n"
-              . "The seeder is create-once and will never revisit this file. "
               . "Compare the named ids against DEFAULT_RULES and decide which "
               . "pattern you want — this check does not tell you to restore the "
               . "shipped one.");

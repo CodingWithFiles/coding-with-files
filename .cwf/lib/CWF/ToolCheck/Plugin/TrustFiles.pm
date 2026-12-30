@@ -10,8 +10,9 @@ package CWF::ToolCheck::Plugin::TrustFiles;
 # adds the session transcripts (~/.claude/projects).
 # Task 322 adds the review run records (migrated, discarded, blank), Task 324 the
 # waiver seal, Task 339 the hook that runs a command on the owner's Yes, Task
-# 340 `git push --no-verify`, which skips the release check, and Task 347
-# cwf-privacy-accept, which records the owner's answer to a privacy finding.
+# 340 `git push --no-verify`, which skips the release check, Task 347
+# cwf-privacy-accept, which records the owner's answer to a privacy finding, and
+# Task 353 the merge that widens the user's list of commands for CwF's subagents.
 # Any Bash call may ask for the sandbox to be bypassed, which a classifier can
 # approve, so the sandbox alone does not keep a session out of these files.
 #
@@ -117,6 +118,14 @@ use constant ACCEPT_REASON =>
   . 'directory instead, or use the Read and Edit tools. If the name only appears in text, reword it or pass '
   . 'the text in a file.';
 
+# Task 353: the merge changes which commands CwF's subagents may run.
+my $MERGE_RE = qr{(?<!$COMP)merge-agent-scope(?!$COMP)};
+use constant MERGE_REASON =>
+    'This command names merge-agent-scope, which changes the user\'s own list of Bash commands for CwF\'s '
+  . 'reviewers. Only the user runs it. Print the line for them to type in their own terminal '
+  . '(! .cwf/scripts/command-helpers/tool-check-seed merge-agent-scope). If the name only appears in text, '
+  . 'reword it or pass the text in a file.';
+
 # Task 340: whether a command has a `git push` that skips the release check. One
 # walk over its words, not a pattern, so that a long command stays cheap. Git
 # takes a shortened long option, so --no-veri counts too.
@@ -187,6 +196,7 @@ sub verdict {
         return verdict_deny(PLUGIN_ID, SEAL_WAIVE_REASON, 'plugin') if $c =~ $SEAL_WAIVE_RE;
         return verdict_deny(PLUGIN_ID, TAP_REASON, 'plugin') if $c =~ $TAP_RE;
         return verdict_deny(PLUGIN_ID, ACCEPT_REASON, 'plugin') if $c =~ $ACCEPT_RE;
+        return verdict_deny(PLUGIN_ID, MERGE_REASON, 'plugin') if $c =~ $MERGE_RE;
         return verdict_deny(PLUGIN_ID, RUN_RECORD_REASON, 'plugin') if $c =~ $RUN_RECORD_RE;
     }
     # The shell joins a continued line before it reads quotes.

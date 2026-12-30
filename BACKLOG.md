@@ -5120,42 +5120,7 @@ misleading case.
 Task 256 rollout robustness review; recorded in Task 256 `h-rollout.md`
 § Known Limitation, "What the drift report does not see".
 
-## Task: Installer's seeder-absent path logs NOTE where the refusal path logs WARNING
-
-### UID: riPkRQIHPhli6wIIpgI1xA
-### Task-Type: bugfix
-### Priority: Low
-### Status: Follow-up from Task 256
-### Identified in: Task 256 rollout robustness review
-
-`scripts/install.bash` has two ways to finish with `agent-scope` unarmed, and it
-reports them at different volumes:
-
-- **Exit `4`** — the seeder ran and *refused* (sudo, bad `$HOME` ownership,
-  group-writable `$HOME`, a foreign-owned layer dir). Logged as
-  `[CWF] WARNING`, `install.bash:319-321`.
-- **Seeder absent or not executable** — the arming step never happened at all.
-  Logged as `[CWF] NOTE`, `install.bash:328`.
-
-Both set `CWF_AGENT_SCOPE_UNARMED=1`, so the closing summary prints
-`agent-scope: NOT armed on this host` either way and neither outcome is silent.
-But the two are equally unarmed, and the second is arguably the worse of the pair:
-it is reachable by ordinary permission drift, since `tool-check-seed` is recorded
-`0500` in `.cwf/security/script-hashes.json` and a drop to `0400` makes it
-non-executable. A `NOTE` reads as informational.
-
-### Scope
-Raise the seeder-absent branch to `WARNING`, matching the refusal path. Optionally
-distinguish "absent" from "present but not executable" in the message, since the
-latter is a permission-drift signal that `cwf-manage fix-security` would clamp.
-
-Small, and deliberately not folded into Task 256 — that task's diff was already
-carrying three review-found defects, and changing a log level in the same breath
-would have obscured them.
-
-### Identified in
-Task 256 rollout robustness review; recorded as population 6 in
-`h-rollout.md` § The populations this reaches.
+**After Task 353.** The drift report is gone. In its place each install, update and `/cwf-init` runs `tool-check-seed compare-agent-scope`, which names the shipped permits that the user's own list lacks or has with another pattern, and warns when that list makes every call be refused. An install with no file is limited by the shipped list. What remains of this entry: nothing tells a user unasked that the limit is switched off (`activation` `off` or `observe`); only `pretooluse-bash-tool-check --check` shows it.
 
 ## Task: Ship transcript-based attribution for observe runs, so payload-capture is not the answer
 
@@ -7219,55 +7184,6 @@ Two candidate directions, neither chosen here:
   the owner's call, not a CwF change.
 
 The first is the CwF-side fix and is the one that also retires the interim prose.
-
-## Task: A seed-rule change never reaches an already-seeded operator, and nothing detects it
-
-### UID: d2u-xbCHATnatQ-MRSTNQg
-### Task-Type: feature
-### Priority: High
-### Identified in: Task 270 implementation plan review; withdrawn from that task as untriggered
-### Security-Impact: Low
-
-`tool-check-seed seed-agent-scope` publishes the user-global layer with `link()`, so
-create-once is a filesystem property (EEXIST) rather than a window. That is deliberate and
-correct: for an allowlist, **deletion is the security-preserving edit**, so the subcommand
-refuses to touch an existing file at all, and auto-updating it would silently widen an
-operator's live allowlist.
-
-The consequence, which is *not* recorded anywhere the next author will look: **editing
-`DEFAULT_RULES` changes nothing for any operator who has already seeded.** A task that
-widens or corrects a seed rule ships a change that is inert on every existing
-installation, and its own tests pass on a clean host while live reviewers keep getting the
-old decision. That is the same class of defect as the absolute-path residual Task 256
-shipped — documented in the source, and still a live denial — one level up.
-
-Nothing detects the state. `pretooluse-bash-tool-check --check` resolves and prints the
-effective layer set and carries an UPGRADE NOTE for "this layer set carries rules but no
-`activation`", but it does not compare the layer against the seed source, so a layer that
-predates a seed-rule change reads as healthy.
-
-**Not triggered by Task 270**, which is why it is recorded here rather than fixed there:
-after that task's owner decision, it changes no rule in any layer — its corpus work is
-documentation and its self-correcting refusal is a plugin constant, which ships with the
-code and reaches every operator on upgrade without passing through the seed file. Task
-270's FR9 and design D3 were written for this gap and then withdrawn as untriggered, with
-the analysis preserved in that task's `b-` and `c-` files.
-
-What a fix needs to settle, from that analysis:
-
-- **The comparison cannot be a set difference.** An operator who deleted a rule — the
-  security-preserving edit — would be reported stale forever, and an alarm that cannot be
-  cleared is one an operator learns to ignore. A recorded seed-version stamp distinguishes
-  a deliberate removal from a never-delivered rule.
-- **A layer carrying no stamp at all is the case that matters.** Every operator who seeded
-  before any stamp existed has one, and if an absent stamp reads as "current" the detector
-  is silent for exactly the population it was added for.
-- **Detect, never repair.** Nothing added may rewrite the user-global layer; the point is
-  to convert an invisible inert state into a reported one, not to widen an allowlist
-  without the operator seeing it.
-- The diagnostic belongs in `--check`, which already resolves the effective set with the
-  hook's own code; giving `tool-check-seed` a reader would put layer resolution in a second
-  place, and that helper is documented as the single DRY writer.
 
 ## Task: Shipped SKILL.md files are outside every hash-derived corpus check
 
@@ -11340,19 +11256,3 @@ All found in Task 351; none stops the work.
 - The configuration template still uses `security.review.max-lines-exclude-paths`, which CwF itself calls deprecated, so every review round of a new project prints two warnings.
 - After a manual install `cwf-manage status` says "No .cwf/version file found — is CWF installed?" and exits 1. `INSTALL.md` sends such an install to its recovery steps for updates, but the message does not, and "Update" under "Method 1: Git read-tree" does not say so either, though the one under Method 2 does.
 - Switching to a branch that does not have the current task prints "replaced a corrupt task stack". Nothing is corrupt: `CWF::TaskStack` meets a task name that this branch does not hold, and does the right thing.
-
-## Task: A manual install leaves CwF's reviewer agents without their read-only Bash limit
-
-### UID: XqtCN-Xx5ym9Bb6AQ-6KoQ
-### Task-Type: bugfix
-### Priority: High
-### Security-Impact: Medium
-### Identified in: Task 351 f-implementation-exec.md
-
-CwF's reviewer agents may run Bash, limited to read-only commands by the `agent-scope` tool-check. `scripts/install.bash` turns it on (`tool-check-seed seed-agent-scope`), and `.cwf/docs/tool-check-rules.md` says that a fresh install has it. The two manual methods in `INSTALL.md` never run that command and never say that something is missing. With no settings file `agent-scope` judges nothing, so a reviewer, which reads text that may be hostile, is held only by the session's own permissions.
-
-Seen in both manual installs of Task 351: `.cwf/scripts/hooks/pretooluse-bash-tool-check --check` shows all three layers as `absent`. Both script installs and both updates have it.
-
-A fresh clone lacks it as well, however the project was installed: the settings are in the user's home, not in the repository. Tried in Task 351: in a clone for another user all layers are `absent` and `validate` says OK. `cwf-manage update` sets it up. "Fresh clones" in `INSTALL.md` does tell a clone to run that, but only for the git hooks.
-
-Wanted: a route that reaches manual installs and clones, for example `tool-check-seed seed-agent-scope` in the manual steps and under "Fresh clones", or a note at session start when no layer is there. `/cwf-init` alone is not enough, because nobody runs it in a clone. The seeder exits 3 when the computer is already set up, which is fine, and 4 when it refuses the home directory, which leaves the limit off and must be said; `scripts/install.bash` handles both.

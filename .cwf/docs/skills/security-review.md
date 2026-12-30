@@ -762,6 +762,8 @@ one reads more into them:
   the plain form, not a push made another way. Task 347 adds one: a call naming
   `cwf-privacy-accept`, which takes the owner's answers from its input
   ([Putting a privacy finding to the owner](#putting-a-privacy-finding-to-the-owner)).
+  Task 353 adds one: a call naming `merge-agent-scope`, which changes what CwF's reviewers
+  may run ([the list](../tool-check-rules.md#changing-the-agent-scope-list)).
   Task 322 adds one more with the same limits: a call
   naming a phase-level review run record as written,
   `<family>-reviews/<phase>/{migrated,blank}`. The file

@@ -42,9 +42,8 @@ my (undef, $bash_ok) = CWFTest::Fixtures::run_cmd({}, 'bash', '-c', 'echo $BASH_
 plan skip_all => 'bash 4+ required for install.bash'
     unless ($bash_ok // '') =~ /\A(\d+)/ && $1 >= 4;
 
-# Task 256: install.bash arms the agent-scope permitted set under $HOME, and that
-# write is CREATE-ONCE — an unpinned $HOME would consume the maintainer's one
-# write and leave the real host unre-seedable.
+# install.bash reads the user's own list of commands for CwF's reviewers, and an older
+# release writes one, so no run here may see the real $HOME.
 local $ENV{HOME} = tempdir(CLEANUP => 1);
 plan skip_all => 'git subtree not available'
     unless (CWFTest::Fixtures::run_cmd({}, 'git', 'subtree', '--help'))[0] == 0;

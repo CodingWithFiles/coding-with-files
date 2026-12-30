@@ -780,6 +780,19 @@ artefact), so CwF and your project can each run hooks without replacing the othe
   4. Run `git config --unset cwf.previousHooksPath`. A later install records only an
      unset key.
 
+### 5. CwF's reviewers
+
+CwF's own review agents may run only a short list of read-only Bash commands. That holds for every
+install method, needs no file, and starts once CwF's hooks are registered: `/cwf-init` registers
+them, or `.cwf/scripts/command-helpers/cwf-claude-settings-merge` does so by itself. Then start a new
+Claude Code session. To see the list in force, run this in your own terminal:
+
+```bash
+.cwf/scripts/hooks/pretooluse-bash-tool-check --check
+```
+
+To change the list or switch the limit off, see `.cwf/docs/tool-check-rules.md`.
+
 ## Verification
 
 After installation, verify everything is in place:

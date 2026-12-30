@@ -5,8 +5,8 @@ The Bash tool-check framework intercepts `Bash` tool calls, and questions to the
 PreToolUse hook (`pretooluse-bash-tool-check`) and, on the first matching rule,
 **denies** the call with that rule's guidance — nudging the agent away from
 commands that trip Claude Code's own permission prompts (needlessly complex
-shell, harness-sanctioned tools, …). Its configurable part ships **inert**: with no rule
-files only the two always-on plugins below act. CWF supplies the mechanism, not the rules — the
+shell, harness-sanctioned tools, …). Its `bash-rules` part ships **inert**: with no rule
+files it judges nothing, and the other plugins below act. For it CWF supplies the mechanism, not the rules — the
 offending-command set shifts per model and per Claude Code version, so any rules
 are yours to supply.
 
@@ -20,54 +20,53 @@ deny?). Four ship:
 | Plugin | Layer dir | Match | On its own failure | Repeat bypass | Ships |
 |--------|-----------|-------|--------------------|---------------|-------|
 | `bash-rules` | `bash/` | deny-on-match | allow (fail-open) | yes | active when you add rules |
-| `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | activation `enforce`; armed by install (inert only if the install refused) |
+| `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | on, with the list CwF ships; no file is needed |
 | `trust-files` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: `Bash` calls that name an owner-only file or command ([the rules](skills/security-review.md#privacy-what-the-controls-cover-and-what-they-do-not-task-317)) |
 | `owner-tap` | none: fixed in code | deny-on-match | deny (fail-closed) | no | always on: a question that shows a command or a privacy finding, or arrives already answered (its form for [a command](skills/security-review.md#putting-an-owner-choice), for [a finding](skills/security-review.md#putting-a-privacy-finding-to-the-owner)) |
 
 Everything below describes `bash-rules` unless it says otherwise.
 
-**`agent-scope` bounds CwF's own `cwf-*` subagents to a read-only Bash allowlist, and installing
-CwF arms it.** `install.bash` writes
-`~/.cwf/tool-check/agent-scope/settings.json` in `post_install`, so a fresh
-install and every `cwf-manage update` leave the plugin enforcing rather than
-inert. The run that actually arms it prints a behaviour-change notice saying so.
+**`agent-scope` bounds CwF's own `cwf-*` subagents to a list of read-only Bash commands.** Each
+entry is a [permit](glossary.md#permit). The list is on once CwF's hooks are registered
+(`/cwf-init` or `cwf-claude-settings-merge`), however CwF was installed, and needs no file:
 
-You can still write the file by hand — on a host where the install refused to
-(see below), or to arm a machine whose CwF predates this:
+| `~/.cwf/tool-check/agent-scope/settings.json` | The list that applies |
+|---|---|
+| absent, or it has no `rules` (only an `activation`, say) | the one that this CwF ships (`DEFAULT_RULES` in `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm`) |
+| has a `rules` list | that list, in place of the shipped one |
+| [cannot be used](#when-a-layer-cannot-be-used) | none: every Bash call by CwF's reviewers is refused |
+
+A project's own two files then apply on top, as [the layers](#changing-the-agent-scope-list) say.
+
+**With the shipped list** a CwF update that changes it reaches you with no action. **With a list of
+your own** it does not, so each install, update and `/cwf-init` compares the two and prints any
+shipped permit that your list lacks or has with another pattern, and the command that takes them
+all. You run that command; an agent may not:
 
 ```
-.cwf/scripts/command-helpers/tool-check-seed seed-agent-scope
+.cwf/scripts/command-helpers/tool-check-seed merge-agent-scope
 ```
 
-It creates the file **once**. On an already-armed host it changes nothing,
-reports how far your file has drifted from the shipped set — as counts, naming
-only ids CwF ships — and exits `3`, which callers treat as "proceed".
+It adds the missing permits, replaces the ones that differ, and keeps the rest of your file. To
+decline a permit instead, put `{ "id": "<its id>", "enabled": false }` in your list, in place of any
+entry with that id: the comparison then says no more about it. To look at any time, run
+`tool-check-seed compare-agent-scope` by the same path. It changes nothing.
 
-**The install refuses to arm some hosts, loudly, and continues anyway.** If
-`$HOME` is not yours or is group/other-writable, if a component of
-`~/.cwf/tool-check/agent-scope/` is not yours or is group/other-accessible, if the
-settings file is there but [cannot be used](#when-a-layer-cannot-be-used), or
-if you are running under `sudo`, the seeder exits `4`, `install.bash` logs a
-WARNING, and the rest of the install proceeds. The install set up nothing on that
-host: with no settings file `agent-scope` judges nothing, and with one that cannot
-be used it denies every call it bounds. Run
-`pretooluse-bash-tool-check --check` to see the state.
+You need a file only to change something for every project of yours. To start from the shipped list,
+run `tool-check-seed seed-agent-scope`. It writes the file once; if there is one it leaves it as it
+is, prints the comparison and exits `3`.
 
-**Create-once cuts both ways, and both directions are real.** The refusal exists
-because this is an *allowlist*: deletion is the security-preserving edit, and a
-merge that appends whatever is missing would silently resurrect a permit you
-deliberately removed. The price is that **no future release can add or tighten a
-permit on an existing install** — your seeded file is yours from then on. When
-CwF changes the shipped set (a helper's CLI moves, a permit is narrowed), an
-upgraded host keeps the old one, and the symptom is a bounded reviewer denied
-mid-review. The detector is the drift line the seeder prints on an already-armed
-host: how many shipped permits are absent from your file, how many entries are
-yours alone, and how many differ in `regex` or in `guidance`. It counts; it does
-not merge, and it never prints your rule text or an id you authored. If you want
-the new set, compare yours against `DEFAULT_RULES` in
-`.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm` and edit yours — do **not** move
-the file aside and re-seed, which is the resurrection create-once exists to
-prevent, performed by hand and with no diff of what came back.
+**An older CwF has no shipped list in force.** Until CwF is updated in a project, its reviewers are
+not limited there without a file, nor with a list that is empty. The file is shared by all your
+projects, so keep it while any of them has such a CwF. If you delete it, the shipped list applies in
+the projects that have this version.
+
+**Two changes from older versions.** A list that was only in a project's untracked
+`settings.local.json` used to be the whole list; it now adds to the shipped one, and
+`"enabled": false` takes a shipped permit out. A project set up by an older version also keeps the
+permission `Bash(.cwf/scripts/command-helpers/tool-check-seed:*)` in `.claude/settings.json`, which
+covers the merge command too. The [TrustFiles rule](skills/security-review.md#privacy-what-the-controls-cover-and-what-they-do-not-task-317)
+refuses that command to an agent all the same. Delete the line to be asked as well.
 
 **Only subagents whose `agent_type` begins `cwf-` are bounded.** Every other
 subagent — `general-purpose`, `Explore`, `Plan`, and any agent your project
@@ -88,7 +87,7 @@ graduated response, and it exists for exactly this:
 Put either in **`<root>/.cwf/tool-check/agent-scope/settings.local.json`** — the
 project-local layer — when the problem is one repository. That layer is trusted
 and highest precedence, so it wins, and it changes nothing for your other
-projects. Editing the user-global file instead disarms `agent-scope` in **every**
+projects. The same key in the user-global file switches `agent-scope` off in **every**
 CwF project on the machine, which is a deliberate choice rather than the default
 remedy for a refusal met in one repo.
 
@@ -106,10 +105,10 @@ rule it broke. What survives is stored as `\A(?^aa:<yours>)\z`, so anchoring and
 ASCII semantics hold whether or not you wrote them. Author patterns **without**
 anchors.
 
-**If the lint drops every rule, in-scope calls are DENIED, not abstained on** —
-a configuration you wrote and that does not work is not the same state as no
-configuration at all, and the two are not distinguished by the rule count. The same
-holds for a trusted layer that [cannot be used](#when-a-layer-cannot-be-used).
+**With no permit in force, every in-scope call is DENIED.** That is so whether the list is empty,
+each permit in it is disabled, or the lint dropped each one. To switch the plugin off, set
+`"activation": "off"`; emptying the list does not. The same holds for a trusted layer that
+[cannot be used](#when-a-layer-cannot-be-used).
 
 **Dispositions are code, not configuration.** No settings file can state a
 plugin's match or failure disposition, or introduce a plugin. That is deliberate:
@@ -207,9 +206,9 @@ mv -f L.new L
 Do not mend the file where it is. Another account may still hold it open, and can then change it
 after you have set its mode.
 
-**Removing the file is not a repair.** The layer is then absent: its rules are gone, and
-`agent-scope` with no layer left judges nothing. `seed-agent-scope` makes a new user-global one
-from the shipped set.
+**Removing the file is not a repair.** The layer is then absent: its rules are gone. Without the
+user-global one, `agent-scope` goes back to the shipped list, with any permit that you had
+disabled.
 
 Two hosts where this is met without any attack:
 
@@ -227,7 +226,7 @@ Two hosts where this is met without any attack:
 
 ## Enabling: the `active` kill-switch and seeding
 
-The framework ships inert. Two things turn it on:
+This section is about `bash-rules`, which ships inert. Two things turn it on:
 
 - **Rules** in at least one layer (there is nothing to match otherwise).
 - The global **`active`** kill-switch resolving to true (its default).
@@ -239,21 +238,23 @@ decline). `/cwf-config tool-check off` / `on` flip the switch via the
 never dirties tracked state. All three are the one helper
 (`.cwf/scripts/command-helpers/tool-check-seed`); do not hand-edit the files.
 
-### Widening `agent-scope` is a hand-edit, and that is deliberate
+### Changing the `agent-scope` list
 
-The paragraph above is about `bash-rules`. `agent-scope` has no `on`/`off`
-subcommand and no guided repair: after `seed-agent-scope` has created it once,
-**you edit the file**. The layers are, lowest precedence first:
+`agent-scope` has no `on`/`off` subcommand: **you edit a file**. The layers are, lowest
+precedence first:
 
 | Provenance | Path | May it widen? |
 |---|---|---|
-| user-global | `~/.cwf/tool-check/agent-scope/settings.json` | yes — this is where the seeder writes |
+| shipped | `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm`: used only when the next has no `rules` | not a file to edit |
+| user-global | `~/.cwf/tool-check/agent-scope/settings.json` | yes: its `rules` replace the shipped ones |
 | checked-in | `<root>/.cwf/tool-check/agent-scope/settings.json` | **no — it may only narrow** |
 | project-local | `<root>/.cwf/tool-check/agent-scope/settings.local.json` | yes |
 
 The checked-in layer travels by `git clone`, so it is repo-authored and cannot be
-allowed to widen an allowlist — it intersects instead. A widening therefore has to
-go in one of the two untracked layers. A starter shape:
+allowed to widen an allowlist — it intersects instead: a permit that it does not list stays
+out, unless that would leave none. A widening therefore has to go in one of the two untracked
+layers. The project-local one adds to what is below it, replaces a permit of the same id, and
+disables one with `"enabled": false`. For one project that is the smallest change:
 
 ```json
 {
@@ -269,7 +270,8 @@ go in one of the two untracked layers. A starter shape:
 Author the pattern **without** `\A`/`\z`; the loader wraps it. Ids are a
 compatibility surface: `{"id": …, "enabled": false}` narrows durably only while
 the id it names still exists, so **never rename or reuse an id** — retire a permit
-by disabling it, not by deleting it.
+by disabling it, not by deleting it. A shipped permit that you delete from your own list is
+offered again at the next update; a disabled one is not.
 
 **The integrity residual, stated where the instruction is given.**
 `.cwf/tool-check/` is untracked and not recorded in
@@ -378,7 +380,7 @@ layer that resolved it*, each layer's state, any dropped checked-in `perl`
 rules, ids defined in more than one layer, and the effective ordered rule list.
 It also reports the derived hook matcher and flags a divergence from what is
 actually registered. Exit 0 when every layer is absent or in use; non-zero if one
-[cannot be used](#when-a-layer-cannot-be-used) or an active plugin is misconfigured
+[cannot be used](#when-a-layer-cannot-be-used) or `agent-scope` has no permit in force
 (scriptable).
 
 **This output is for a human terminal — do not pipe it back into agent context.**
@@ -392,7 +394,7 @@ Failure messages it can emit:
 |---------|---------|
 | `The <layer> layer is not used (<state>): …` | nothing is taken from that file; the state is `exposed`, `oversize`, `unreadable` or `unparseable`, and the text says how to repair it |
 | `REGISTERED matcher differs: <a> (configured: <b>)` | re-run the settings merge, then start a **new** session |
-| `WARNING: active with an EMPTY allowlist` | an allow-on-match plugin is on but enforcing nothing |
+| `NOTHING ENABLED: …` | `agent-scope` has no permit in force, so it refuses every call it judges (under `observe`, would refuse); the files that decide it follow |
 
 The `kind` values are the machine-facing half of the same API — a plugin's
 `incomplete` verdict carries `matcher-raised` or `budget-exhausted`.
@@ -405,12 +407,8 @@ kill-switch above as the off switch.
 The always-on plugins cannot be switched off. Each other plugin declares its own
 activation default, which a trusted layer may override via a top-level
 `"activation": "off" | "observe" | "enforce"` in its settings file.
-`agent-scope` defaults to **`enforce`** and is not opt-in. It is inert only until
-its layer file exists, and installing or upgrading CwF now writes that file, so
-on any host the installer could arm, it is enforcing. Note the upgrade case this
-creates: a project that hand-authored `agent-scope`
-rules **without** an `activation` key was `off` before that default changed and is
-`enforce` after. `--check` flags exactly that shape. `observe`
+`agent-scope` defaults to **`enforce`** and is not opt-in: a file with no `activation` key, or no
+file, means `enforce`. `observe`
 evaluates and records what it *would* have done without denying anything — for an
 allow-on-match plugin that is how you discover what it would block before it
 blocks it. Records go to the same repo-namespaced scratch dir as the repeat
@@ -418,7 +416,7 @@ state, and carry the plugin id, outcome, kind and layer only — never the comma
 
 The checked-in layer may raise a plugin at most to `observe`, and its attempt to
 set `off` is ignored. A hostile repo must not be able to arm a fail-closed check
-against you, nor disarm one you armed.
+against you, nor disarm one that is on.
 
 **Registration changes need a new session.** Hook registrations are read once at
 session start (hook *scripts* are re-read per call, so rule edits are live).

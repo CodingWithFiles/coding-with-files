@@ -287,8 +287,8 @@ subtest 'TC-C2: the documentation clauses the bound depends on exist' => sub {
               'offers observe as the graduated response' ],
             [ qr/settings\.local\.json/,
               'and points the remedy at the project-local layer' ],
-            [ qr/no future release can add or tighten a permit/i,
-              'records create-once cutting both ways' ],
+            [ qr/With a list of your own\*\* it does not.*merge-agent-scope/,
+              'says that a list of the user\'s own takes no update by itself, and what does it' ],
             # The mode belongs where the hand-edit is instructed: this file is
             # the sole authority that can widen a bounded agent's Bash, and it
             # is invisible to an allowlist-based validate.

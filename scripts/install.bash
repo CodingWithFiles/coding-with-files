@@ -40,11 +40,6 @@ readonly CWF_PAIRS=( ".cwf:.cwf" ".claude/skills:.cwf-skills" \
 log() { echo "[CWF] $*" >&2; }
 die() { echo "[CWF] ERROR: $*" >&2; exit 1; }
 
-# Set by post_install when arming was refused or skipped, read by main's closing
-# summary. Declared here rather than left to `${VAR:-0}` alone so `set -u` and a
-# reader both see that it exists.
-CWF_AGENT_SCOPE_UNARMED=0
-
 TMPDIR_CWF=""
 cleanup() {
     if [[ -n "$TMPDIR_CWF" && -d "$TMPDIR_CWF" ]]; then
@@ -396,7 +391,7 @@ post_install() {
     # Clamp every recorded file to its recorded ceiling, so a fresh install
     # validates clean under any umask. It also checks each file against the
     # manifest, which records the links above, so it runs here: before any hook,
-    # setting or agent-scope is registered, and on failure the links go too.
+    # or setting is registered, and on failure the links go too.
     local fs_rc=0
     .cwf/scripts/cwf-manage fix-security || fs_rc=$?
     if (( fs_rc != 0 )); then
@@ -405,9 +400,9 @@ post_install() {
             if [[ -L "$link" ]]; then rm -- "$link"; fi
         done
         if (( fs_rc != 3 )); then
-            die "cwf-manage fix-security failed (exit $fs_rc) without finding a changed file: see above. This run registered no skills, settings or agent-scope. Fix the cause and re-run"
+            die "cwf-manage fix-security failed (exit $fs_rc) without finding a changed file: see above. This run registered no skills or settings. Fix the cause and re-run"
         fi
-        echo "[CWF] ERROR: cwf-manage fix-security failed: the laid-down tree fails its own manifest (.cwf/security/script-hashes.json; unfixable files listed above). This run registered no skills, settings or agent-scope, but the tree stays on disk, and any hooks an earlier install registered in .claude/settings.json run scripts from it: do not start Claude Code in this repo until it is reinstalled (CWF_FORCE=1) from a source you have checked ($CWF_SOURCE at $ref)" >&2
+        echo "[CWF] ERROR: cwf-manage fix-security failed: the laid-down tree fails its own manifest (.cwf/security/script-hashes.json; unfixable files listed above). This run registered no skills or settings, but the tree stays on disk, and any hooks an earlier install registered in .claude/settings.json run scripts from it: do not start Claude Code in this repo until it is reinstalled (CWF_FORCE=1) from a source you have checked ($CWF_SOURCE at $ref)" >&2
         exit 4   # cwf-manage update reads 4 as "the release fails its own manifest"
     fi
 
@@ -422,41 +417,6 @@ post_install() {
     local merge_helper=".cwf/scripts/command-helpers/cwf-claude-settings-merge"
     if [[ -x "$merge_helper" ]]; then
         "$merge_helper" || die "cwf-claude-settings-merge failed; .claude/settings.json may be partially updated"
-    fi
-
-    # Arm the agent-scope permitted set (Task 256). This is the single choke
-    # point: `cwf-manage update` delegates laydown here rather than laying files
-    # down itself, so one call covers both the fresh install and the upgrade.
-    #
-    # `set -euo pipefail` is on (:19), so the status must be captured in a form
-    # errexit does not swallow. A bare call followed by `local rc=$?` is an
-    # UNTESTED command: any non-zero status kills the script before rc is read,
-    # and 3 -- "already armed", the ordinary status on every re-install and every
-    # upgrade after the first -- would abort the install. On the upgrade path
-    # that aborts at cwf-manage:549, before run_apply_artefacts,
-    # run_settings_merge and apply_exact_perms_or_die: a tree laid down with the
-    # permission clamp never run.
-    #
-    # 4 is loud but not fatal: the condition is in $HOME and the rest of the
-    # install has no stake in it. The warning is loud because the cost of
-    # continuing is a host left as it was: with no allowlist, or with one that cannot
-    # be used and so refuses every bounded call.
-    local seed_helper=".cwf/scripts/command-helpers/tool-check-seed"
-    if [[ -x "$seed_helper" ]]; then
-        local rc=0
-        "$seed_helper" seed-agent-scope || rc=$?
-        case "$rc" in
-            0|3) ;;                        # armed, or already armed -- proceed
-            4)   log "WARNING: could not arm agent-scope on this host; run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see the state"
-                 CWF_AGENT_SCOPE_UNARMED=1 ;;
-            *)   die "tool-check-seed seed-agent-scope failed (exit $rc)" ;;
-        esac
-    else
-        # Say so. The merge-helper guard above is silent on a skip and that is
-        # fine for it, but this block's entire point is that the developer is
-        # told what changed — a silent skip is the one outcome that defeats it.
-        log "NOTE: tool-check-seed not present; agent-scope was not armed"
-        CWF_AGENT_SCOPE_UNARMED=1
     fi
 
     # The source as recorded: the home written as ~ (Task 321), so the committed
@@ -481,6 +441,19 @@ VEOF
     log "Post-install: wrote .cwf/version"
 
     keep_release "$resolved_sha"
+
+    # Say how the user's own list of Bash commands for CwF's reviewers differs from the
+    # one in this release (Task 353). It writes nothing, and nothing it finds stops the
+    # install. An older release exits 2, or has no such helper: its reviewers have no
+    # limit without a list in the home directory, which is the user's to ask for.
+    local seeder=".cwf/scripts/command-helpers/tool-check-seed" said="" crc=0
+    if [[ -x "$seeder" ]]; then said=$("$seeder" compare-agent-scope 2>&1) || crc=$?; else crc=2; fi
+    case "$crc" in
+        0) if [[ -n "$said" ]]; then printf '%s\n' "$said" >&2; fi ;;
+        2) log "WARNING: this release does not limit its reviewers' Bash commands by itself. Run '$seeder seed-agent-scope' to turn the limit on. If it does not know that command, this release has no such limit" ;;
+        *) if [[ -n "$said" ]]; then printf '%s\n' "$said" >&2; fi
+           log "WARNING: your list of Bash commands for CwF's reviewers could not be compared with this release's (exit $crc). To try again: $seeder compare-agent-scope" ;;
+    esac
 
     # The remove-then-add laydown left .cwf/version staged-deleted; stage the new
     # one. -f: a consumer may have it in .gitignore.
@@ -532,15 +505,6 @@ main() {
 
     log ""
     log "CWF $resolved_ref installed successfully (method: $CWF_METHOD)"
-    # The closing summary must match the state of the host. A mid-stream WARNING
-    # scrolls away; this is the last line the operator reads, and an unqualified
-    # "installed successfully" on a host where agent-scope was not set up is
-    # the wrong thing for it to say. One variable (SUDO_USER) is enough to reach
-    # this branch, so the trace must not be a single buried log line.
-    if [[ "${CWF_AGENT_SCOPE_UNARMED:-0}" == "1" ]]; then
-        log "  agent-scope: NOT set up on this host."
-        log "  Run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see what is in force."
-    fi
     # Skills, agents, hooks and rules load at session start, so without a restart the
     # new install is invisible. `cwf-manage update` sets CWF_UPDATE and prints its
     # own notice once the whole update has succeeded; /cwf-init is wrong there.

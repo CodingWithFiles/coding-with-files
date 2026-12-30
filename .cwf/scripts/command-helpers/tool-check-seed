@@ -10,29 +10,36 @@
 #   tool-check-seed on      # project-local: set active:true  (preserving RMW)
 #   tool-check-seed off     # project-local: set active:false (preserving RMW)
 #   tool-check-seed seed-agent-scope
-#                           # write the agent-scope permitted set to the
-#                           #   USER-GLOBAL layer, CREATE-ONCE (Task 253)
+#                           # write the shipped agent-scope list to the
+#                           #   USER-GLOBAL layer, CREATE-ONCE (Task 253), for a
+#                           #   user who wants a list of their own
+#   tool-check-seed compare-agent-scope
+#                           # say how the user's list differs from the shipped one,
+#                           #   and offer the merge. Writes nothing (Task 353)
+#   tool-check-seed merge-agent-scope
+#                           # put the shipped permits that the comparison names
+#                           #   into the user's list. The USER's command: TrustFiles
+#                           #   refuses it to agents
 #   tool-check-seed --help
 #   <anything else>         # exit non-zero, usage to stderr, NO write
 #
-# EXIT CONTRACT for `seed-agent-scope` (the other subcommands are 0/1 only):
-#   0  armed, and the file just written was read back and verified to load into a
-#      non-empty allowlist
-#   3  ALREADY armed — the ordinary status on every re-install and every
-#      `cwf-manage update` after the first. Benign: the caller PROCEEDS. NOTE
-#      that 3 means the OPPOSITE here to what it means in cwf-checkpoint-commit,
-#      workflow-manager.d/gate and task-context-inference, where it means stop.
-#   4  refused to arm THIS host — a condition in $HOME the rest of an install has
-#      no stake in: HOME unset, HOME unresolvable, HOME owned or writable by
-#      another account, an existing component of the layer path not owned by this
-#      euid or carrying group/other bits, an existing layer that cannot be used,
-#      or SUDO_USER set. The caller warns loudly and continues.
-#   1  a genuine failure: the write or the post-write verification failed. The
-#      layer file is removed on a failed verification, so the host stays
-#      re-seedable. The caller treats this as fatal.
-#   2  missing or unknown subcommand (usage to stderr, no write) — as for every
-#      other subcommand.
-#   Any other status is an unhandled fault and the caller must treat it as one.
+# EXIT CONTRACT (`seed`, `on` and `off` are 0/1 only). For every subcommand, 2 is a
+# missing or unknown subcommand: usage to stderr, no write.
+#   seed-agent-scope
+#     0  written
+#     3  the file is already there, and stays as it is
+#     4  refused, for a condition in $HOME: unset, unresolvable, owned or writable by
+#        another account, an existing component of the layer path not owned by this
+#        euid or carrying group/other bits, an existing layer that cannot be used, or
+#        SUDO_USER set; or the write failed
+#     1  not in a git repository
+#   compare-agent-scope
+#     0  always: install.bash and /cwf-init go on whatever the user's file is like
+#   merge-agent-scope
+#     0  merged, or nothing to merge
+#     4  refused, for the conditions above, or because `rules` is not a list
+#     1  not merged for any other reason
+#     After 1 or 4 the file is as it was.
 #
 # `seed`, `on` and `off` exit 1 and write nothing when a layer they would rewrite
 # cannot be used (CWF::ToolCheck::is_unusable), or when its new text would be over
@@ -44,22 +51,19 @@
 #   project-local  {root}/.cwf/tool-check/bash/settings.local.json  (toggle target,
 #                                                                     gitignored)
 #
-# Layer written by `seed-agent-scope` — and it IS the user-global one, which is
-# the one difference from every other subcommand here:
+# Layer written by `seed-agent-scope` and `merge-agent-scope` — and it IS the
+# user-global one, which is the difference from every other subcommand here:
 #   user-global    $HOME/.cwf/tool-check/agent-scope/settings.json
 #
 # Why user-global and not the repo: the agent-scope permitted set WIDENS an
 # allowlist, and only a trusted layer may widen. The repo-side
 # {root}/.cwf/tool-check/agent-scope/settings.json is the CHECKED-IN provenance,
-# which travels by `git clone` and may therefore only NARROW — seeding the set
-# there would intersect it against an empty trusted merge and yield nothing.
+# which travels by `git clone` and may therefore only NARROW.
 #
-# Why CREATE-ONCE and not a merge: `merge_seed` skips ids that are present and
-# appends ids that are absent, so a rule DELETED by the operator is silently
-# re-added by the next upgrade. For a deny-on-match anti-pattern set that
-# asymmetry runs the safe way. For an ALLOWLIST it runs the unsafe way —
-# deletion is the security-preserving edit — so this subcommand refuses to touch
-# an existing file at all rather than growing a second merge policy.
+# Why CREATE-ONCE, and a merge only by the user's own command: for an ALLOWLIST
+# deletion is the security-preserving edit, so nothing may re-add a permit unasked.
+# `merge_seed` would, and it never replaces. merge-agent-scope adds and replaces only
+# what the comparison named, and passes over a shipped permit that the user disabled.
 #
 # The starter set is regex-only (a checked-in `perl` rule would be dropped before
 # compile anyway) and is EMBEDDED here, not shipped as a standalone data file, so
@@ -95,21 +99,26 @@ use JSON::PP ();
 use Errno ();                                  # %! — EEXIST on the exclusive publish
 use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
-use CWF::Common qw(find_git_root owned_and_private);
+use CWF::Common qw(find_git_root owned_and_private $REV_RE);
 use Cwd ();
-use CWF::ToolCheck qw(resolve_active trusted_layers merge_seed unusable_text);
+use CWF::ToolCheck qw(is_unusable load_layer merge_rules merge_seed resolve_activation
+                      resolve_active trusted_layers unusable_text);
 use CWF::ToolCheck::Layer qw(LAYER_MAX read_layer);
 use CWF::ToolCheck::Plugin::AgentScope ();
-use CWF::IO qw(encode_text init_script is_exposed write_bytes);
+use CWF::IO qw(encode_text init_script is_exposed read_bytes write_bytes);
+use CWF::Upstream qw(parse_install_record ref_ok);
 init_script();
 
 my $PROG = 'tool-check-seed';
 
-# The `seed-agent-scope` exit contract. Named once here; the header, usage() and
-# install.bash's `case` are all derived from this enumeration rather than each
-# carrying its own copy.
-use constant EXIT_ALREADY => 3;   # already armed — benign, the caller PROCEEDS
-use constant EXIT_REFUSED => 4;   # refused to arm THIS host (host hygiene)
+# See the exit contract in the header.
+use constant EXIT_ALREADY => 3;
+use constant EXIT_REFUSED => 4;
+
+# The user's list, as messages name it: `~`, so that a pasted message does not carry
+# the user's name.
+use constant AGENT_SCOPE_FILE => '.cwf/tool-check/agent-scope/settings.json';
+use constant SHOWN_FILE       => '~/' . AGENT_SCOPE_FILE;
 
 # --- embedded starter ruleset (regex-only, from the documented anti-pattern
 # corpus: .cwf/docs/skills/cwf-agent-shared-rules.md "Blocking bash anti-patterns"
@@ -148,19 +157,23 @@ Usage:
   $PROG on      set project-local active:true  (preserving)
   $PROG off     set project-local active:false (preserving)
   $PROG seed-agent-scope
-                write the agent-scope permitted set to the USER-GLOBAL layer
+                write the shipped agent-scope list to a file of your own
                 (\$HOME/.cwf/tool-check/agent-scope/settings.json), create-once
+  $PROG compare-agent-scope
+                say how your list differs from the shipped one
+  $PROG merge-agent-scope
+                take the shipped permits that the comparison names into your list
+                (for you to type: an agent is refused)
   $PROG --help  show this help
 
-Exit statuses for seed-agent-scope (others are 0/1):
-  0  armed and verified
-  3  already armed — benign; callers PROCEED (the opposite of 3 elsewhere in CwF)
-  4  refused to arm this host (HOME unset, unresolvable or open to another
-     account, an unsafe existing folder, an existing layer that cannot be used, or
-     SUDO_USER set) — warn and continue
-  1  write or post-write verification failed — fatal; the layer is removed
+Exit statuses (seed, on and off are 0/1):
+  0  done, or nothing to do; compare-agent-scope always exits 0
+  1  not in a git repository, or the write failed
   2  missing or unknown subcommand
-  Any other status is an unhandled fault.
+  3  seed-agent-scope: the file is already there, and stays as it is
+  4  refused: HOME unset, unresolvable or open to another account, an unsafe
+     existing folder, an existing file that cannot be used, or SUDO_USER set;
+     for seed-agent-scope also a failed write
 
 Inspect the resulting effective state with:
   .cwf/scripts/hooks/pretooluse-bash-tool-check --check
@@ -168,9 +181,7 @@ END
 }
 
 # die_err($msg, $status) — $status defaults to 1 (a genuine failure). Pass
-# EXIT_REFUSED for the host-hygiene refusals enumerated in the header: those are
-# conditions in $HOME that the rest of an install has no stake in, and mapping
-# them to 1 would make the caller treat them as fatal.
+# EXIT_REFUSED for the conditions in $HOME that the header lists.
 sub die_err {
     my ($msg, $status) = @_;
     print STDERR "[CWF] ERROR: $PROG: $msg\n";
@@ -201,15 +212,11 @@ sub read_for_rewrite {
 sub ensure_parent {
     my ($root, $plugin_dir, %opt) = @_;
     $plugin_dir = 'bash' unless defined $plugin_dir && length $plugin_dir;
-    # Under verify_owner the target is in $HOME, so EVERY failure here is a
-    # host-hygiene condition the rest of an install has no stake in, and the
-    # contract's own words for exit 4. Without it the target is under the repo
-    # root and a failure is a genuine failure. The symlink refusal used to carry
-    # the default 1 while its neighbour two lines down carried 4, for the same
-    # component and the same class of condition: a developer whose ~/.cwf is
-    # symlinked into a dotfiles repo — an ordinary arrangement — could not
-    # install or upgrade CwF at all, and the upgrade died at cwf-manage:549,
-    # before the permission clamp.
+    # Under verify_owner the target is in $HOME, so every failure here is a condition
+    # in $HOME (exit 4). A ~/.cwf that is a symlink into a dotfiles repository is an
+    # ordinary arrangement, so the refusal says what the user can do.
+    my $what = $opt{verify_owner} ? '. Nothing was written. Make it a private directory of yours, '
+                                  . 'not a symlink (chmod 700), or edit the file in it by hand' : '';
     my $st = $opt{verify_owner} ? EXIT_REFUSED : undef;
     my $base = $root;
     for my $comp ('.cwf', 'tool-check', $plugin_dir) {
@@ -218,9 +225,9 @@ sub ensure_parent {
         if (!$existed) {
             mkdir($base, 0700) or die_err("mkdir $base: $!", $st);
         }
-        die_err("refusing: $base is a symlink or not a directory", $st)
+        die_err("refusing: $base is a symlink or not a directory$what", $st)
             unless -d $base && !-l $base;
-        die_err("refusing: $base is not owned by you or is group/other-accessible",
+        die_err("refusing: $base is not owned by you or is group/other-accessible$what",
                 EXIT_REFUSED)
             if $existed && $opt{verify_owner} && !owned_and_private($base, 1);
     }
@@ -240,8 +247,7 @@ sub ensure_parent {
 sub atomic_write {
     my ($file, $text, %opt) = @_;
     # `exclusive` is only ever used for the $HOME layer, so its I/O failures are
-    # host-hygiene (quota, ENOSPC, a read-only home) and must not abort an
-    # install. See ensure_parent for the same reasoning at length.
+    # conditions in $HOME (quota, ENOSPC, a read-only home).
     my $st = $opt{exclusive} ? EXIT_REFUSED : undef;
     die_err("refusing to write through a symlink: $file", $st) if -l $file;
     unless ($opt{exclusive}) {
@@ -264,13 +270,9 @@ sub atomic_write {
             my $eexist = $!{EEXIST};
             my $e = $!;
             unlink($tmp);
-            # EEXIST means the target appeared between the caller's read and
-            # the publish. That is precisely the race link() is here to catch,
-            # and the state it lands in is "already armed" — which the front
-            # door reports as EXIT_ALREADY and proceeds on. Reporting the
-            # guard's own success as a fatal error would make winning the race
-            # and losing it have opposite dispositions.
-            die_err("$file appeared while writing it; it is already armed",
+            # The target appeared between the caller's read and the publish: the
+            # race that link() is here to catch.
+            die_err("$file appeared while writing it; leaving it as it is",
                     EXIT_ALREADY) if $eexist;
             die_err("link $tmp -> $file: $e", EXIT_REFUSED);
         }
@@ -366,14 +368,11 @@ sub shipped_rules {
 # the ownership assertion below lands on the referent rather than on a link — the
 # behaviour we want here, but a property worth naming rather than leaving silent.
 sub resolve_home {
-    # sudo with env_reset leaves HOME=/root, which passes owner, mode,
-    # absoluteness and ..-freeness: the seeder would write a valid layer into
-    # /root, exit 0, and the caller would report the host armed while the
-    # invoking operator's own host is not. `sudo -E` is covered by the euid
-    # check; this is the other variant, and exit 0 meaning "armed" is what makes
-    # silence unacceptable.
-    die_err('running under sudo (SUDO_USER is set); refusing to arm a HOME that '
-          . "is not the invoking operator's. Re-run without sudo.", EXIT_REFUSED)
+    # sudo with env_reset leaves HOME=/root, which passes every check below, so the
+    # file would be written for root while the user was told that it is theirs.
+    # `sudo -E` is covered by the euid check.
+    die_err('running under sudo (SUDO_USER is set), so HOME may not be yours. Nothing was written. '
+          . 'Re-run without sudo.', EXIT_REFUSED)
         if defined $ENV{SUDO_USER} && length $ENV{SUDO_USER};
 
     my $home = (defined $ENV{HOME} && length $ENV{HOME}) ? $ENV{HOME} : undef;
@@ -390,99 +389,153 @@ sub resolve_home {
     my @st = lstat($canon);
     die_err("HOME ($canon) could not be stat'ed: $!", EXIT_REFUSED) unless @st;
     die_err(sprintf('HOME (%s, mode %04o) is owned by another account or lets one write to it; '
-                  . 'refusing to arm this host', $canon, $st[2] & 07777), EXIT_REFUSED)
+                  . 'nothing was written', $canon, $st[2] & 07777), EXIT_REFUSED)
         if is_exposed(\@st);
 
     return $canon;
 }
 
-# Drift of the operator's file against the shipped set, as COUNTS ONLY.
-#
-# Read the target FILE's own rules, not load()'s effective set. Two reasons, both
-# of which make the naive version wrong rather than merely imprecise: load()
-# writes the WRAPPED pattern back into `regex` (AgentScope.pm's wrap_pattern), so
-# comparing it against raw DEFAULT_RULES reports EVERY id as differing — noise on
-# exactly the case this report exists to certify clean; and the effective set is
-# composed across layers, so a project-local layer in whatever repo the install
-# happens to run in would change the reported drift for a file in $HOME it has
-# nothing to do with.
-#
-# NAMING RULE: ids that come from OUR DEFAULT_RULES may be named. Ids that exist
-# only in the operator's file may not — those are operator- or attacker-authored
-# bytes that never passed valid_rule_id on this path — so `local` is a count and
-# nothing more. Rule TEXT is never printed either way.
-sub agent_scope_drift {
+# The shipped permits that the user's list lacks, and those that it has with another
+# pattern: (\@missing, \@different), as ids in shipped order. The list is read as the
+# check reads it, but not through its load(), which stores each pattern wrapped.
+# Only shipped ids are named: another id in the file is text that nothing checked.
+sub agent_scope_offer {
     my ($decoded) = @_;
-    my @file = (ref $decoded->{rules} eq 'ARRAY') ? @{ $decoded->{rules} } : ();
-    my %by_id = map { (ref $_ eq 'HASH' && defined $_->{id} && !ref $_->{id})
-                        ? ($_->{id} => $_) : () } @file;
-
-    my %d = (absent => [], regex => [], guidance => [], local => 0);
-    my %shipped_id;
+    my $loaded   = load_layer($decoded, 'user-global');
+    my %in_force = map { $_->{id} => $_ } @{ merge_rules([$loaded]) };
+    my %settled  = map { $_->{id} => 1 } grep { $_->{disabled} } @$loaded;
+    my (@missing, @different);
     for my $s (shipped_rules()) {
-        $shipped_id{ $s->{id} } = 1;
-        my $f = $by_id{ $s->{id} };
-        if (!$f)                                  { push @{ $d{absent} },   $s->{id}; next }
-        # Compare by field, not by digest: the file carries a fixed three-key
-        # projection, so `ne` on each of the two content keys is the whole
-        # comparison. Nothing here crosses a persistence boundary.
-        push @{ $d{regex} },    $s->{id} if _differs($f->{regex},    $s->{regex});
-        push @{ $d{guidance} }, $s->{id} if _differs($f->{guidance}, $s->{guidance});
+        my $have = $in_force{ $s->{id} };
+        if ($have) { push @different, $s->{id} if ($have->{regex} // '') ne $s->{regex} }
+        elsif (!$settled{ $s->{id} }) { push @missing, $s->{id} }
     }
-    $d{local} = scalar grep { !$shipped_id{$_} } keys %by_id;
-    return \%d;
+    return (\@missing, \@different);
 }
 
-sub _differs {
-    my ($got, $want) = @_;
-    return 1 unless defined $got && !ref $got;
-    return $got ne $want ? 1 : 0;
+# The CwF in this project, for a message. A version is printed only when it has the
+# form of one: anybody who can commit can write the record.
+sub cwf_name {
+    my ($root) = @_;
+    my ($text) = read_bytes("$root/.cwf/version");
+    my %r = parse_install_record($text);
+    my $v = $r{cwf_version} // '';
+    $v = substr $v, 0, 12 if $v =~ $REV_RE;
+    return ref_ok($v) || $v =~ /\A[0-9a-f]{12}\z/ ? "CwF $v, in this project," : 'the CwF in this project';
 }
 
-sub print_drift {
-    my ($decoded) = @_;
-    my $d = agent_scope_drift($decoded);
-    printf "%s: drift against the shipped set — %d absent, %d local, "
-         . "%d with a differing regex, %d with differing guidance\n",
-        $PROG, scalar @{ $d->{absent} }, $d->{local},
-        scalar @{ $d->{regex} }, scalar @{ $d->{guidance} };
-    # Shipped ids are ours, so naming them is safe and is the only way the
-    # operator can act on the counts. A differing regex is the one that can widen
-    # what a bounded agent may run; differing guidance is cosmetic.
-    printf "%s:   absent: %s\n", $PROG, join(', ', @{ $d->{absent} })
-        if @{ $d->{absent} };
-    printf "%s:   regex differs: %s\n", $PROG, join(', ', @{ $d->{regex} })
-        if @{ $d->{regex} };
+sub say_cwf { print map { "[CWF] $_\n" } @_ }
+
+# How the user's list differs from the shipped one, and the offer to merge; nothing
+# when it does not differ.
+sub print_offer {
+    my ($root, $decoded) = @_;
+    my ($missing, $different) = agent_scope_offer($decoded);
+    return unless @$missing || @$different;
+    say_cwf('Your list of Bash commands for CwF\'s reviewers differs from the one that ' . cwf_name($root) . ' ships.',
+            '  your list: ' . SHOWN_FILE,
+            (@$missing   ? '  missing from your list, or not usable there: ' . join(', ', @$missing) : ()),
+            (@$different ? '  in your list with a different pattern: ' . join(', ', @$different) : ()),
+            'Your list stays in force as it is. The shipped patterns are in .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm.',
+            'To take the shipped permits named above, type this in your own terminal, in this project (in Claude Code, put ! in front):',
+            '  .cwf/scripts/command-helpers/tool-check-seed merge-agent-scope',
+            'To keep your list as it is and not be told again:',
+            (@$missing   ? '  for one that is missing or not usable, add {"id": "<name>", "enabled": false}' : ()),
+            (@$different ? '  for one with a different pattern, first give yours another id, then add that line with the shipped name' : ()));
 }
 
-# seed-agent-scope — write the agent-scope permitted set to the user-global
-# layer, once. On an already-armed host it changes nothing, reports drift and
-# exits EXIT_ALREADY: see the create-once rationale in the header.
-sub cmd_seed_agent_scope {
+# compare-agent-scope — what the user should know about their own list. Prints
+# nothing when the shipped list is in force or theirs is the same.
+sub cmd_compare_agent_scope {
+    my ($root) = @_;
+    if (length($ENV{SUDO_USER} // '')) {
+        say_cwf('Your list of Bash commands for CwF\'s reviewers was not compared with the shipped one: this runs under sudo.');
+        return 0;
+    }
+    return 0 unless length($ENV{HOME} // '');
+    my ($decoded, $state) = read_layer("$ENV{HOME}/" . AGENT_SCOPE_FILE, 'user-global');
+    return 0 if CWF::ToolCheck::Plugin::AgentScope::no_own_list($state, $decoded);
+
+    my $layer     = [ { provenance => 'user-global', state => $state, decoded => $decoded } ];
+    my ($act)     = resolve_activation($layer, { default     => CWF::ToolCheck::Plugin::AgentScope::ACTIVATION_DEFAULT(),
+                                                 fail_closed => 1 });
+    my $refused   = $act eq 'enforce'
+                  ? ' Every Bash call by CwF\'s reviewers is refused until you repair it.' : '';
+    if (is_unusable($state)) {
+        say_cwf('WARNING: your list of Bash commands for CwF\'s reviewers cannot be used: ' . SHOWN_FILE . ".$refused",
+                '  ' . unusable_text('user-global', $state));
+        return 0;
+    }
+    if (ref $decoded->{rules} ne 'ARRAY') {
+        say_cwf('WARNING: "rules" is not a list in your list of Bash commands for CwF\'s reviewers: ' . SHOWN_FILE . ".$refused");
+        return 0;
+    }
+    print_offer($root, $decoded);
+    say_cwf('WARNING: your list of Bash commands for CwF\'s reviewers enables nothing, so every Bash call by them is '
+          . 'refused in a project with no list of its own. To see it: .cwf/scripts/hooks/pretooluse-bash-tool-check --check')
+        if $act eq 'enforce' && !@{ CWF::ToolCheck::Plugin::AgentScope::load($layer)->{rules} };
+    return 0;
+}
+
+# merge-agent-scope — see the header. Only the permits that the comparison names
+# change; every other entry, key and position stays.
+sub cmd_merge_agent_scope {
     my $home = resolve_home();
+    my $path = "$home/" . AGENT_SCOPE_FILE;
+    my ($decoded, $state) = read_layer($path, 'user-global');
+    if (CWF::ToolCheck::Plugin::AgentScope::no_own_list($state, $decoded)) {
+        say_cwf('Nothing to merge: you have no list of your own, so the shipped one is in force.');
+        return 0;
+    }
+    die_err(unusable_text('user-global', $state) . " Nothing was written. The file: $path", EXIT_REFUSED)
+        unless $state eq 'ok';
+    die_err("\"rules\" is not a list. Nothing was written. The file: $path", EXIT_REFUSED)
+        unless ref $decoded->{rules} eq 'ARRAY';
 
-    my $dir  = "$home/.cwf/tool-check/agent-scope";
-    my $path = "$dir/settings.json";
+    my ($missing, $different) = agent_scope_offer($decoded);
+    if (!@$missing && !@$different) {
+        say_cwf('Nothing to merge: your list has each shipped permit, or a line that turns it off.');
+        return 0;
+    }
+    ensure_parent($home, 'agent-scope', verify_owner => 1);
 
-    my ($existing, $state) = read_layer($path, 'user-global');
+    my $canon = JSON::PP->new->canonical;
+    my $was   = $canon->encode($decoded);
+    my %named = map { $_ => 1 } @$missing, @$different;
+    my %take  = map { $_->{id} => $_ } grep { $named{ $_->{id} } } shipped_rules();
+    my @rules;
+    for my $r (@{ $decoded->{rules} }) {
+        my $id = ref $r eq 'HASH' && defined $r->{id} && !ref $r->{id} ? $r->{id} : '';
+        if    (!$named{$id}) { push @rules, $r }
+        elsif ($take{$id})   { push @rules, delete $take{$id} }    # one that is there twice is put in once
+    }
+    push @rules, grep { $take{ $_->{id} } } shipped_rules();
+    my $text = encode_settings({ %$decoded, rules => \@rules }, $path);
+
+    my ($now) = read_layer($path, 'user-global');
+    die_err("the file changed while it was being merged. Nothing was written. Run the command again. The file: $path")
+        unless defined $now && $canon->encode($now) eq $was;
+    atomic_write($path, $text);
+    say_cwf('Merged into ' . SHOWN_FILE . '.'
+          . (@$missing   ? ' Added: '    . join(', ', @$missing)   . '.' : '')
+          . (@$different ? ' Replaced: ' . join(', ', @$different) . '.' : ''));
+    return 0;
+}
+
+# seed-agent-scope — write the shipped list to the user-global layer, once. When the
+# file is there it changes nothing, runs the comparison and exits EXIT_ALREADY.
+sub cmd_seed_agent_scope {
+    my ($root) = @_;
+    my $home = resolve_home();
+    my $path = "$home/" . AGENT_SCOPE_FILE;
+
+    my (undef, $state) = read_layer($path, 'user-global');
     if ($state ne 'absent') {
-        # Already armed. This is the ORDINARY status on every re-install and
-        # every `cwf-manage update` after the first, so it is a notice on stdout
-        # and EXIT_ALREADY, not an error.
-        #
-        # Do NOT suggest moving the file aside and re-running. That performs by
-        # hand exactly the resurrection create-once exists to prevent, and
-        # without a diff of what came back.
         die_err(unusable_text('user-global', $state) . " The file: $path", EXIT_REFUSED)
             unless $state eq 'ok';
 
-        print "$PROG: $path already exists; leaving it exactly as it is.\n"
-            . "$PROG: this set is an ALLOWLIST — re-seeding would resurrect any "
-            . "rule you deleted.\n"
-            . "$PROG: to adopt a newer shipped set, diff yours against "
-            . "DEFAULT_RULES in\n"
-            . "$PROG: .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm and edit yours.\n";
-        print_drift($existing);
+        print "$PROG: $path already exists; leaving it exactly as it is.\n";
+        cmd_compare_agent_scope($root);
         return EXIT_ALREADY;
     }
 
@@ -490,92 +543,32 @@ sub cmd_seed_agent_scope {
 
     my @rules = shipped_rules();
 
-    # `activation` is written explicitly even though the plugin's own default is
-    # now `enforce`: it makes the file self-describing, and it gives the
-    # documented recovery ("set activation to off") a key that is already there
-    # to edit rather than one the operator has to know to add.
+    # `activation` is written although the plugin has the same default, so that the
+    # key is there to edit.
     atomic_write($path, encode_settings({ activation => 'enforce',
                                           rules      => \@rules }, $path),
                  exclusive => 1);              # link(), not rename() — create-once
 
-    # Every failure from here on must reach the unlink below: a create-once file that
-    # stays on disk unusable can never be re-seeded.
-    my ($back) = read_layer($path, 'user-global');
-    my $st     = defined $back
-               ? eval { CWF::ToolCheck::Plugin::AgentScope::load(
-                            [ { provenance => 'user-global', decoded => $back } ]) }
-               : undef;
-    # The single-element layer list is deliberate: this verifies THE FILE, not
-    # the host. A checked-in layer that narrows, or a project-local layer that
-    # shadows ids, is `--check`'s question.
-    if (!$st || $st->{inert} || $st->{lint_emptied}) {
-        print STDERR "[CWF] ERROR: $PROG: the layer just written does not load "
-                   . "into an effective allowlist; removing it.\n";
-        for my $dropped (@{ ($st && ref $st->{dropped} eq 'ARRAY') ? $st->{dropped} : [] }) {
-            printf STDERR "  dropped: %s (%s)\n",
-                (defined $dropped->{id} ? $dropped->{id} : '?'),
-                (defined $dropped->{why} ? $dropped->{why} : 'unknown');
-        }
-        unlink($path)
-            or print STDERR "[CWF] ERROR: $PROG: could not remove $path: $!\n"
-                          . "  Remove it by hand: until then bounded subagents may be "
-                          . "denied every Bash call,\n  and create-once will not replace it.\n";
-        return 1;
-    }
-
     printf "%s: wrote %d agent-scope rule%s to %s\n",
         $PROG, scalar @rules, (@rules == 1 ? '' : 's'), $path;
-    print  "$PROG: this file is the OPERATIVE allowlist for bounded subagents. "
-         . "It is untracked and\n"
-         . "$PROG: not covered by `cwf-manage validate`, which is allowlist-based "
-         . "and checks only\n"
-         . "$PROG: recorded paths — so a widening here produces no diff and no "
-         . "hash violation.\n"
-         . "$PROG: `pretooluse-bash-tool-check --check` is the only detector.\n";
     print_arm_notice($path);
     return 0;
 }
 
-# The arm-time behaviour-change notice. Printed on the exit-0 path ONLY — nothing
-# changed on an already-armed host, and that run's genuinely new information is
-# the drift counts above; a notice reprinted on every upgrade trains the reader
-# past the line that matters.
-#
-# This is a notice, not a gate. There is no prompt: arming strictly NARROWS what
-# bounded subagents may do, so gating it behind consent would be asking
-# permission to make the host safer, and would leave every host that never
-# answered unbounded.
+# `observe` before `off`, and the project's own file first: the order of
+# tool-check-rules.md, "If you hit an unwanted refusal".
 sub print_arm_notice {
     my ($path) = @_;
-    # The ladder and the scope ORDER here are not stylistic. tool-check-rules.md
-    # § "If you hit an unwanted refusal, reach for `observe` before `off`" is the
-    # shipped instruction: `observe` is the graduated response, and the
-    # project-local layer is the default remedy while the user-global one is
-    # "a deliberate choice rather than the default remedy for a refusal met in
-    # one repo". A notice that offered only `off` and named the host-wide scope
-    # first would walk the reader straight past both.
-    print <<"END";
-$PROG:
-$PROG: BEHAVIOUR CHANGE — bounded subagents (CwF's own `cwf-*` agents) are now
-$PROG: confined to an allowlist for the Bash tool. A command that is not on the
-$PROG: list is denied. Before this run they were not confined at all.
-$PROG:
-$PROG: Nothing gained capability. This narrows what bounded subagents may run; the
-$PROG: main agent is unaffected, and no permission anywhere was widened.
-$PROG:
-$PROG: The list lives at:
-$PROG:   $path
-$PROG:
-$PROG: If a reviewer is refused something it should be allowed, reach for
-$PROG: "activation": "observe" before "off" — observe records what WOULD be
-$PROG: denied and refuses nothing. Put either in:
-$PROG:   {repo}/.cwf/tool-check/agent-scope/settings.local.json  (that project only
-$PROG:                                                            — start here)
-$PROG:   $path  (this host, every project)
-$PROG:
-$PROG: To see what is in force:
+    print <<"NOTICE";
+$PROG: this list now replaces the shipped one for CwF's reviewers: a later release
+$PROG: adds nothing to it unless you merge. No check covers the file, so a change that
+$PROG: widens it shows up only here:
 $PROG:   .cwf/scripts/hooks/pretooluse-bash-tool-check --check
-END
+$PROG: If a reviewer is refused something it should be allowed, add a permit, or set
+$PROG: "activation" to "observe" (records refusals, refuses nothing) or "off", in:
+$PROG:   {repo}/.cwf/tool-check/agent-scope/settings.local.json  (that project only)
+$PROG:   $path  (this computer, every project)
+NOTICE
 }
 
 sub cmd_toggle {
@@ -607,7 +600,9 @@ my $root = find_git_root() or die_err('not inside a git repository (no root foun
 if    ($sub eq 'seed') { exit cmd_seed($root); }
 elsif ($sub eq 'on')   { exit cmd_toggle($root, 1); }
 elsif ($sub eq 'off')  { exit cmd_toggle($root, 0); }
-elsif ($sub eq 'seed-agent-scope') { exit cmd_seed_agent_scope(); }
+elsif ($sub eq 'seed-agent-scope')    { exit cmd_seed_agent_scope($root); }
+elsif ($sub eq 'compare-agent-scope') { exit cmd_compare_agent_scope($root); }
+elsif ($sub eq 'merge-agent-scope')   { exit cmd_merge_agent_scope(); }
 else {
     print STDERR "[CWF] ERROR: $PROG: unknown subcommand '$sub'\n";
     usage(\*STDERR);

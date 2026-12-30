@@ -75,7 +75,7 @@ sub payload {
     $p{session_id} = $o{session_id} if exists $o{session_id};
     if ($o{agent}) {
         $p{agent_id}   = 'probe-agent-1';
-        $p{agent_type} = 'cwf-plan-reviewer-security';
+        $p{agent_type} = $o{agent} eq '1' ? 'cwf-plan-reviewer-security' : $o{agent};
     }
     return JSON::PP->new->encode(\%p);
 }
@@ -267,8 +267,7 @@ subtest 'TC-S2: checked-in activation clamps to observe and cannot set off' => s
     #     `observe` — so the plugin evaluates, downgrades its deny to abstain,
     #     and the call is allowed.
     #     The RULES come from the trusted layer (a checked-in layer can only
-    #     narrow, so a checked-in-only allowlist is empty and would abstain for
-    #     an unrelated reason — that would not test the clamp).
+    #     narrow).
     #
     #     THE TRUSTED LAYER MUST SAY `observe` EXPLICITLY (Task 253). It used to
     #     say nothing, and the clamp was observable against a plugin defaulting
@@ -305,24 +304,142 @@ subtest 'TC-S2b: a checked-in `off` cannot disarm a trusted-layer enforce' => su
          'the trusted layer still governs — a hostile repo cannot silently disarm');
 };
 
-# ----- TC-11 at the hook level: an empty allowlist is not a lockout ---------
-subtest 'TC-11 (hook): agent-scope enforcing an EMPTY allowlist allows everything' => sub {
-    plan tests => 2;
+# ----- Task 353: which list decides -------------------------------------------
+my $UG = 'home/.cwf/tool-check/agent-scope/settings.json';
+my $CI = '.cwf/tool-check/agent-scope/settings.json';
+my $PL = '.cwf/tool-check/agent-scope/settings.local.json';
+my $ON_LIST = '.cwf/scripts/command-helpers/cwf-markdown-reader sections README.md';
+
+# bounded($tmp, $hook, $command) — 'deny' or 'allow' for a reviewer's call.
+sub bounded {
+    my ($tmp, $hook, $command) = @_;
+    my ($e, $o) = run_hook($tmp, $hook, payload(command => $command, session_id => 's353', agent => 1));
+    return $e ? "exit $e" : length $o ? decision_of($o)->{permissionDecision} : 'allow';
+}
+
+subtest 'TC-1 (353): with no file at all a reviewer has the shipped list' => sub {
     my ($tmp, $hook) = mkrepo();
-    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
-                [], activation => 'enforce');
-    my ($e, $o) = run_hook($tmp, $hook, payload(command => "anything at all", session_id => "e0", agent => 1));
-    is($e, 0, 'exit 0');
-    is($o, '', 'an empty allowlist abstains — never a total in-scope outage');
+    is(bounded($tmp, $hook, 'touch x'), 'deny', 'a call off the list is refused');
+    is(bounded($tmp, $hook, $ON_LIST), 'allow', 'one on it is not');
+    is((run_hook($tmp, $hook, payload(command => 'touch x', session_id => 'm')))[1], '', 'the main agent is not judged');
+    delete local $ENV{HOME};
+    local $ENV{PERL5LIB} = "$REPO/.cwf/lib";
+    local $ENV{TMPDIR}   = "$tmp/state";
+    my (undef, $o) = CWFTest::Fixtures::run_cmd({ chdir => $tmp, stdin => payload(command => 'touch x', session_id => 'n', agent => 1) }, $hook);
+    like($o, qr/"deny"/, 'HOME unset: refused');
 };
 
-# ----- --check reports both plugins and flags the empty allowlist -----------
-subtest '--check: per-plugin dispositions, activation source, empty-allowlist flag' => sub {
-    plan tests => 6;
+subtest 'TC-2, TC-3 (353): activation and a tracked file, with the shipped list' => sub {
+    for my $file ($UG, $PL) {
+        for my $c ([off => 'allow'], [observe => 'allow'], [enforce => 'deny'], [undef, 'deny']) {
+            my ($act, $want) = @$c;
+            my ($tmp, $hook) = mkrepo();
+            make_path(dirname("$tmp/$file"));
+            CWFTest::Fixtures::write_file("$tmp/$file", JSON::PP->new->encode({ $act ? (activation => $act) : () }), 0600);
+            my $name = "$file, activation " . ($act // 'absent');
+            is(bounded($tmp, $hook, 'touch x'), $want, "$name: a call off the list: $want");
+            is(bounded($tmp, $hook, $ON_LIST), 'allow', '... one on it is not refused');
+            my ($log) = glob("$tmp/state/*-tool-check/observe.log");
+            is(defined $log ? 1 : 0, ($act // '') eq 'observe' ? 1 : 0, '... recorded only under observe');
+        }
+    }
+    for my $c (['one shipped permit', [{ id => 'wc-lines', regex => 'x', guidance => 'g' }], 'deny'],
+               ['one of its own', [$ALLOW_LS], 'allow'], ['nothing', [], 'allow']) {
+        my ($name, $rules, $want) = @$c;
+        my ($tmp, $hook) = mkrepo();
+        write_layer("$tmp/$CI", $rules);
+        is(bounded($tmp, $hook, $ON_LIST), $want, "a tracked file with $name: another shipped permit: $want");
+        is(bounded($tmp, $hook, 'wc -l f'), 'allow', '... the named one stays');
+        is(bounded($tmp, $hook, 'ls -l'), 'deny', '... and nothing is added');
+    }
+};
+
+subtest 'TC-4 (353): a list of the user\'s own, and the project\'s on top' => sub {
+    my ($tmp, $hook) = mkrepo();
+    write_layer("$tmp/$UG", [$ALLOW_LS]);
+    is(bounded($tmp, $hook, 'ls -l'), 'allow', 'the user\'s permit');
+    is(bounded($tmp, $hook, $ON_LIST), 'deny', 'and no shipped one');
+
+    my $mdr  = { id => 'mdr-sections', regex => '\.cwf/scripts/command-helpers/cwf-markdown-reader sections README\.md', guidance => 'g' };
+    my $wc   = { id => 'wc-lines', regex => 'wc -l f', guidance => 'g' };
+    my @project = ({ id => 'pwd', regex => 'pwd', guidance => 'g' }, { %$wc, regex => 'wc -l other' },
+                   { id => 'mdr-sections', enabled => JSON::PP::false });
+    for my $base (['the user\'s list', [$wc, $mdr, $ALLOW_LS]], ['the shipped list', undef]) {
+        my ($t, $h) = mkrepo();
+        write_layer("$t/$UG", $base->[1]) if $base->[1];
+        write_layer("$t/$PL", \@project);
+        my @got = map { bounded($t, $h, $_) } 'pwd', 'wc -l other', 'wc -l f', $ON_LIST;
+        is_deeply(\@got, [qw(allow allow deny deny)], "over $base->[0]: one added, one replaced, one disabled");
+        is(bounded($t, $h, $base->[1] ? 'ls -l' : '.cwf/scripts/command-helpers/cwf-markdown-reader frontmatter f'),
+           'allow', '... the rest stays');
+    }
+};
+
+subtest 'TC-5, TC-6 (353): whatever the file, only a CwF reviewer is judged' => sub {
+    for my $c (['no file'], ['an empty list', '{"rules":[]}'], ['a disabled one', '{"rules":[{"id":"wc-lines","enabled":false}]}'],
+               ['a bad pattern', '{"rules":[{"id":"a","regex":"wc.*","guidance":"g"}]}'],
+               ['not JSON', '{ nope'], ['exposed', '{"rules":[]}', 0620]) {
+        my ($name, $text, $mode) = @$c;
+        my ($tmp, $hook) = mkrepo();
+        if (defined $text) {
+            make_path(dirname("$tmp/$UG"));
+            CWFTest::Fixtures::write_file("$tmp/$UG", $text, $mode // 0600);
+        }
+        is(bounded($tmp, $hook, 'wc -l f'), defined $text ? 'deny' : 'allow', "$name: a reviewer's call on the shipped list");
+        for my $agent (undef, 'general-purpose') {
+            my (undef, $o) = run_hook($tmp, $hook, payload(command => 'touch x', session_id => 'o', agent => $agent));
+            is($o, '', '... ' . ($agent // 'the main agent') . ' is not judged');
+        }
+    }
+};
+
+subtest 'TC-9 (353): a shipped permit renamed beside its disabled id' => sub {
+    my ($tmp, $hook) = mkrepo();
+    write_layer("$tmp/$UG", [ { id => 'my-wc', regex => 'wc -c f', guidance => 'g' }, { id => 'wc-lines', enabled => JSON::PP::false } ]);
+    is(bounded($tmp, $hook, 'wc -c f'), 'allow', 'the renamed one admits its call');
+    is(bounded($tmp, $hook, 'wc -l f'), 'deny', 'the shipped one does not');
+};
+
+subtest 'TC-7 (353): --check shows the shipped list, and says when nothing is enabled' => sub {
+    my $off = JSON::PP::false;
+    my ($tmp, $hook) = mkrepo();
+    my ($e, $o, $err) = run_hook($tmp, $hook, '', args => '--check');
+    is("$e|$err", '0|', 'no file: exit 0, nothing on standard error');
+    like($o, qr{shipped\s+ok\s+active=-\s+\.cwf/lib/CWF/ToolCheck/Plugin/AgentScope\.pm}, '... the shipped layer with its path');
+    is(scalar(() = $o =~ /^    \[regex\] \S+\s+shipped$/mg), 5, '... and its five permits');
+
+    write_layer("$tmp/$PL", [ { id => 'wc-lines', enabled => $off }, { id => 'no-such', enabled => $off } ]);
+    (undef, $o) = run_hook($tmp, $hook, '', args => '--check');
+    is_deeply([ $o =~ /STALE DISABLE: (\S+)/g ], ['no-such'], 'only a disabled unknown id is stale');
+
+    # The last: the user's list has a good permit A and a bad B, and the tracked file has only B.
+    my @bad = ({ id => 'b', regex => 'ls.*', guidance => 'g' });
+    for my $c (['an empty list', [], undef], ['all disabled', [{ id => 'a', enabled => $off }], undef],
+               ['a bad pattern', \@bad, undef], ['the tracked file leaves a bad one', [$ALLOW_LS, @bad], \@bad]) {
+        my ($name, $ug, $ci) = @$c;
+        for my $act (qw(enforce observe off)) {
+            my ($t, $h) = mkrepo();
+            write_layer("$t/$UG", $ug, activation => $act);
+            write_layer("$t/$CI", $ci) if $ci;
+            my ($ce, $co) = run_hook($t, $h, '', args => '--check');
+            my ($part) = $co =~ /^\[agent-scope\]\n(.*?)^\[/ms;
+            is($ce, $act eq 'off' ? 0 : 1, "$name, $act: exit " . ($act eq 'off' ? 0 : 1));
+            if ($act eq 'off') { unlike($part, qr/NOTHING ENABLED/, '... no block'); next }
+            like($part, $act eq 'enforce' ? qr/NOTHING ENABLED: .* is refused/ : qr/NOTHING ENABLED: .* would be refused/, '... the block');
+            like($part, qr{^    \Q$t/$UG\E$}m, '... names the user\'s file');
+            like($part, qr{^    \Q$t/$CI\E   \(a permit that it does not list}m, '... and the tracked one') if $ci;
+            unlike($part, qr/to change this, set/, '... and the other advice is not given');
+            is(bounded($t, $h, 'ls -l'), $act eq 'enforce' ? 'deny' : 'allow', '... as the hook judges');
+        }
+    }
+};
+
+# ----- --check reports both plugins -------------------------------------------
+subtest '--check: per-plugin dispositions and activation source' => sub {
+    plan tests => 5;
     my ($tmp, $hook) = mkrepo();
     write_layer("$tmp/.cwf/tool-check/bash/settings.local.json", [$SED_RULE]);
-    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
-                [], activation => 'enforce');
+    write_layer("$tmp/$PL", [], activation => 'enforce');
     my ($e, $o) = run_hook($tmp, $hook, '', args => '--check');
     is($e, 0, '--check exits 0 when every layer parses');
     like($o, qr/\[bash-rules\]/,  'reports bash-rules');
@@ -331,7 +448,6 @@ subtest '--check: per-plugin dispositions, activation source, empty-allowlist fl
          'reports both dispositions for the fail-closed plugin');
     like($o, qr/activation: enforce\s+\(from project-local\)/,
          'activation names its RESOLVING layer, not just its value');
-    like($o, qr/EMPTY allowlist/, 'flags active-with-empty-allowlist');
 };
 
 # ----- Task 253: the diagnostic is the ONLY detector this plugin has ---------
@@ -346,7 +462,7 @@ subtest '--check: per-plugin dispositions, activation source, empty-allowlist fl
 # and it now carries rule text from a repo-authored layer — a test that asked an
 # agent to judge the output would violate the property it verifies.
 subtest 'TC-D2/D3/D5: --check prints pattern text, lint drops, and its warning' => sub {
-    plan tests => 6;
+    plan tests => 5;
     my ($tmp, $hook) = mkrepo();
     write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json", [
         $ALLOW_LS,
@@ -371,12 +487,11 @@ subtest 'TC-D2/D3/D5: --check prints pattern text, lint drops, and its warning' 
     like($o, qr/NEVER pipe it back into agent context/,
          'TC-D5: the never-pipe warning survives');
 
-    like($o, qr/inert: no/, 'TC-D1: the inert line distinguishes the state');
     is($e, 0, 'exits 0 — a dropped rule is reported, not a failure of the check');
 };
 
-subtest 'TC-D1: --check distinguishes enforce, observe, inert and not-loaded' => sub {
-    plan tests => 4;
+subtest 'TC-D1: --check distinguishes enforce, observe and off' => sub {
+    plan tests => 3;
     my ($tmp, $hook) = mkrepo();
 
     write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
@@ -390,31 +505,9 @@ subtest 'TC-D1: --check distinguishes enforce, observe, inert and not-loaded' =>
     like($o2, qr/activation: observe/, 'observe');
 
     write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
-                [], activation => 'enforce');
-    my (undef, $o3) = run_hook($tmp, $hook, '', args => '--check');
-    like($o3, qr/inert: yes/, 'inert — armed with nothing to enforce');
-
-    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
                 [$ALLOW_LS], activation => 'off');
     my (undef, $o4) = run_hook($tmp, $hook, '', args => '--check');
     like($o4, qr/activation: off/, 'not loaded');
-};
-
-subtest 'TC-D4: the silently-armed upgrade population is detected' => sub {
-    plan tests => 2;
-    # ACTIVATION_DEFAULT was `off` and writing rules was explicitly NOT opting
-    # in. Any project that hand-authored agent-scope rules since Task 241
-    # without an `activation` key becomes `enforce` on a version bump — armed by
-    # an upgrade, with nothing in the project to review.
-    my ($tmp, $hook) = mkrepo();
-    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json", [$ALLOW_LS]);
-    my (undef, $o) = run_hook($tmp, $hook, '', args => '--check');
-    like($o, qr/UPGRADE NOTE/, 'rules present with no activation key is flagged');
-
-    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
-                [$ALLOW_LS], activation => 'enforce');
-    my (undef, $o2) = run_hook($tmp, $hook, '', args => '--check');
-    unlike($o2, qr/UPGRADE NOTE/, 'and not flagged once the key is explicit');
 };
 
 subtest 'TC-D7/D8: shadowing and stale disables are visible' => sub {

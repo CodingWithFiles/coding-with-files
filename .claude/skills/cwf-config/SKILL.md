@@ -50,8 +50,9 @@ allowed-tools:
 
 ### Steps for 'tool-check <on|off|seed>'
 
-The Bash tool-check framework ships **inert** (no rules). This surface is the
-single writer for enabling it. Dispatch the verb straight to the helper — it
+The Bash tool-check's `bash-rules` part ships **inert** (no rules). This surface is the
+single writer for enabling it. (The list for CwF's own reviewers is separate and needs no
+setup: `.cwf/docs/tool-check-rules.md`.) Dispatch the verb straight to the helper — it
 performs the symlink-safe, atomic writes and echoes the resulting state:
 
 ```bash

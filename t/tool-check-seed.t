@@ -21,6 +21,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWF::IO ();
+use CWF::ToolCheck::Plugin::AgentScope ();
 use CWFTest::Fixtures ();
 use File::Spec;
 use File::Path qw(make_path);
@@ -100,6 +101,8 @@ sub write_json {
     # user-global layer path must be privately owned or the helper refuses it.
     CWFTest::Fixtures::write_file($p, JSON::PP->new->encode($data), 0600);
 }
+
+sub js { return JSON::PP->new->ascii->canonical->encode($_[0]) }
 
 # ----- TC-S1: seed is idempotent --------------------------------------------
 subtest 'TC-S1: seed twice -> identical checked-in file' => sub {
@@ -240,14 +243,9 @@ subtest 'TC-S9: broken user-global settings -> off still exits 0 and writes' => 
 
 # ----- Task 253: seed-agent-scope, and why it is create-once ----------------
 #
-# The permitted set is an ALLOWLIST. `merge_seed` skips present ids and appends
-# absent ones, so a permit the operator DELETED would be silently re-added by
-# the next upgrade — and deletion is the security-preserving edit here, so that
-# asymmetry runs the unsafe way. `seed-agent-scope` therefore does not merge at
-# all; it refuses.
-#
-# The durability property is what a- criterion 5 rests on ("their change
-# survives a CwF upgrade"), and without a test it rests on the helper's prose.
+# The permitted set is an ALLOWLIST, so deletion is the security-preserving edit:
+# nothing may put a deleted permit back unasked. Only merge-agent-scope, which the
+# user runs, does.
 subtest 'TC-A1: seed-agent-scope writes the user-global layer, once' => sub {
     plan tests => 6;
     my ($tmp, $h) = mkrepo();
@@ -256,9 +254,8 @@ subtest 'TC-A1: seed-agent-scope writes the user-global layer, once' => sub {
     my ($e1, $o1) = run_seed($tmp, $h, 'seed-agent-scope');
     is($e1, 0, 'first seed exits 0');
     ok(-f $path, 'writes the USER-GLOBAL layer');
-    # The repo-side path is the CHECKED-IN provenance, which may only narrow —
-    # seeding there would intersect against an empty trusted merge and yield
-    # nothing. Assert it is untouched, or a later "tidy-up" moves it.
+    # The repo-side path is the CHECKED-IN provenance, which may only narrow.
+    # Assert it is untouched, or a later "tidy-up" moves it.
     ok(!-e "$tmp/.cwf/tool-check/agent-scope/settings.json",
        'and NOT the repo-side checked-in path, which could only narrow');
 
@@ -289,10 +286,8 @@ subtest 'TC-A2: a DELETED permit stays deleted across a re-seed' => sub {
     shift @{ $d->{rules} };
     write_json($path, $d);
 
-    # Already-armed is the ORDINARY status on every re-install, so it is a notice
-    # on stdout and exit 3 — assert the contract, not merely non-zero.
     my ($e2, $o2) = run_seed($tmp, $h, 'seed-agent-scope');
-    is($e2, 3, 're-seeding exits 3 (already armed), not 0 and not a failure');
+    is($e2, 3, 're-seeding exits 3, not 0 and not a failure');
     like($o2, qr/already exists/, 'and says why, on stdout');
 
     my $after = read_json($path);
@@ -301,53 +296,27 @@ subtest 'TC-A2: a DELETED permit stays deleted across a re-seed' => sub {
 };
 
 # ----- Task 256: the exit contract ------------------------------------------
-subtest 'TC-E0: a clean host arms, verifies, and prints the behaviour notice' => sub {
-    plan tests => 8;
+subtest 'TC-E0: a list of the user\'s own is written and explained' => sub {
     my ($tmp, $h) = mkrepo();
     my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
-    my ($e, $o) = run_seed($tmp, $h, 'seed-agent-scope');
+    # run_isolated has stdin on /dev/null, so a prompt would fail here.
+    my ($e, $o) = run_isolated($tmp, $h);
     is($e, 0, 'exits 0');
     ok(-f $path, 'the layer file is there');
-    like($o, qr/BEHAVIOUR CHANGE/, 'the notice is printed');
-    # Both scopes, not just the host-wide one: naming only that leaves a reader
-    # thinking it is all-or-nothing.
-    like($o, qr/\Q$path\E\s+\(this host, every project\)/,
-         'the notice names the host-wide scope');
-    like($o, qr/settings\.local\.json\s+\(that project only/,
-         'and the per-project one');
-    # tool-check-rules.md prescribes observe-before-off, and the project-local
-    # layer as the default remedy. A notice that offered only `off`, or named
-    # the host-wide scope first, would walk the reader past both.
-    like($o, qr/"observe" before "off"/, 'observe is offered as the graduated response');
-    ok(index($o, 'settings.local.json') < index($o, "$path  (this host"),
-       'the project-local scope is listed FIRST');
-    unlike($o, qr/drift against the shipped set/, 'no drift report on a fresh arm');
-};
-
-subtest 'TC-N2/TC-N3: the notice is not repeated, and nothing waits for input' => sub {
-    plan tests => 3;
-    my ($tmp, $h) = mkrepo();
-    run_seed($tmp, $h, 'seed-agent-scope');
+    like($o, qr/now replaces the shipped one/, 'the notice says what the file does');
+    like($o, qr/\Q$path\E\s+\(this computer, every project\)/, '... names the scope of every project');
+    like($o, qr/"observe".*or "off"/s, '... offers observe before off');
+    ok(index($o, 'settings.local.json') < index($o, "$path  (this computer"), '... and the project first');
     my ($e2, $o2) = run_seed($tmp, $h, 'seed-agent-scope');
-    is($e2, 3, 'second run exits 3');
-    unlike($o2, qr/BEHAVIOUR CHANGE/,
-           'the notice is NOT reprinted on an already-armed host');
-
-    # No consent gate. A prompt added later would not fail loudly — it would hang
-    # every non-interactive install — so assert the arming path never reads stdin.
-    my ($tmp3, $h3) = mkrepo();
-    # run_cmd's exit, not `>> 8`: a hang killed by a signal would decode to 0 under
-    # the shift, so the assertion whose whole point is "this does not wait for
-    # input" would pass on exactly the failure it exists to catch.
-    my ($rc) = run_isolated($tmp3, $h3);            # stdin defaults to /dev/null
-    is($rc, 0, 'arming completes with stdin closed — there is no prompt');
+    is($e2, 3, 'a second run exits 3');
+    unlike($o2, qr/now replaces|differs from/, '... without the notice, and with no difference to report');
 };
 
 # One table over (setup, expected exit). The 0750 row is the point of the table:
 # HOME_MODE 0750 is the shipped default in /etc/login.defs on Debian-family
-# systems and is what this repository's own host has. An earlier revision applied
+# systems. An earlier revision applied
 # the full owned_and_private predicate to $HOME, which rejects any group or other
-# bit, so the seeder refused to arm the MAJORITY of Linux hosts while the suite
+# bit, so the seeder refused the MAJORITY of Linux hosts while the suite
 # stayed green — the fixture had been set to 0700 in the same change. $HOME is
 # now checked on the WRITE bits only.
 subtest 'TC-X1: the $HOME gate — write bits refuse, read/execute bits do not' => sub {
@@ -380,8 +349,7 @@ subtest 'TC-X1: the $HOME gate — write bits refuse, read/execute bits do not' 
           } ],
         [ 'symlinked ~/.cwf is a REFUSAL (4), not a failure (1)', 4, sub {
               my ($t) = @_;
-              # An ordinary dotfiles arrangement. It used to exit 1, which dies
-              # the install at cwf-manage:549 -- before the permission clamp.
+              # An ordinary dotfiles arrangement.
               mkdir "$t/elsewhere"; chmod 0700, "$t/elsewhere";
               symlink "$t/elsewhere", "$t/home/.cwf";
               return {};
@@ -448,65 +416,204 @@ subtest 'TC-X2b: link() fails EEXIST on an existing target, and on a symlink' =>
     }
 };
 
-subtest 'TC-E1: a layer that verifies inert exits 1 and is REMOVED' => sub {
-    plan tests => 3;
+# --- Task 353: the comparison and the merge -----------------------------------
+
+my $AS_REL  = 'home/.cwf/tool-check/agent-scope/settings.json';
+my @SHIPPED = map { { id => $_->{id}, guidance => $_->{guidance}, regex => $_->{regex} } }
+              @{ CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES() };
+my %SHIPPED = map { $_->{id} => $_ } @SHIPPED;
+
+# A repository whose user has \@rules (undef: no `rules` key), at a private path.
+sub with_list {
+    my ($rules, %more) = @_;
     my ($tmp, $h) = mkrepo();
-    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
-
-    # Force the post-write verification to fail. Shim load(), not DEFAULT_RULES:
-    # the latter is a `use constant` and is INLINED at compile time, so a runtime
-    # redefine of it never takes effect. load() is an ordinary sub.
-    my $shim = "$tmp/shim";
-    make_path($shim);
-    CWFTest::Fixtures::write_file("$shim/override.pm", <<'PERL');
-package override;
-use strict; use warnings;
-use CWF::ToolCheck::Plugin::AgentScope ();
-{
-    no warnings 'redefine';
-    *CWF::ToolCheck::Plugin::AgentScope::load = sub {
-        return { inert => 1, lint_emptied => 3, dropped => [
-                    { id => 'a-shipped-id', why => 'uncompilable' } ] };
-    };
+    make_path("$tmp/home/.cwf/tool-check/agent-scope", { mode => 0700 });
+    write_json("$tmp/$AS_REL", { ($rules ? (rules => $rules) : ()), %more });
+    return ($tmp, $h);
 }
-1;
-PERL
 
-    my ($rc, undef, $err) = run_isolated($tmp, $h, env => {
-        PERL5LIB => "$shim:$REPO/.cwf/lib",
-        PERL5OPT => '-Moverride',
-    });
-    is($rc, 1, 'a layer that will not load exits 1');
-    ok(!-e $path, 'and the create-once file is GONE, so the host stays re-seedable');
-    like($err, qr/removing it/, 'and says so');
+# The list of AC9: one shipped permit missing, one changed, one of the user's own, one
+# shipped one disabled, and one shipped one that does not load (it has no guidance).
+sub mixed_list {
+    return [ { %{ $SHIPPED{'mdr-sections'} }, regex => 'SECRET-REGEX' },
+             { id => 'my-own', regex => 'SECRET-OWN', guidance => 'SECRET-GUIDANCE' },
+             { id => 'mdr-section-dq', enabled => JSON::PP::false },
+             { id => 'wc-lines', regex => $SHIPPED{'wc-lines'}{regex} },
+             $SHIPPED{'mdr-section-sq'} ];
+}
+my $CMD = '.cwf/scripts/command-helpers/tool-check-seed merge-agent-scope';
+
+subtest 'TC-8 (353): the comparison names what differs, and the merge takes it' => sub {
+    my ($tmp, $h) = with_list(mixed_list(), activation => 'enforce', note => { mine => [1, 'zwei'] });
+    my $path = "$tmp/$AS_REL";
+    my $was  = slurp($path);
+    my ($e, $o, $err) = run_seed($tmp, $h, 'compare-agent-scope');
+    is("$e|$err", '0|', 'the comparison exits 0, with nothing on standard error');
+    like($o, qr/^\[CWF\]   missing from your list, or not usable there: mdr-frontmatter, wc-lines$/m, 'missing, in shipped order');
+    like($o, qr/^\[CWF\]   in your list with a different pattern: mdr-sections$/m, 'different');
+    like($o, qr/^\[CWF\]   \Q$CMD\E$/m, 'the command');
+    like($o, qr/"enabled": false/, 'and how to decline');
+    unlike($o, qr/my-own|SECRET|mdr-section-dq|\Q$tmp\E/, 'nothing of the user\'s own, no settled one, no home path');
+    is(slurp($path), $was, 'the file is unchanged');
+
+    ($e, $o, $err) = run_seed($tmp, $h, 'merge-agent-scope');
+    is("$e|$err", '0|', 'the merge exits 0');
+    is($o, "[CWF] Merged into ~/.cwf/tool-check/agent-scope/settings.json. "
+         . "Added: mdr-frontmatter, wc-lines. Replaced: mdr-sections.\n", 'and says what it did');
+    my $mixed = mixed_list();
+    is_deeply(read_json($path), { activation => 'enforce', note => { mine => [1, 'zwei'] },
+              rules => [ $SHIPPED{'mdr-sections'}, @$mixed[1, 2], $SHIPPED{'wc-lines'}, $SHIPPED{'mdr-section-sq'},
+                         $SHIPPED{'mdr-frontmatter'} ] }, 'three permits are as shipped, the rest is as it was');
+    is(CWFTest::Fixtures::file_mode($path), 0600, 'mode 0600');
+
+    $was = slurp($path);
+    is((run_seed($tmp, $h, 'compare-agent-scope'))[1], '', 'the comparison then prints nothing');
+    ($e, $o) = run_seed($tmp, $h, 'merge-agent-scope');
+    like("$e $o", qr/^0 \[CWF\] Nothing to merge/, 'a second merge has nothing to do');
+    is(slurp($path), $was, '... and changes no byte');
 };
 
-subtest 'TC-D0-D3: drift is reported as counts, with no operator rule text' => sub {
-    plan tests => 6;
+subtest 'TC-9 (353): both ways to decline settle the difference' => sub {
+    my @mine = ({ id => 'mdr-frontmatter', enabled => JSON::PP::false },
+                { id => 'my-wc', regex => 'wc -c x', guidance => 'g' }, { id => 'wc-lines', enabled => JSON::PP::false },
+                @SHIPPED{qw(mdr-sections mdr-section-sq mdr-section-dq)});
+    my ($tmp, $h) = with_list(\@mine);
+    my $was = slurp("$tmp/$AS_REL");
+    is(join('|', run_seed($tmp, $h, 'compare-agent-scope')), '0||', 'the comparison prints nothing');
+    like((run_seed($tmp, $h, 'merge-agent-scope'))[1], qr/Nothing to merge/, 'the merge does nothing');
+    is(slurp("$tmp/$AS_REL"), $was, 'the file is unchanged');
+};
+
+subtest 'TC-10 (353): with no list of the user\'s own there is nothing to compare or merge' => sub {
+    for my $c (['no file', sub { mkrepo() }], ['only activation', sub { with_list(undef, activation => 'observe') }]) {
+        my ($name, $make) = @$c;
+        my ($tmp, $h) = $make->();
+        my $was = -e "$tmp/$AS_REL" ? slurp("$tmp/$AS_REL") : 'none';
+        is(join('|', run_seed($tmp, $h, 'compare-agent-scope')), '0||', "$name: the comparison prints nothing");
+        my ($e, $o) = run_seed($tmp, $h, 'merge-agent-scope');
+        like("$e $o", qr/^0 .*the shipped one is in force/, '... the merge says that the shipped list is in force');
+        is(-e "$tmp/$AS_REL" ? slurp("$tmp/$AS_REL") : 'none', $was, '... and nothing is written');
+    }
     my ($tmp, $h) = mkrepo();
-    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
-    run_seed($tmp, $h, 'seed-agent-scope');
+    is(join('|', run_isolated($tmp, $h, args => ['compare-agent-scope'], env => { HOME => undef })), '0||',
+       'HOME unset: the comparison prints nothing');
+};
 
-    my (undef, $clean) = run_seed($tmp, $h, 'seed-agent-scope');
-    like($clean, qr/0 absent, 0 local, 0 with a differing regex, 0 with differing guidance/,
-         'an untouched set reports zero drift on every axis');
+# override($tmp, $code) — the environment that runs $code before the helper does.
+sub override {
+    my ($tmp, $code) = @_;
+    make_path("$tmp/shim");
+    CWFTest::Fixtures::write_file("$tmp/shim/override.pm", "package override;\nuse strict; use warnings;\n$code\n1;\n");
+    return { PERL5LIB => "$tmp/shim:$REPO/.cwf/lib", PERL5OPT => '-Moverride' };
+}
 
-    my $d = read_json($path);
-    my $kept = shift @{ $d->{rules} };                    # one absent
-    push @{ $d->{rules} }, { id => 'my-own-permit',       # one local
-                             regex => 'SECRET-REGEX-TEXT',
-                             guidance => 'SECRET-GUIDANCE-TEXT' };
-    $d->{rules}[0]{regex}    = 'edited';                  # one regex-differing
-    $d->{rules}[1]{guidance} = 'edited';                  # one guidance-differing
-    write_json($path, $d);
+subtest 'TC-11 (353): a merge that cannot be made leaves the file as it was' => sub {
+    my $text = js({ rules => mixed_list() });
+    my $reread = q{
+        use CWF::ToolCheck::Layer ();
+        my ($n, $orig) = (0, \&CWF::ToolCheck::Layer::read_layer);
+        no warnings 'redefine';
+        *CWF::ToolCheck::Layer::read_layer = sub {
+            my @got = $orig->(@_);
+            $got[0]{note} = 'changed' if ++$n == 2;
+            return @got;
+        };};
+    my @cases = (
+        ['SUDO_USER set', 4, qr/sudo/, sub { { SUDO_USER => 'someone' } }],
+        ['a home that others can write to', 4, qr/HOME/, sub { chmod 0770, "$_[0]/home"; {} }],
+        ['a directory that others can read', 4, qr/chmod 700.*edit the file in it by hand/,
+         sub { chmod 0755, "$_[0]/home/.cwf/tool-check"; {} }],
+        ['a directory that is a symlink', 4, qr/symlink.*edit the file in it by hand/, sub {
+            rename "$_[0]/home/.cwf", "$_[0]/dotfiles" or die $!;
+            symlink "$_[0]/dotfiles", "$_[0]/home/.cwf" or die $!;
+            {};
+        }],
+        ['an exposed file', 4, qr/exposed/, sub { chmod 0620, "$_[0]/$AS_REL"; {} }],
+        ['not JSON', 4, qr/unparseable/, sub { {} }, '{ nope'],
+        ['over the limit', 4, qr/oversize/, sub { {} }, JSON::PP->new->encode({ rules => [], x => 'x' x 70_000 })],
+        ['"rules" that is not a list', 4, qr/"rules" is not a list/, sub { {} }, '{"rules":{}}'],
+        ['a result over the limit', 1, qr/over the limit/, sub { {} }, JSON::PP->new->encode({ rules => [], x => 'x' x 65_000 })],
+        ['a file changed between the two reads', 1, qr/changed while/, sub { override($_[0], $reread) }],
+    );
+    for my $c (@cases) {
+        my ($name, $status, $why, $setup, $other) = @$c;
+        my ($tmp, $h) = with_list([]);
+        my $was = $other // $text;
+        CWFTest::Fixtures::write_file_bytes("$tmp/$AS_REL", $was, 0600);
+        my $env = $setup->($tmp);
+        my ($e, $o, $err) = run_isolated($tmp, $h, args => ['merge-agent-scope'], env => $env);
+        is($e, $status, "$name: exit $status");
+        like($err, $why, '... the reason is on standard error');
+        is($o, '', '... and nothing on standard output');
+        is(slurp("$tmp/$AS_REL"), $was, '... the file is as it was');
+    }
+};
 
-    my (undef, $drifted) = run_seed($tmp, $h, 'seed-agent-scope');
-    like($drifted, qr/1 absent, 1 local, 1 with a differing regex, 1 with differing guidance/,
-         'each drift axis is counted separately');
-    like($drifted, qr/absent: \Q$kept->{id}\E/, 'a SHIPPED id may be named');
-    unlike($drifted, qr/my-own-permit/,  'an operator-authored id is NOT named');
-    unlike($drifted, qr/SECRET-REGEX-TEXT/,    'no rule regex is printed');
-    unlike($drifted, qr/SECRET-GUIDANCE-TEXT/, 'no rule guidance is printed');
+subtest 'TC-12, TC-13 (353): the comparison says when every call is refused' => sub {
+    my @off = map { { id => $_->{id}, enabled => JSON::PP::false } } @SHIPPED;
+    my $nothing = qr/WARNING: your list .* enables nothing, so every Bash call by them is refused/;
+    my $repair  = qr/is refused until you repair it/;
+    my @cases = (
+        # name, the file's text, mode, what is said, what is not
+        ['exposed',            js({ rules => \@SHIPPED }), 0620, qr/$repair.*\n.*\(exposed\)/, $nothing],
+        ['not JSON',           '{ nope',                   0600, qr/$repair.*\n.*\(unparseable\)/, $nothing],
+        ['rules not a list',   '{"rules":"x"}',            0600, qr/"rules" is not a list.*$repair/, $nothing],
+        ['rules not a list, switched off', '{"activation":"off","rules":"x"}', 0600, qr/"rules" is not a list/, $repair],
+        ['an empty list',      js({ rules => [] }),        0600, qr/missing from your list.*$nothing/s, $repair],
+        ['all five disabled',  js({ rules => \@off }),     0600, $nothing, qr/differs from/],
+        ['all fail the pattern check', js({ rules => [ map { { %$_, regex => 'x.*' } } @SHIPPED ] }), 0600, $nothing, $repair],
+        (map { ["all five disabled, $_", js({ rules => \@off, activation => $_ }), 0600, qr/\A\z/, $nothing] } qw(off observe)),
+    );
+    for my $c (@cases) {
+        my ($name, $text, $mode, $said, $not) = @$c;
+        my ($tmp, $h) = with_list([]);
+        CWFTest::Fixtures::write_file_bytes("$tmp/$AS_REL", $text, $mode);
+        my ($e, $o, $err) = run_seed($tmp, $h, 'compare-agent-scope');
+        is("$e|$err", '0|', "$name: exit 0");
+        like($o, $said, '... it says so');
+        unlike($o, $not, '... and no more');
+    }
+    my ($tmp, $h) = with_list([]);
+    my ($e, $o) = run_isolated($tmp, $h, args => ['compare-agent-scope'], env => { SUDO_USER => 'someone' });
+    like("$e $o", qr/^0 \[CWF\] .*not compared.*sudo\.\n\z/, 'under sudo: one line, exit 0');
+};
+
+subtest 'TC-14 (353): an id that is in the file twice is merged once' => sub {
+    my $old = { id => 'wc-lines', regex => 'wc x', guidance => 'g' };
+    my ($tmp, $h) = with_list([ $old, @SHIPPED[0 .. 3], { %$old, regex => 'wc y' } ]);
+    is((run_seed($tmp, $h, 'merge-agent-scope'))[0], 0, 'exit 0');
+    is_deeply(read_json("$tmp/$AS_REL")->{rules}, [ $SHIPPED{'wc-lines'}, @SHIPPED[0 .. 3] ], 'once, at its first place');
+};
+
+subtest 'TC-15 (353): the version is printed only when it has the form of one' => sub {
+    my $sha = '0123456789' x 4;
+    for my $c (['a release', "cwf_version=v1.1.353\n",      'CwF v1.1.353, in this project, ships'],
+               ['a commit', "cwf_version=$sha\n",           'CwF 012345678901, in this project, ships'],
+               ['no record', undef,                         'the CwF in this project ships'],
+               ['a line that is no record', "v1.1.353\n",   'the CwF in this project ships'],
+               ['other text', "cwf_version=run this now\n", 'the CwF in this project ships']) {
+        my ($name, $record, $want) = @$c;
+        my ($tmp, $h) = with_list([]);
+        CWFTest::Fixtures::write_file("$tmp/.cwf/version", $record) if defined $record;
+        my (undef, $o) = run_seed($tmp, $h, 'compare-agent-scope');
+        like($o, qr/from the one that \Q$want\E\.$/m, $name);
+        unlike($o, qr/run this now/, '... and no text of the record') if $name eq 'other text';
+    }
+};
+
+subtest 'TC-16 (353): seed-agent-scope prints the offer when the file is there' => sub {
+    my ($tmp, $h) = with_list(mixed_list());
+    my $was = slurp("$tmp/$AS_REL");
+    my ($e, $o) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e, 3, 'exit 3');
+    like($o, qr/already exists.*mdr-frontmatter.*\Q$CMD\E/s, 'the offer');
+    my ($t2, $h2) = with_list([]);
+    write_json("$t2/$AS_REL", { rules => {} });
+    my ($e2, $o2) = run_seed($t2, $h2, 'seed-agent-scope');
+    is($e2, 3, '"rules" that is not a list: exit 3');
+    like($o2, qr/"rules" is not a list.*is refused until you repair it/, '... it says that calls are refused');
+    unlike($o2, qr/\Q$CMD\E/, '... and offers no merge, which would be refused');
+    is(slurp("$tmp/$AS_REL"), $was, 'the file is unchanged');
 };
 
 subtest 'TC-20 (342): an existing layer is judged as the hook judges it' => sub {
@@ -516,10 +623,8 @@ subtest 'TC-20 (342): an existing layer is judged as the hook judges it' => sub 
     my $good = slurp($path);
 
     chmod 0644, $path;
-    is((run_seed($tmp, $h, 'seed-agent-scope'))[0], 3, 'sound at 0644: already armed');
+    is((run_seed($tmp, $h, 'seed-agent-scope'))[0], 3, 'sound at 0644: exit 3');
 
-    # Exit 4 and never 1: the seeder's own message tells operators to edit this
-    # file, so a slip in it must not abort their next upgrade.
     for my $c (['another account can write to it', $good, 0664, 'exposed'],
                ['not JSON', "{ this is not json\n", 0600, 'unparseable']) {
         my ($name, $text, $mode, $state) = @$c;
@@ -591,8 +696,7 @@ subtest 'TC-E2: the pre-existing exit 2 still means what it meant' => sub {
 
 subtest 'TC-E4 (write assertion): a refused host has NOTHING written' => sub {
     plan tests => 2;
-    # The status alone is not the assertion that matters. A refusal that still
-    # left a file behind would consume the create-once write.
+    # A refusal that still left a file behind would consume the create-once write.
     my ($tmp, $h) = mkrepo();
     chmod 0770, "$tmp/home" or die $!;
     my ($e) = run_seed($tmp, $h, 'seed-agent-scope');

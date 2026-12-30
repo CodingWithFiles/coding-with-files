@@ -48,9 +48,8 @@ my (undef, $bash_ok) = run_cmd({}, 'bash', '-c', 'echo "$BASH_VERSINFO"');
 chomp $bash_ok;
 plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
 
-# Task 256: install.bash arms the agent-scope permitted set under $HOME, and that
-# write is CREATE-ONCE — an unpinned $HOME would consume the maintainer's one
-# write and leave the real host unre-seedable.
+# install.bash reads the user's own list of commands for CwF's reviewers, and an older
+# release writes one, so no run here may see the real $HOME.
 local $ENV{HOME} = tempdir(CLEANUP => 1);
 
 my (undef, $REAL_GIT) = run_cmd({}, 'sh', '-c', 'command -v git');
@@ -172,134 +171,82 @@ subtest 'TC-4 (item 2): settings-merge applied on a fresh install (no /cwf-init)
     unlike($out2, qr/restart Claude Code|\/cwf-init/i, 'TC-5.2: no restart or /cwf-init line');
 };
 
-# Task 256. The seeder's exit 3 ("already armed") is the ORDINARY status on every
-# re-install and every upgrade after the first. install.bash runs under
-# `set -euo pipefail`, so a bare call would abort the install on it. Exercised
-# through post_install, not through the helper alone: the helper's own contract
-# is tested in t/tool-check-seed.t, and it is the SHELL that gets this wrong.
-subtest 'TC-I3 (Task 256): a re-install completes when the seeder reports exit 3' => sub {
-    my $base     = tempdir(CLEANUP => 1);
-    my $upstream = build_upstream("$base/upstream");
-    my $consumer = fresh_consumer("$base/consumer");
-    local $ENV{HOME} = tempdir(CLEANUP => 1);      # fresh: the first run arms it
+# --- Task 353: the limit on CwF's reviewers needs no file, and install.bash writes none
 
-    my ($rc1, $out1) = do_install($consumer, $upstream, method => 'read-tree');
-    is($rc1, 0, 'first install succeeds') or diag $out1;
-    ok(-f "$ENV{HOME}/.cwf/tool-check/agent-scope/settings.json",
-       'and the agent-scope permitted set was armed');
-    like($out1, qr/BEHAVIOUR CHANGE/, 'the arm-time notice reaches the install output');
+# A list with one shipped permit missing and one changed.
+sub write_list {
+    my ($home, %o) = @_;
+    my $dir = "$home/.cwf/tool-check/agent-scope";
+    system('mkdir', '-p', '-m', '0700', $dir) == 0 or die 'mkdir';
+    CWFTest::Fixtures::write_file("$dir/settings.json",
+        $o{text} // '{"rules":[{"id":"wc-lines","regex":"wc x","guidance":"g"},{"id":"mdr-sections","enabled":false},'
+                  . '{"id":"mdr-section-sq","enabled":false},{"id":"mdr-section-dq","enabled":false}]}', 0600);
+    return "$dir/settings.json";
+}
 
-    my ($rc2, $out2) = do_install($consumer, $upstream, method => 'read-tree', force => 1);
-    is($rc2, 0, 'the RE-install completes despite the seeder exiting 3') or diag $out2;
-    like($out2, qr/already exists/, 'and the already-armed notice is shown');
-    unlike($out2, qr/BEHAVIOUR CHANGE/, 'without repeating the behaviour notice');
-    ok(-f "$consumer/.cwf/version", 'the version file was still written');
-};
-
-# TC-I4 / TC-I1: the other two dispositions, driven through post_install with a
-# stubbed seeder. The helper's own contract is covered in t/tool-check-seed.t;
-# what these pin is the SHELL's handling of it, which is what `set -euo pipefail`
-# gets wrong.
-subtest 'TC-I4/TC-I1 (Task 256): exit 4 warns and continues; exit 1 aborts' => sub {
-    # exit 4 -- a host-hygiene condition in $HOME. The install must finish, and
-    # say so in terms the developer can act on.
-    {
-        my $base     = tempdir(CLEANUP => 1);
-        my $upstream = build_upstream("$base/upstream");
-        my $consumer = fresh_consumer("$base/consumer");
-        local $ENV{HOME} = tempdir(CLEANUP => 1);
-
-        my $seed = "$upstream/.cwf/scripts/command-helpers/tool-check-seed";
-        write_file($seed, "#!/usr/bin/env bash\nexit 4\n");
-        chmod 0755, $seed or die "chmod seed: $!";
-        reseal($upstream, '.cwf/scripts/command-helpers/tool-check-seed');
-        git_ok($upstream, 'add', '-A');
-        git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (seeder refuses)');
-        git_ok($upstream, 'tag', 'v0.0.2');
-
-        my ($rc, $out) = do_install($consumer, $upstream, method => 'read-tree',
-                                    ref => 'v0.0.2');
-        is($rc, 0, 'exit 4 does NOT abort the install') or diag $out;
-        like($out, qr/could not arm agent-scope on this host/,
-             'the warning names the condition');
-        like($out, qr/--check/, 'and points at the diagnostic');
-        # log() supplies the [CWF] prefix itself, so the string passed to it must
-        # not carry its own. Scoped to the warning LINE: install.bash emits a
-        # bare `log ""` near the end, so an unscoped `\[CWF\]\s*\[CWF\]` matches
-        # that blank line and its successor instead.
-        my ($warn) = $out =~ /^(.*could not arm agent-scope.*)$/m;
-        like($warn // '', qr/^\[CWF\] WARNING: could not arm/,
-             'the warning is singly prefixed');
-        ok(-f "$consumer/.cwf/version", 'and the install reached the version write');
-
-        # The CLOSING summary must match the state of the host. A mid-stream
-        # WARNING scrolls away, and `SUDO_USER=x` alone is enough to reach this
-        # branch -- so an unqualified "installed successfully" as the last line
-        # the operator reads is the wrong thing for it to say.
-        my ($tail) = $out =~ /(installed successfully.*)\z/s;
-        like($tail // '', qr/agent-scope: NOT set up on this host/,
-             'the closing summary says agent-scope was not set up');
-        unlike($tail // '', qr/unbounded/, 'and claims nothing about what is in force');
-        like($tail // '', qr/--check/, 'and points at the diagnostic');
-    }
-    # exit 1 -- a genuine failure. This one SHOULD stop, before the version file
-    # records a release the install did not fully reach.
-    {
-        my $base     = tempdir(CLEANUP => 1);
-        my $upstream = build_upstream("$base/upstream");
-        my $consumer = fresh_consumer("$base/consumer");
-        local $ENV{HOME} = tempdir(CLEANUP => 1);
-
-        my $seed = "$upstream/.cwf/scripts/command-helpers/tool-check-seed";
-        write_file($seed, "#!/usr/bin/env bash\nexit 1\n");
-        chmod 0755, $seed or die "chmod seed: $!";
-        reseal($upstream, '.cwf/scripts/command-helpers/tool-check-seed');
-        git_ok($upstream, 'add', '-A');
-        git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (seeder fails)');
-        git_ok($upstream, 'tag', 'v0.0.2');
-
-        my ($rc, $out) = do_install($consumer, $upstream, method => 'read-tree',
-                                    ref => 'v0.0.2');
-        isnt($rc, 0, 'exit 1 aborts the install');
-        like($out, qr/seed-agent-scope failed \(exit 1\)/, 'naming the status');
-        ok(!-f "$consumer/.cwf/version",
-           'and no version was recorded for an install that did not complete');
-    }
-};
-
-# TC-S1 (AC1): the ordinary setup path arms a clean host, with no hand-typed
-# seed command anywhere -- then --check confirms the plugin is actually live.
-subtest 'TC-S1 (Task 256): a clean host ends up enforcing, via the install path alone' => sub {
+subtest 'TC-19 (353): an install on an empty home directory limits the reviewers and writes nothing there' => sub {
     my $base     = tempdir(CLEANUP => 1);
     my $upstream = build_upstream("$base/upstream");
     my $consumer = fresh_consumer("$base/consumer");
     local $ENV{HOME} = tempdir(CLEANUP => 1);
+    for my $force (0, 1) {
+        my ($rc, $out) = do_install($consumer, $upstream, force => $force);
+        is($rc, 0, $force ? 'a second install' : 'an install') or diag $out;
+        is(tree_list($ENV{HOME}), '', '... nothing in the home directory');
+        unlike($out, qr/reviewers|agent-scope/, '... and nothing printed on the limit');
+    }
+    my $hook = "$consumer/.cwf/scripts/hooks/pretooluse-bash-tool-check";
+    for my $c (['touch x', qr/"permissionDecision":"deny"/], ['wc -l README.md', qr/\A\z/]) {
+        my $call = qq({"tool_name":"Bash","agent_type":"cwf-plan-reviewer-security","session_id":"s","tool_input":{"command":"$c->[0]"}});
+        my (undef, $o) = run_cmd({ chdir => $consumer, stdin => $call }, $hook);
+        like($o, $c->[1], "the installed hook judges `$c->[0]`");
+    }
 
-    my ($rc) = do_install($consumer, $upstream, method => 'read-tree');
-    is($rc, 0, 'install succeeds');
+    # TC-20: the user's own list is compared, and stays as it is.
+    my $file = write_list($ENV{HOME});
+    my $was  = read_file($file);
+    my ($rc, $out) = do_install($consumer, $upstream, force => 1);
+    is($rc, 0, 'with a list of the user\'s own') or diag $out;
+    like($out, qr/that CwF v0\.0\.1, in this project, ships/, '... the version');
+    like($out, qr/not usable there: mdr-frontmatter\n.*different pattern: wc-lines\n/, '... the permits');
+    like($out, qr/tool-check-seed merge-agent-scope\n.*"enabled": false/s, '... the command, and how to decline');
+    is(read_file($file), $was, '... and the file is unchanged');
 
-    my ($crc, $chk) = run(cmd => ['perl', "-I$consumer/.cwf/lib",
-                                  "$consumer/.cwf/scripts/hooks/pretooluse-bash-tool-check",
-                                  '--check'], dir => $consumer);
-    like($chk, qr/\[agent-scope\]/,        'agent-scope is reported');
-    like($chk, qr/activation: enforce/,    'activation is enforce');
-    like($chk, qr/inert: no/,              'and it is NOT inert -- the bound is live');
-    # Scoped to the agent-scope block: bash-rules legitimately reports
-    # "effective rules (0)" on a fresh install, so an unscoped negative match
-    # would fail against the wrong plugin.
-    my ($as) = $chk =~ /\[agent-scope\](.*)\z/s;
-    like($as // '', qr/effective rules \((?!0\))\d+\)/, 'with a non-empty rule set');
+    write_list($ENV{HOME}, text => '{ nope');
+    ($rc, $out) = do_install($consumer, $upstream, force => 1);
+    is($rc, 0, 'with a list that cannot be used');
+    like($out, qr/refused until you repair it/, '... it says so');
+    local $ENV{SUDO_USER} = 'someone';
+    ($rc, $out) = do_install($consumer, $upstream, force => 1);
+    is($rc, 0, 'under sudo');
+    like($out, qr/not compared.*sudo/, '... it says so');
+};
 
-    # THE END-TO-END HALF OF DD6, which nothing else covers. TC-U8 pins the
-    # hook's ->utf8 decode against a fixture the TEST wrote, and
-    # t/tool-check-seed.t's helpers were made self-consistent on both sides —
-    # so a systematic double-encode would pass every one of them. This is the
-    # only path where the real SEEDER writes the file and the real HOOK reads it
-    # back, and four shipped `guidance` strings carry U+2014. Before DD6 this
-    # assertion failed; after it, it passes. run_cmd has already proved the
-    # output well-formed UTF-8 (it dies otherwise).
-    like($as // '', qr/\x{2014}/,
-         'a shipped em-dash survives seeder -> layer file -> hook (no mojibake)');
+subtest 'TC-21 (353): a release that cannot compare is said to be one, and is installed' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $consumer = fresh_consumer("$base/consumer");
+    local $ENV{HOME} = tempdir(CLEANUP => 1);
+    my $rel  = '.cwf/scripts/command-helpers/tool-check-seed';
+    my $old  = qr/WARNING: this release does not limit its reviewers' Bash commands by itself.*seed-agent-scope/;
+    my $n    = 1;
+    for my $c (['exits 2', "#!/bin/sh\necho OLD USAGE >&2\nexit 2\n", $old, qr/OLD USAGE|could not be compared/],
+               ['exits 1', "#!/bin/sh\necho ITS REASON >&2\nexit 1\n", qr/ITS REASON.*could not be compared.*\(exit 1\)/s, $old],
+               ['is not there', undef, $old, qr/could not be compared/]) {
+        my ($name, $text, $said, $not) = @$c;
+        if (defined $text) { write_file("$upstream/$rel", $text); chmod 0755, "$upstream/$rel" or die $! }
+        else               { unlink "$upstream/$rel" or die $! }
+        reseal($upstream, $rel);
+        git_ok($upstream, 'add', '-A');
+        git_ok($upstream, 'commit', '-q', '-m', "seeder $name");
+        my $tag = 'v0.0.' . ++$n;
+        git_ok($upstream, 'tag', $tag);
+        my ($rc, $out) = do_install($consumer, $upstream, ref => $tag, force => 1);
+        is($rc, 0, "a helper that $name: the install completes") or diag $out;
+        like($out, $said, '... with its warning');
+        unlike($out, $not, '... and no other text');
+        like(read_file("$consumer/.cwf/version"), qr/^cwf_version=\Q$tag\E$/m, '... and its version is recorded');
+    }
 };
 
 subtest 'TC-5 (item 2, failure path): merge failure aborts before version write' => sub {

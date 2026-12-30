@@ -301,7 +301,7 @@ SKIP: {
     local $ENV{GIT_AUTHOR_EMAIL}    = 'test@example.invalid';
     local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
     local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
-    # install.bash arms agent-scope under $HOME, create-once (Task 256).
+    # install.bash reads the user's own list under $HOME, so it may not see the real one.
     local $ENV{HOME} = tempdir(CLEANUP => 1);
 
     my $run = sub {

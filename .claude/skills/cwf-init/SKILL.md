@@ -141,8 +141,8 @@ Run, using the Bash tool:
 
 ### 7b. Offer the Bash tool-check (opt-in, default decline)
 
-The Bash tool-check hook is registered (step 6d) but ships **inert** — no rules,
-a strict no-op. Offer to seed a small regex-only starter set that nudges the
+The Bash tool-check hook is registered (step 6d). It limits CwF's reviewers from the
+start, but for everyone else ships **inert** — no rules, a strict no-op. Offer to seed a small regex-only starter set that nudges the
 agent away from commands which trip Claude Code's own permission prompts (e.g.
 `sed -n 'X,Yp'`, `cat file | grep`, `find … -exec`).
 
@@ -159,6 +159,17 @@ agent away from commands which trip Claude Code's own permission prompts (e.g.
   `/cwf-config tool-check off` (project-local, gitignored).
 - Non-fatal: a helper failure here must NOT abort `/cwf-init`. Relay the error
   and continue to step 8 with tool-check left inert.
+
+### 7c. Compare the user's own list for CwF's reviewers
+
+Run, using the Bash tool:
+```bash
+.cwf/scripts/command-helpers/tool-check-seed compare-agent-scope
+```
+- No output: nothing to do.
+- Otherwise relay its stdout to the user verbatim. It may print a command that merges the
+  shipped list into theirs: only the user runs it, so do not run it, and do not wait for it.
+- Non-fatal: on a non-zero exit, relay the error and continue to step 8.
 
 ### 8. Commit Init Output
 - Stage all files created or modified by init (include the tool-check settings

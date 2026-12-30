@@ -118,6 +118,9 @@ my %ROUTE_SCOPED_GRANT = (
     '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => [qw(--halt --dialog --question)],
     # Task 324: `waive` is the owner's, so it gets no grant.
     '.cwf/scripts/command-helpers/cwf-seal' => [qw(work)],
+    # Task 353: merge-agent-scope is the user's, and seed-agent-scope replaces a list
+    # that follows each release with a fixed copy.
+    '.cwf/scripts/command-helpers/tool-check-seed' => [qw(seed on off compare-agent-scope)],
 );
 
 # The command-helper directory, for the grant writer (partition_manifest) and
